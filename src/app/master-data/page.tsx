@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
+import { DocumentQR } from '@/components/documents/qr-code'
 import {
   Building2,
   FolderArchive,
@@ -881,6 +882,9 @@ export default function MasterDataPage() {
     setFormLokasiNama('')
     setFormLokasiInduk('root')
     setIsLokasiFormOpen(true)
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
   }
 
   // Handler Buka Form Ubah Lokasi
@@ -890,6 +894,9 @@ export default function MasterDataPage() {
     setFormLokasiNama(item.nama)
     setFormLokasiInduk(item.parent_id || 'root')
     setIsLokasiFormOpen(true)
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
   }
 
   // Handle Simpan (Tambah / Ubah) Lokasi
@@ -2486,17 +2493,15 @@ export default function MasterDataPage() {
                                   <Edit2 className="h-3.5 w-3.5" />
                                   Edit
                                 </button>
-                                {boks.qr_path && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setQrModalBoks(boks)}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA]"
-                                    title="Lihat QR Boks"
-                                  >
-                                    <QrCode className="h-3.5 w-3.5" />
-                                    QR
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setQrModalBoks(boks)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA]"
+                                  title="Lihat QR Boks"
+                                >
+                                  <QrCode className="h-3.5 w-3.5" />
+                                  QR
+                                </button>
                               </td>
                             </tr>
                           )
@@ -2951,17 +2956,13 @@ export default function MasterDataPage() {
                 <p className="text-xs text-[#6B7185]">{qrModalBoks.rak?.nama || 'Rak Arsip'}</p>
               </div>
 
-              {qrModalBoks.qr_path ? (
-                <div className="flex justify-center p-4 bg-white rounded-xl border border-[#ECEEF5]">
-                  <img
-                    src={`/api/serah-terima/scan?qr=${encodeURIComponent(qrModalBoks.qr_path)}`}
-                    alt={`QR Boks ${qrModalBoks.nomor_boks}`}
-                    className="h-44 w-44 object-contain"
-                  />
-                </div>
-              ) : (
-                <p className="text-xs text-[#8A90A2]">QR belum digenerate untuk boks ini.</p>
-              )}
+              <div className="flex justify-center p-2 bg-white rounded-xl border border-[#ECEEF5]">
+                <DocumentQR
+                  kodeArsip={qrModalBoks.qr_path || `BOKS-${qrModalBoks.nomor_boks}`}
+                  judul={qrModalBoks.rak?.nama || 'Rak Arsip'}
+                  size={176}
+                />
+              </div>
 
               <button
                 type="button"
