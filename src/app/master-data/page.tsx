@@ -173,6 +173,16 @@ export default function MasterDataPage() {
   const [deletingLokasi, setDeletingLokasi] = useState<LokasiItem | null>(null)
   const [isDeletingLokasi, setIsDeletingLokasi] = useState(false)
 
+  // State Tambah / Ubah / Hapus Kategori
+  const [isKategoriFormOpen, setIsKategoriFormOpen] = useState(false)
+  const [editingKategoriId, setEditingKategoriId] = useState<string | null>(null)
+  const [formKatKode, setFormKatKode] = useState('')
+  const [formKatNama, setFormKatNama] = useState('')
+  const [formKatDeskripsi, setFormKatDeskripsi] = useState('')
+  const [savingKategori, setSavingKategori] = useState(false)
+  const [deletingKategori, setDeletingKategori] = useState<KategoriDoc | null>(null)
+  const [isDeletingKategori, setIsDeletingKategori] = useState(false)
+
   // State Dropdown / Collapsible Hierarki Lokasi
   const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(new Set())
 
@@ -2551,29 +2561,184 @@ export default function MasterDataPage() {
               {/* TAB 4: MASTER KATEGORI */}
               {activeTab === 'kategori' && (
                 <div className="space-y-6">
-                  <div>
-                    <h3 className="text-base font-bold text-[#1F2333]">Kategori Arsip Resmi</h3>
-                    <p className="text-xs text-[#6B7185] mt-0.5">
-                      3 kategori dokumen resmi dengan singkatan kode SIG (Keuangan: KEU, SDM: SDM, Kontrak: KTR).
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-bold text-[#1F2333]">Kategori Arsip Resmi</h3>
+                      <p className="text-xs text-[#6B7185] mt-0.5">
+                        Kelola kategori dokumen resmi dengan singkatan kode SIG (contoh: KEU, SDM, KTR).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingKategoriId(null)
+                        setFormKatKode('')
+                        setFormKatNama('')
+                        setFormKatDeskripsi('')
+                        setIsKategoriFormOpen(true)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] transition-colors shadow-xs"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Tambah Kategori
+                    </button>
                   </div>
+
+                  {isKategoriFormOpen && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault()
+                        if (!formKatKode.trim() || !formKatNama.trim()) {
+                          showToast('error', 'Kode dan nama kategori wajib diisi.')
+                          return
+                        }
+                        setSavingKategori(true)
+                        try {
+                          const isEdit = Boolean(editingKategoriId)
+                          const res = await fetch('/api/master-data', {
+                            method: isEdit ? 'PATCH' : 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              tipe: 'kategori',
+                              id: editingKategoriId || undefined,
+                              kode: formKatKode.trim().toUpperCase(),
+                              nama: formKatNama.trim(),
+                              deskripsi: formKatDeskripsi.trim(),
+                            }),
+                          })
+                          const data = await res.json()
+                          if (!res.ok) throw new Error(data.error || 'Gagal menyimpan kategori.')
+                          showToast('success', isEdit ? 'Kategori berhasil diperbarui.' : 'Kategori baru berhasil ditambahkan.')
+                          setIsKategoriFormOpen(false)
+                          setEditingKategoriId(null)
+                          await loadData(true)
+                        } catch (err: unknown) {
+                          showToast('error', err instanceof Error ? err.message : 'Gagal menyimpan kategori.')
+                        } finally {
+                          setSavingKategori(false)
+                        }
+                      }}
+                      className="rounded-xl border border-[#BAE6FD] bg-[#F8FBFE] p-5 space-y-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-bold text-[#0F172A]">
+                          {editingKategoriId ? 'Ubah Kategori Dokumen' : 'Tambah Kategori Baru'}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsKategoriFormOpen(false)
+                            setEditingKategoriId(null)
+                          }}
+                          className="text-xs text-[#64748B] hover:text-[#0F172A]"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#334155] mb-1">
+                            Kode Kategori <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={formKatKode}
+                            onChange={(e) => setFormKatKode(e.target.value.toUpperCase())}
+                            placeholder="Contoh: KEU"
+                            maxLength={10}
+                            required
+                            className="w-full h-9 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs font-mono font-bold uppercase text-[#0F172A] focus:border-[#0284C7] focus:outline-none"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-semibold text-[#334155] mb-1">
+                            Nama Kategori <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={formKatNama}
+                            onChange={(e) => setFormKatNama(e.target.value)}
+                            placeholder="Contoh: Keuangan"
+                            required
+                            className="w-full h-9 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs text-[#0F172A] focus:border-[#0284C7] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#334155] mb-1">Deskripsi</label>
+                        <input
+                          type="text"
+                          value={formKatDeskripsi}
+                          onChange={(e) => setFormKatDeskripsi(e.target.value)}
+                          placeholder="Deskripsi singkat kategori dokumen..."
+                          className="w-full h-9 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs text-[#0F172A] focus:border-[#0284C7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsKategoriFormOpen(false)
+                            setEditingKategoriId(null)
+                          }}
+                          className="rounded-lg border border-[#CBD7E3] bg-white px-4 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingKategori}
+                          className="rounded-lg bg-[#0284C7] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0369A1] disabled:opacity-50"
+                        >
+                          {savingKategori ? 'Menyimpan...' : editingKategoriId ? 'Simpan Perubahan' : 'Simpan Kategori'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {kategoriList.map((kat) => (
-                      <div key={kat.id} className="rounded-xl border border-[#ECEEF5] bg-[#F8FBFE] p-5 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#BCE1F9] px-2.5 py-1 font-mono text-xs font-bold text-[#091E42]">
-                            {kat.kode}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[11px] font-semibold text-[#137333]">
-                            Aktif
-                          </span>
+                      <div key={kat.id} className="rounded-xl border border-[#ECEEF5] bg-[#F8FBFE] p-5 flex flex-col justify-between space-y-4">
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-[#BCE1F9] px-2.5 py-1 font-mono text-xs font-bold text-[#091E42]">
+                              {kat.kode}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[11px] font-semibold text-[#137333]">
+                              Aktif
+                            </span>
+                          </div>
+                          <div>
+                            <h4 className="text-base font-bold text-[#1F2333]">{kat.nama}</h4>
+                            <p className="text-xs text-[#6B7185] mt-1 leading-relaxed">
+                              {kat.deskripsi || 'Arsip kedinasan resmi unit kerja.'}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <h4 className="text-base font-bold text-[#1F2333]">{kat.nama}</h4>
-                          <p className="text-xs text-[#6B7185] mt-1 leading-relaxed">
-                            {kat.deskripsi || 'Arsip kedinasan resmi unit kerja.'}
-                          </p>
+
+                        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingKategoriId(kat.id)
+                              setFormKatKode(kat.kode)
+                              setFormKatNama(kat.nama)
+                              setFormKatDeskripsi(kat.deskripsi || '')
+                              setIsKategoriFormOpen(true)
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#CBD7E3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#334155] hover:bg-[#F1F5F9]"
+                          >
+                            <Edit2 className="h-3 w-3" />
+                            Ubah
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingKategori(kat)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Hapus
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -2583,6 +2748,58 @@ export default function MasterDataPage() {
             </>
           )}
         </div>
+
+        {/* DIALOG KONFIRMASI HAPUS KATEGORI */}
+        {deletingKategori && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+              <div className="flex items-center gap-2 text-red-600 font-bold text-base">
+                <Trash2 className="h-5 w-5" />
+                <span>Konfirmasi Hapus Kategori</span>
+              </div>
+              <p className="text-sm text-[#475569]">
+                Apakah Anda yakin ingin menghapus kategori{' '}
+                <strong className="text-[#0F172A]">{deletingKategori.nama}</strong> ({deletingKategori.kode})?
+                Kategori yang masih digunakan oleh dokumen arsip tidak dapat dihapus.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isDeletingKategori}
+                  onClick={() => setDeletingKategori(null)}
+                  className="rounded-xl border border-[#CBD7E3] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingKategori}
+                  onClick={async () => {
+                    setIsDeletingKategori(true)
+                    try {
+                      const res = await fetch(
+                        `/api/master-data?tipe=kategori&id=${encodeURIComponent(deletingKategori.id)}`,
+                        { method: 'DELETE' }
+                      )
+                      const data = await res.json()
+                      if (!res.ok) throw new Error(data.error || 'Gagal menghapus kategori.')
+                      showToast('success', `Kategori ${deletingKategori.nama} berhasil dihapus.`)
+                      setDeletingKategori(null)
+                      await loadData(true)
+                    } catch (err: unknown) {
+                      showToast('error', err instanceof Error ? err.message : 'Gagal menghapus kategori.')
+                    } finally {
+                      setIsDeletingKategori(false)
+                    }
+                  }}
+                  className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {isDeletingKategori ? 'Menghapus...' : 'Ya, Hapus Kategori'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* DIALOG KONFIRMASI HAPUS LOKASI */}
         {deletingLokasi && (
