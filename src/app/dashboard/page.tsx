@@ -343,6 +343,25 @@ function StatCard({
   )
 }
 
+/** Judul banner: tiap kata naik dari balik garis, berurutan. */
+function BannerWords({ text }: { text: string }) {
+  return (
+    <>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden>
+        {text.split(' ').map((w, i) => (
+          <span key={i} className="inline-block overflow-hidden align-bottom pb-1 -mb-1">
+            <span className="banner-word inline-block" style={{ animationDelay: `${180 + i * 90}ms` }}>
+              {w}
+              {'\u00A0'}
+            </span>
+          </span>
+        ))}
+      </span>
+    </>
+  )
+}
+
 /** Ilustrasi banner: rak arsip bergaris tipis + cap bulat, murni SVG (tanpa gradien). */
 function BannerArt() {
   return (
