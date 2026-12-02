@@ -211,17 +211,58 @@ export default function RiwayatPage() {
       l.keterangan || '-',
     ])
 
-    const csvContent = [headers, ...rows]
-      .map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-      .join('\n')
+  const EXPORT_HEADERS = ['Waktu (WIB)', 'Aksi', 'Kode Arsip', 'Judul Dokumen', 'Pelaku', 'Peran', 'Keterangan']
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `buku-log-riwayat-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+  const handleExportCsv = async () => {
+    setIsExporting('csv')
+    try {
+      const list = await fetchForExport()
+      const csvContent = [EXPORT_HEADERS, ...rowsOf(list)].map((row) => row.map(csvCell).join(',')).join('\n')
+      // BOM supaya Excel membaca UTF-8 dengan benar
+      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `log-audit-${tanggalWIB()}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Ekspor CSV gagal')
+    } finally {
+      setIsExporting(null)
+    }
+  }
+
+  const handleExportPdf = async () => {
+    setIsExporting('pdf')
+    try {
+      const list = await fetchForExport()
+      const [{ jsPDF }, atMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+      const autoTable = atMod.default
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+      doc.setFontSize(14)
+      doc.text('Log Audit & Riwayat Aktivitas Kearsipan', 40, 40)
+      doc.setFontSize(9)
+      doc.text(`Dicetak ${formatTanggalWIB(new Date().toISOString())} | ${list.length} catatan | ${filterSummary()}`, 40, 56)
+      autoTable(doc, {
+        head: [EXPORT_HEADERS],
+        body: rowsOf(list),
+        startY: 70,
+        styles: { fontSize: 7.5, cellPadding: 3 },
+        headStyles: { fillColor: [2, 132, 199] },
+        columnStyles: { 3: { cellWidth: 150 }, 6: { cellWidth: 190 } },
+      })
+      doc.save(`log-audit-${tanggalWIB()}.pdf`)
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Ekspor PDF gagal')
+    } finally {
+      setIsExporting(null)
+    }
+  }
+
+  const setPreset = (days: number) => {
+    setStartDate(tanggalWIB(days))
+    setEndDate(tanggalWIB(0))
   }
 
   // Reset Semua Filter
@@ -257,11 +298,20 @@ export default function RiwayatPage() {
             <button
               type="button"
               onClick={handleExportCsv}
-              disabled={logs.length === 0}
+              disabled={logs.length === 0 || isExporting !== null}
               className="flex items-center gap-1.5 rounded-lg border border-[#1E3A5F] bg-white px-3.5 py-2 text-xs font-semibold text-[#1E3A5F] hover:bg-[#EEF7FD] transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
             >
-              <Download className="h-3.5 w-3.5" />
-              <span>Ekspor Log (CSV)</span>
+              {isExporting === 'csv' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              <span>Ekspor CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={logs.length === 0 || isExporting !== null}
+              className="flex items-center gap-1.5 rounded-lg border border-[#1E3A5F] bg-white px-3.5 py-2 text-xs font-semibold text-[#1E3A5F] hover:bg-[#EEF7FD] transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
+            >
+              {isExporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+              <span>Ekspor PDF</span>
             </button>
             <button
               type="button"
