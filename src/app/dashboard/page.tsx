@@ -744,6 +744,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   // State khusus Staff: Search & Modal Pinjam
   const [staffSearchQuery, setStaffSearchQuery] = useState<string>('')
+  const [adminSearchQuery, setAdminSearchQuery] = useState<string>('')
   const [staffLoanModalOpen, setStaffLoanModalOpen] = useState<boolean>(false)
   const [staffLoanDocId, setStaffLoanDocId] = useState<string>('')
   const [staffLoanKeperluan, setStaffLoanKeperluan] = useState<string>('')
@@ -752,6 +753,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   // State khusus Superadmin: Total User Terdaftar & Log Aktivitas Terbaru
   const [totalUsers, setTotalUsers] = useState<number>(0)
   const [recentLogs, setRecentLogs] = useState<any[]>([])
+  const [logDates7d, setLogDates7d] = useState<string[]>([])
 
   // State khusus PIC Arsip Inaktif: Antrean Transfer Masuk & Peminjaman
   const [transferAntrean, setTransferAntrean] = useState<any[]>([])
