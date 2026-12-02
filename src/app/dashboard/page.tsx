@@ -1957,42 +1957,24 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           )}
 
           {/* Quick Action Khusus Peran */}
-          {isSuperadmin ? (
-            /* Superadmin: Tombol Aksi Cepat Master (Kelola Master Lokasi & Kelola Pengguna), tanpa tombol entri/approval operasional */
-            <>
-              <Link
-                href="/master-data"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] transition-colors"
-              >
-                <Warehouse className="h-3.5 w-3.5 text-[#4F46E5]" />
-                <span>Kelola Master Lokasi</span>
-              </Link>
-              <Link
-                href="/pengaturan/pengguna"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] transition-colors"
-              >
-                <Users className="h-3.5 w-3.5 text-[#4F46E5]" />
-                <span>Kelola Pengguna</span>
-              </Link>
-            </>
-          ) : isAtasanInaktif ? (
+          {isSuperadmin ? null : isAtasanInaktif ? (
             /* Atasan Arsip Inaktif: Tombol Aksi Cepat Manajerial (Laporan Rekapitulasi Gudang & Monitoring Peminjaman) */
             <>
               <Link
                 href="/laporan"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] hover:border-[#0284C7] transition-all"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
               >
-                <FileText className="h-3.5 w-3.5 text-[#0284C7]" />
+                <FileText className="h-3.5 w-3.5 text-[#BAE6FD]" />
                 <span>Laporan Rekapitulasi Gudang</span>
               </Link>
               <Link
                 href="/peminjaman"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] hover:border-[#0284C7] transition-all"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
               >
-                <Clock className="h-3.5 w-3.5 text-[#0284C7]" />
+                <Clock className="h-3.5 w-3.5 text-[#BAE6FD]" />
                 <span>Monitoring Peminjaman</span>
                 {totalDipinjam > 0 && (
-                  <span className="ml-0.5 rounded-full bg-[#E0F2FE] text-[#0284C7] px-1.5 py-0.2 text-[10px] font-bold">
+                  <span className="ml-0.5 rounded-sm bg-[#BAE6FD] text-[#0369A1] px-1.5 py-0.5 font-mono text-[10px] font-bold">
                     {totalDipinjam}
                   </span>
                 )}
@@ -2002,12 +1984,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             /* Atasan Aktif: Tombol Primer "Tinjau Antrean Persetujuan" (Sembunyikan tombol + Entri Dokumen Baru) */
             <a
               href="#antrean-persetujuan"
-              className="inline-flex items-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] transition-all"
+              className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors"
             >
               <Stamp className="h-4 w-4" />
               <span>Tinjau Antrean Persetujuan</span>
               {totalMenunggu > 0 && (
-                <span className="ml-1 rounded-full bg-white text-[#0284C7] px-2 py-0.5 text-[10px] font-extrabold shadow-2xs">
+                <span className="ml-1 rounded-sm bg-[#0369A1] text-white px-1.5 py-0.5 font-mono text-[10px] font-bold">
                   {totalMenunggu}
                 </span>
               )}
@@ -2017,12 +1999,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             <>
               <a
                 href="#antrean-operasional"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] transition-all"
+                className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors"
               >
                 <Inbox className="h-4 w-4" />
                 <span>Verifikasi Transfer Masuk</span>
                 {totalTransferMenunggu > 0 && (
-                  <span className="ml-1 rounded-full bg-white text-[#0284C7] px-2 py-0.5 text-[10px] font-extrabold shadow-2xs">
+                  <span className="ml-1 rounded-sm bg-[#0369A1] text-white px-1.5 py-0.5 font-mono text-[10px] font-bold">
                     {totalTransferMenunggu}
                   </span>
                 )}
