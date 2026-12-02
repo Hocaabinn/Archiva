@@ -945,6 +945,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         } catch (lErr) {
           console.error('Error load recent logs:', lErr)
         }
+
+        try {
+          const since = new Date(Date.now() - 8 * 86400000).toISOString()
+          const { data: heatData } = await supabase
+            .from('log_aktivitas')
+            .select('created_at')
+            .gte('created_at', since)
+            .order('created_at', { ascending: false })
+            .limit(5000)
+          setLogDates7d((heatData || []).map((r: { created_at: string }) => r.created_at))
+        } catch (hErr) {
+          console.error('Error load log heatmap:', hErr)
+        }
       }
 
       // 6. Data khusus PIC Arsip Inaktif, Atasan Arsip Inaktif, & Staff (Antrean Transfer Masuk & Peminjaman Berjalan)
