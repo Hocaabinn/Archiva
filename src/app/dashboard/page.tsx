@@ -2244,52 +2244,42 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       <div className={isSuperadmin ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 sm:grid-rows-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5'}>
         {isSuperadmin ? (
           <>
-            {/* Card 1: Total Arsip Aktif Global */}
-            <StatCard
-              title="Total Arsip Aktif Global"
-              subtitle="Seluruh Unit Organisasi"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalAktif} berkas` : `${totalAktifBoks} boks`}
-              trend="+12%"
-              trendUp={true}
-              note="sedang berjalan retensi 3 thn"
+            <BentoTile
+              tone="sky"
+              label="Arsip Aktif Global"
+              value={unitMode === 'berkas' ? String(totalAktif) : String(totalAktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Seluruh unit • retensi aktif 3 tahun"
               href="/dokumen?status=aktif"
+              icon={FileCheck}
             />
-
-            {/* Card 2: Total Arsip Inaktif */}
-            <StatCard
-              title="Total Arsip Inaktif"
-              subtitle="Record Center / Gudang Inaktif"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalInaktif} berkas` : `${totalInaktifBoks} boks`}
-              trend="Tersimpan"
-              trendUp={true}
-              note="siap layani peminjaman"
+            <BentoTile
+              tone="pale"
+              label="Arsip Inaktif"
+              value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Record Center • siap dipinjam"
               href="/dokumen?status=inaktif"
+              icon={Archive}
             />
-
-            {/* Card 3: Okupansi Fasilitas Fisik */}
-            <StatCard
-              title="Okupansi Fasilitas Fisik"
-              subtitle={`${totalGlobalLembar.toLocaleString('id-ID')} / ${totalGlobalKapasitas.toLocaleString('id-ID')} lbr`}
-              unitLabel="Kapasitas"
-              value={`${globalOccupancyPercent}%`}
-              trend={`${boksList.length} Boks`}
-              trendUp={globalOccupancyPercent < 80}
-              note="seluruh rak terdaftar"
+            <BentoTile
+              tone="deep"
+              label="Okupansi Fasilitas"
+              value={`${globalOccupancyPercent}`}
+              unit="%"
+              percent={globalOccupancyPercent}
+              foot={`${totalGlobalLembar.toLocaleString('id-ID')} / ${totalGlobalKapasitas.toLocaleString('id-ID')} lembar • ${boksList.length} boks`}
               href="/master-data"
+              icon={Warehouse}
             />
-
-            {/* Card 4: Total Pengguna Aktif */}
-            <StatCard
-              title="Total Pengguna Aktif"
-              subtitle="6 Peran Terdaftar"
-              unitLabel="Akun"
-              value={`${totalUsers} pengguna`}
-              trend="Aktif"
-              trendUp={true}
-              note="seluruh unit kerja"
+            <BentoTile
+              tone="paper"
+              label="Pengguna Terdaftar"
+              value={String(totalUsers)}
+              unit="akun"
+              foot="6 peran • seluruh unit kerja"
               href="/pengaturan/pengguna"
+              icon={Users}
             />
           </>
         ) : isAtasanAktif ? (
