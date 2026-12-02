@@ -1925,17 +1925,17 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={`banner-actions flex flex-wrap items-center gap-3 border-t border-white/25 pt-5 ${isSuperadmin ? '[&_button]:!rounded-full [&_a]:!rounded-full [&>div]:!rounded-full' : ''}`}>
           {/* Switcher Satuan: Berkas/Lembar vs Satuan Boks Fisik (Hanya untuk Pengelola/Admin) */}
           {!isStaff && (
-            <div className="flex items-center rounded-xl border border-[#D5D9E2] bg-[#F7F8FC] p-1 shadow-2xs">
+            <div className="flex items-center rounded-sm border border-[#FFFFFF]/25 bg-[#0369A1]/45 p-0.5">
               <button
                 type="button"
                 onClick={() => setUnitMode('berkas')}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
                   unitMode === 'berkas'
-                    ? 'bg-[#3BA4E8] text-white shadow-xs'
-                    : 'text-[#6B7185] hover:text-[#1F2333]'
+                    ? 'bg-[#FFFFFF] text-[#0369A1]'
+                    : 'text-[#D6EEFB] hover:text-[#FFFFFF]'
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
@@ -1944,10 +1944,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <button
                 type="button"
                 onClick={() => setUnitMode('boks')}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
                   unitMode === 'boks'
-                    ? 'bg-[#3BA4E8] text-white shadow-xs'
-                    : 'text-[#6B7185] hover:text-[#1F2333]'
+                    ? 'bg-[#FFFFFF] text-[#0369A1]'
+                    : 'text-[#D6EEFB] hover:text-[#FFFFFF]'
                 }`}
               >
                 <Package className="h-3.5 w-3.5" />
