@@ -66,6 +66,35 @@ const aksiLabels: Record<string, { label: string; className: string }> = {
   peminjaman: { label: 'Peminjaman', className: 'bg-[#FDF4FF] text-[#A21CAF] border-[#F5D0FE]' },
   serah_terima: { label: 'Serah Terima', className: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]' },
   pembatalan: { label: 'Pembatalan', className: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]' },
+  entri: { label: 'Entri', className: 'bg-[#EEF7FD] text-[#0284C7] border-[#BAE6FD]' },
+  lihat: { label: 'Lihat', className: 'bg-[#F3F4F6] text-[#4B5563] border-[#E5E7EB]' },
+  login: { label: 'Login', className: 'bg-[#EEF2FF] text-[#4F46E5] border-[#C7D2FE]' },
+  master_data: { label: 'Master Data', className: 'bg-[#F5F3FF] text-[#7C3AED] border-[#DDD6FE]' },
+}
+
+const ROLE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'superadmin', label: 'Superadmin' },
+  { value: 'pic_aktif', label: 'PIC Arsip Aktif' },
+  { value: 'atasan_aktif', label: 'Atasan Arsip Aktif' },
+  { value: 'pic_inaktif', label: 'PIC Arsip Inaktif' },
+  { value: 'atasan_inaktif', label: 'Atasan Arsip Inaktif' },
+  { value: 'staff', label: 'Staff' },
+]
+
+const TAMPIL_MAKS = 200
+const EKSPOR_MAKS = 5000
+
+/** Tanggal kalender WIB (YYYY-MM-DD), geser hari dari hari ini. */
+function tanggalWIB(offsetHari = 0) {
+  const d = new Date(Date.now() - offsetHari * 86400000)
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(d)
+}
+
+/** Cegah formula injection saat CSV dibuka di Excel. */
+function csvCell(v: unknown) {
+  let s = String(v ?? '')
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  return `"${s.replace(/"/g, '""')}"`
 }
 
 /** Halaman log riwayat aktivitas audit kearsipan: filter dokumen dan user */
@@ -81,6 +110,8 @@ export default function RiwayatPage() {
   const [selectedDokumenId, setSelectedDokumenId] = useState<string>('semua')
   const [selectedUserId, setSelectedUserId] = useState<string>('semua')
   const [selectedAksi, setSelectedAksi] = useState<string>('semua')
+  const [selectedRole, setSelectedRole] = useState<string>('semua')
+  const [isExporting, setIsExporting] = useState<'csv' | 'pdf' | null>(null)
   const [startDate, setStartDate] = useState<string>('')
   const [endDate, setEndDate] = useState<string>('')
   const [searchQuery, setSearchQuery] = useState<string>('')
@@ -103,18 +134,26 @@ export default function RiwayatPage() {
   }, [supabase])
 
   // Load Logs dari API
-  const fetchLogs = useCallback(async () => {
-    setIsLoading(true)
-    try {
+  const buildParams = useCallback(
+    (limit: number) => {
       const params = new URLSearchParams()
+      params.set('limit', String(limit))
       if (selectedDokumenId !== 'semua') params.set('dokumen_id', selectedDokumenId)
       if (selectedUserId !== 'semua') params.set('user_id', selectedUserId)
       if (selectedAksi !== 'semua') params.set('aksi', selectedAksi)
+      if (selectedRole !== 'semua') params.set('role', selectedRole)
       if (startDate) params.set('start_date', startDate)
       if (endDate) params.set('end_date', endDate)
       if (searchQuery.trim()) params.set('q', searchQuery.trim())
+      return params
+    },
+    [selectedDokumenId, selectedUserId, selectedAksi, selectedRole, startDate, endDate, searchQuery]
+  )
 
-      const res = await fetch(`/api/riwayat?${params.toString()}`)
+  const fetchLogs = useCallback(async () => {
+    setIsLoading(true)
+    try {
+      const res = await fetch(`/api/riwayat?${buildParams(TAMPIL_MAKS).toString()}`)
       const data = await res.json()
       if (data.data) {
         setLogs(data.data)
@@ -124,7 +163,7 @@ export default function RiwayatPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [selectedDokumenId, selectedUserId, selectedAksi, startDate, endDate, searchQuery])
+  }, [buildParams])
 
   useEffect(() => {
     fetchLogs()
@@ -144,12 +183,27 @@ export default function RiwayatPage() {
     }) + ' WIB'
   }
 
-  // Ekspor Log ke CSV
-  const handleExportCsv = () => {
-    const headers = ['Waktu (WIB)', 'Aksi', 'Kode Arsip', 'Judul Dokumen', 'Pelaku', 'Role Pelaku', 'Keterangan']
-    const rows = logs.map((l) => [
+  // Ambil SEMUA baris yang cocok filter (maks EKSPOR_MAKS), bukan hanya yang tampil di tabel
+  const fetchForExport = async (): Promise<LogEntry[]> => {
+    const res = await fetch(`/api/riwayat?${buildParams(EKSPOR_MAKS).toString()}`)
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || 'Gagal mengambil data ekspor')
+    return data.data || []
+  }
+
+  const filterSummary = () => {
+    const parts: string[] = []
+    if (selectedRole !== 'semua') parts.push(`Peran: ${ROLE_OPTIONS.find((r) => r.value === selectedRole)?.label}`)
+    if (selectedAksi !== 'semua') parts.push(`Aksi: ${aksiLabels[selectedAksi]?.label || selectedAksi}`)
+    if (startDate || endDate) parts.push(`Tanggal: ${startDate || '...'} s.d. ${endDate || '...'}`)
+    if (searchQuery.trim()) parts.push(`Kata kunci: ${searchQuery.trim()}`)
+    return parts.length ? parts.join(' | ') : 'Tanpa filter'
+  }
+
+  const rowsOf = (list: LogEntry[]) =>
+    list.map((l) => [
       formatTanggalWIB(l.created_at),
-      l.aksi,
+      aksiLabels[l.aksi]?.label || l.aksi,
       l.dokumen?.kode_arsip || '-',
       l.dokumen?.judul || '-',
       l.user?.nama_lengkap || l.user?.email || 'Sistem',
@@ -175,6 +229,7 @@ export default function RiwayatPage() {
     setSelectedDokumenId('semua')
     setSelectedUserId('semua')
     setSelectedAksi('semua')
+    setSelectedRole('semua')
     setStartDate('')
     setEndDate('')
     setSearchQuery('')
@@ -228,7 +283,7 @@ export default function RiwayatPage() {
                 Filter & Penelusuran Riwayat
               </h2>
             </div>
-            {(selectedDokumenId !== 'semua' || selectedUserId !== 'semua' || selectedAksi !== 'semua' || startDate || endDate || searchQuery) && (
+            {(selectedDokumenId !== 'semua' || selectedUserId !== 'semua' || selectedAksi !== 'semua' || selectedRole !== 'semua' || startDate || endDate || searchQuery) && (
               <button
                 type="button"
                 onClick={handleResetFilter}
@@ -292,15 +347,31 @@ export default function RiwayatPage() {
                 className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] text-[#111827]"
               >
                 <option value="semua">Semua Jenis Aksi</option>
-                <option value="upload">Upload (Pengajuan Baru)</option>
-                <option value="verifikasi">Verifikasi Tahap 1 (PIC Arsip)</option>
-                <option value="approve">Approve Akhir (Atasan)</option>
-                <option value="tolak">Ditolak (PIC / Atasan)</option>
-                <option value="download">Download Berkas</option>
-                <option value="pindah_inaktif">Pindah ke Inaktif (Cron)</option>
-                <option value="peminjaman">Peminjaman Inaktif</option>
-                <option value="serah_terima">Serah Terima Fisik</option>
-                <option value="pembatalan">Pembatalan Dokumen Aktif</option>
+                {Object.entries(aksiLabels).map(([val, m]) => (
+                  <option key={val} value={val}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filter Per Peran */}
+            <div>
+              <label className="block text-[11px] font-medium uppercase tracking-wider text-[#64748B] mb-1" htmlFor="filterRole">
+                Peran Pelaku
+              </label>
+              <select
+                id="filterRole"
+                value={selectedRole}
+                onChange={(e) => setSelectedRole(e.target.value)}
+                className="w-full h-10 px-3 text-xs bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] text-[#111827]"
+              >
+                <option value="semua">Semua Peran</option>
+                {ROLE_OPTIONS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -341,8 +412,27 @@ export default function RiwayatPage() {
                 className="h-9 px-2.5 bg-[#F8FAFC] border border-[#CBD7E3] rounded-md text-xs text-[#111827]"
               />
             </div>
+            <div className="flex items-center gap-1.5">
+              {[
+                { l: 'Hari ini', d: 0 },
+                { l: '7 hari', d: 6 },
+                { l: '30 hari', d: 29 },
+              ].map((p) => (
+                <button
+                  key={p.l}
+                  type="button"
+                  onClick={() => setPreset(p.d)}
+                  className="h-9 rounded-md border border-[#CBD7E3] bg-white px-2.5 text-[11px] font-semibold text-[#1E3A5F] hover:bg-[#EEF7FD] cursor-pointer"
+                >
+                  {p.l}
+                </button>
+              ))}
+            </div>
             <span className="ml-auto text-xs text-[#64748B]">
               Ditemukan <strong>{logs.length}</strong> catatan riwayat
+              {logs.length >= TAMPIL_MAKS && (
+                <span className="text-[#9A6700]"> (menampilkan {TAMPIL_MAKS} terbaru; ekspor mencakup hingga {EKSPOR_MAKS})</span>
+              )}
             </span>
           </div>
         </div>
