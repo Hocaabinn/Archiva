@@ -45,6 +45,7 @@ import {
   Activity,
   BookOpenCheck,
   Search,
+  History,
   Download,
   FolderArchive,
   Building2,
@@ -1790,6 +1791,60 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             <p className="mt-0.5">{errorMsg}</p>
             <Link href="/login" className="mt-2 inline-flex items-center text-xs font-semibold text-[#1E86C8] hover:underline">
               Masuk ke Akun Anda &rarr;
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {isSuperadmin && (
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <h1 className="font-serif text-[26px] font-bold leading-tight text-[#1A1D21]">Dashboard Superadmin</h1>
+            <p className="mt-0.5 text-xs text-[#5B6166]">
+              Beranda <span className="px-1 text-[#8C9399]">›</span> Dashboard <span className="px-1 text-[#8C9399]">·</span> System Maintainer
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const q = adminSearchQuery.trim()
+                router.push(q ? `/dokumen?q=${encodeURIComponent(q)}` : '/dokumen')
+              }}
+              className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-[#CFE3F1] bg-white px-4 lg:w-[300px] lg:flex-none"
+            >
+              <Search className="h-4 w-4 shrink-0 text-[#5B6166]" />
+              <input
+                type="text"
+                value={adminSearchQuery}
+                onChange={(e) => setAdminSearchQuery(e.target.value)}
+                placeholder="Cari dokumen, kode arsip..."
+                aria-label="Cari dokumen"
+                className="min-w-0 flex-1 bg-transparent text-sm text-[#1A1D21] outline-none placeholder:text-[#8C9399]"
+              />
+            </form>
+            <Link
+              href="/riwayat"
+              title="Log Audit"
+              aria-label="Log Audit"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#CFE3F1] bg-white text-[#0284C7] transition-colors hover:bg-[#E0F2FE]"
+            >
+              <History className="h-[18px] w-[18px]" />
+            </Link>
+            <Link
+              href="/master-data"
+              title="Kelola Master Lokasi"
+              aria-label="Kelola Master Lokasi"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#CFE3F1] bg-white text-[#0284C7] transition-colors hover:bg-[#E0F2FE]"
+            >
+              <Warehouse className="h-[18px] w-[18px]" />
+            </Link>
+            <Link
+              href="/pengaturan/pengguna"
+              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-[#0C4A6E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#075985]"
+            >
+              <Users className="h-4 w-4" />
+              <span className="hidden sm:inline">Kelola Pengguna</span>
             </Link>
           </div>
         </div>
