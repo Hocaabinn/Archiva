@@ -482,6 +482,73 @@ function BentoTile({
   )
 }
 
+/** Siklus dokumen: tiap tahap diberi ikon (bukan angka) dan jumlah berkas ditulis jelas dengan satuannya. */
+function LifecycleStepper({
+  steps, side,
+}: {
+  steps: { key: string; label: string; sub: string; count: number; note?: string; link?: string; href: string; icon: React.ComponentType<{ className?: string }> }[]
+  side: { key: string; label: string; count: number; href: string }[]
+}) {
+  return (
+    <div className="rounded-3xl border border-[#CFE3F1] bg-white px-6 py-5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-[#1A1D21]">Siklus Dokumen</h2>
+          <p className="mt-0.5 text-xs text-[#5B6166]">Jumlah berkas di setiap tahap, seluruh unit. Satu berkas hanya berada di satu tahap.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {side.map((s) => (
+            <Link
+              key={s.key}
+              href={s.href}
+              className="rounded-full border border-[#B42318]/40 bg-[#FEF3F2] px-3 py-1 text-[11px] font-semibold text-[#B42318] hover:bg-[#FEE4E2]"
+            >
+              {s.label}: {s.count} berkas
+            </Link>
+          ))}
+        </div>
+      </div>
+      <ol className="grid grid-cols-1 gap-5 md:grid-cols-3 md:gap-0">
+        {steps.map((s, i) => {
+          const Icon = s.icon
+          return (
+            <li key={s.key} className="relative md:pr-6">
+              {i < steps.length - 1 && (
+                <div aria-hidden className="absolute left-14 right-2 top-5 hidden items-center md:flex">
+                  <span className="h-px flex-1 bg-[#7DD3FC]" />
+                  {s.link && (
+                    <span className="mx-2 rounded-full border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 text-[10px] font-semibold text-[#0369A1]">
+                      {s.link}
+                    </span>
+                  )}
+                  <span className="h-px flex-1 bg-[#7DD3FC]" />
+                  <span className="text-[#7DD3FC]">›</span>
+                </div>
+              )}
+              <Link href={s.href} className="group block">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]">
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+                <span className="mt-2.5 block text-[13px] font-semibold text-[#1A1D21] group-hover:text-[#0284C7]">{s.label}</span>
+                <span className="mt-0.5 block font-serif text-[28px] font-bold leading-none tabular-nums text-[#1A1D21]">
+                  {s.count}
+                  <span className="ml-1.5 font-sans text-xs font-semibold text-[#5B6166]">berkas</span>
+                </span>
+                <span className="mt-1.5 block text-[11px] text-[#8C9399]">{s.sub}</span>
+                {s.note && (
+                  <span className="mt-1.5 inline-block rounded-full border border-[#D99A1E]/50 bg-[#FEF7E0] px-2 py-0.5 text-[10px] font-semibold text-[#9A6700]">
+                    {s.note}
+                  </span>
+                )}
+              </Link>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
 /** Judul banner: tiap kata naik dari balik garis, berurutan. */
 function BannerWords({ text }: { text: string }) {
   return (
