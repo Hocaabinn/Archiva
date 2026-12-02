@@ -133,6 +133,55 @@ const aksiLogBadges: Record<string, { label: string; className: string }> = {
   master_data: { label: 'Master Data', className: 'bg-[#F5F3FF] text-[#7C3AED] border-[#DDD6FE]' },
 }
 
+const HEAT_BLOCKS = ['00', '03', '06', '09', '12', '15', '18', '21']
+const HEAT_LEVELS = ['bg-[#F0F9FF]', 'bg-[#BAE6FD]', 'bg-[#7DD3FC]', 'bg-[#0EA5E9]', 'bg-[#0369A1]']
+
+const aksiTimeline: Record<string, { verb: string; dot: string }> = {
+  upload: { verb: 'mengunggah berkas', dot: 'bg-[#2F9E5B]' },
+  entri: { verb: 'mengentri dokumen', dot: 'bg-[#2F9E5B]' },
+  approve: { verb: 'menyetujui dokumen', dot: 'bg-[#2F9E5B]' },
+  verifikasi: { verb: 'memverifikasi dokumen', dot: 'bg-[#0284C7]' },
+  serah_terima: { verb: 'melakukan serah terima', dot: 'bg-[#0284C7]' },
+  peminjaman: { verb: 'memproses peminjaman', dot: 'bg-[#0284C7]' },
+  pindah_inaktif: { verb: 'memindahkan ke Inaktif', dot: 'bg-[#0284C7]' },
+  master_data: { verb: 'mengubah master data', dot: 'bg-[#0284C7]' },
+  tolak: { verb: 'menolak dokumen', dot: 'bg-[#D64545]' },
+  pembatalan: { verb: 'membatalkan dokumen', dot: 'bg-[#D64545]' },
+  download: { verb: 'mengunduh berkas', dot: 'bg-[#D99A1E]' },
+  login: { verb: 'masuk ke sistem', dot: 'bg-[#D99A1E]' },
+}
+
+const WIB_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
+const WIB_HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false })
+const WIB_DAY = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short' })
+
+/** Heatmap 7 hari terakhir (WIB) x 8 blok 3 jam, dihitung dari created_at log nyata. */
+function buildHeat(dates: string[]) {
+  const now = Date.now()
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(now - (6 - i) * 86400000)
+    return { key: WIB_DATE.format(d), label: WIB_DAY.format(d).replace('.', '') }
+  })
+  const grid = days.map(() => Array<number>(8).fill(0))
+  dates.forEach((s) => {
+    const d = new Date(s)
+    const di = days.findIndex((x) => x.key === WIB_DATE.format(d))
+    if (di < 0) return
+    const hour = parseInt(WIB_HOUR.format(d), 10) % 24
+    grid[di][Math.floor(hour / 3)] += 1
+  })
+  return { days, grid }
+}
+
+function relTime(s?: string | null) {
+  if (!s) return '-'
+  const m = Math.max(0, Math.round((Date.now() - new Date(s).getTime()) / 60000))
+  if (m < 1) return 'baru saja'
+  if (m < 60) return `${m} menit lalu`
+  if (m < 1440) return `${Math.floor(m / 60)} jam lalu`
+  return `${Math.floor(m / 1440)} hari lalu`
+}
+
 function formatLogDate(dateStr?: string | null) {
   if (!dateStr) return '-'
   try {
@@ -151,6 +200,72 @@ function formatLogDate(dateStr?: string | null) {
 // ============================================================
 // KOMPONEN KECIL
 // ============================================================
+function getStatCardVisual(title: string, highlight: boolean) {
+  const lower = title.toLowerCase()
+  if (lower.includes('jatuh tempo') || lower.includes('peringatan') || lower.includes('ditolak') || highlight) {
+    return {
+      icon: AlarmClock,
+      bg: highlight ? 'bg-[#FEE2E2]' : 'bg-[#FFF7ED]',
+      text: highlight ? 'text-[#DC2626]' : 'text-[#EA580C]',
+      ring: highlight ? 'ring-[#FECACA]' : 'ring-[#FED7AA]',
+    }
+  }
+  if (lower.includes('transfer') || lower.includes('antrean') || lower.includes('masuk')) {
+    return {
+      icon: Inbox,
+      bg: 'bg-[#E0F2FE]',
+      text: 'text-[#0284C7]',
+      ring: 'ring-[#BAE6FD]',
+    }
+  }
+  if (lower.includes('dipinjam') || lower.includes('peminjaman')) {
+    return {
+      icon: BookOpenCheck,
+      bg: 'bg-[#EEF2FF]',
+      text: 'text-[#4F46E5]',
+      ring: 'ring-[#C7D2FE]',
+    }
+  }
+  if (lower.includes('inaktif') || lower.includes('gudang') || lower.includes('boks')) {
+    return {
+      icon: Archive,
+      bg: 'bg-[#ECFEFF]',
+      text: 'text-[#0891B2]',
+      ring: 'ring-[#A5F3FC]',
+    }
+  }
+  if (lower.includes('aktif') || lower.includes('disetujui') || lower.includes('tersedia')) {
+    return {
+      icon: FileCheck,
+      bg: 'bg-[#E6F4EA]',
+      text: 'text-[#137333]',
+      ring: 'ring-[#BBF7D0]',
+    }
+  }
+  if (lower.includes('menunggu') || lower.includes('persetujuan')) {
+    return {
+      icon: Clock,
+      bg: 'bg-[#FEF3C7]',
+      text: 'text-[#D97706]',
+      ring: 'ring-[#FDE68A]',
+    }
+  }
+  if (lower.includes('pengguna') || lower.includes('user')) {
+    return {
+      icon: Users,
+      bg: 'bg-[#F0F9FF]',
+      text: 'text-[#0284C7]',
+      ring: 'ring-[#BAE6FD]',
+    }
+  }
+  return {
+    icon: FileText,
+    bg: 'bg-[#F0F9FF]',
+    text: 'text-[#0284C7]',
+    ring: 'ring-[#BAE6FD]',
+  }
+}
+
 function StatCard({
   title,
   subtitle,
