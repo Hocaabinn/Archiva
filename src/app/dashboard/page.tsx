@@ -199,151 +199,6 @@ function formatLogDate(dateStr?: string | null) {
 // ============================================================
 // KOMPONEN KECIL
 // ============================================================
-function getStatCardVisual(title: string, highlight: boolean) {
-  const lower = title.toLowerCase()
-  if (lower.includes('jatuh tempo') || lower.includes('peringatan') || lower.includes('ditolak') || highlight) {
-    return {
-      icon: AlarmClock,
-      bg: highlight ? 'bg-[#FEE2E2]' : 'bg-[#FFF7ED]',
-      text: highlight ? 'text-[#DC2626]' : 'text-[#EA580C]',
-      ring: highlight ? 'ring-[#FECACA]' : 'ring-[#FED7AA]',
-    }
-  }
-  if (lower.includes('transfer') || lower.includes('antrean') || lower.includes('masuk')) {
-    return {
-      icon: Inbox,
-      bg: 'bg-[#E0F2FE]',
-      text: 'text-[#0284C7]',
-      ring: 'ring-[#BAE6FD]',
-    }
-  }
-  if (lower.includes('dipinjam') || lower.includes('peminjaman')) {
-    return {
-      icon: BookOpenCheck,
-      bg: 'bg-[#EEF2FF]',
-      text: 'text-[#4F46E5]',
-      ring: 'ring-[#C7D2FE]',
-    }
-  }
-  if (lower.includes('inaktif') || lower.includes('gudang') || lower.includes('boks')) {
-    return {
-      icon: Archive,
-      bg: 'bg-[#ECFEFF]',
-      text: 'text-[#0891B2]',
-      ring: 'ring-[#A5F3FC]',
-    }
-  }
-  if (lower.includes('aktif') || lower.includes('disetujui') || lower.includes('tersedia')) {
-    return {
-      icon: FileCheck,
-      bg: 'bg-[#E6F4EA]',
-      text: 'text-[#137333]',
-      ring: 'ring-[#BBF7D0]',
-    }
-  }
-  if (lower.includes('menunggu') || lower.includes('persetujuan')) {
-    return {
-      icon: Clock,
-      bg: 'bg-[#FEF3C7]',
-      text: 'text-[#D97706]',
-      ring: 'ring-[#FDE68A]',
-    }
-  }
-  if (lower.includes('pengguna') || lower.includes('user')) {
-    return {
-      icon: Users,
-      bg: 'bg-[#F0F9FF]',
-      text: 'text-[#0284C7]',
-      ring: 'ring-[#BAE6FD]',
-    }
-  }
-  return {
-    icon: FileText,
-    bg: 'bg-[#F0F9FF]',
-    text: 'text-[#0284C7]',
-    ring: 'ring-[#BAE6FD]',
-  }
-}
-
-function StatCard({
-  title,
-  subtitle,
-  value,
-  trend,
-  trendUp,
-  note,
-  href,
-  unitLabel,
-  highlight = false,
-  icon: CustomIcon,
-}: {
-  title: string
-  subtitle?: string
-  value: string
-  trend: string
-  trendUp: boolean
-  note: string
-  href: string
-  unitLabel?: string
-  highlight?: boolean
-  icon?: React.ComponentType<{ className?: string }>
-}) {
-  const visual = getStatCardVisual(title, highlight)
-  const IconComp = CustomIcon || visual.icon
-
-  // Tepi kiri = penanda nada kartu (tinta / cap), bukan kotak ikon berwarna.
-  const edge = highlight ? 'bg-[#B42318]' : trendUp ? 'bg-[#0284C7]' : 'bg-[#B45309]'
-  const stampTone = trendUp
-    ? 'border-[#1F5C55]/40 text-[#1F5C55] bg-[#E8F5E9]'
-    : 'border-[#B42318]/40 text-[#B42318] bg-[#FEF3F2]'
-
-  return (
-    <div
-      className={`group relative flex flex-col overflow-hidden rounded-md border bg-white ${
-        highlight ? 'border-[#E4B5B0]' : 'border-[#CFE3F1]'
-      }`}
-    >
-      <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] ${edge}`} />
-      <div className="flex-1 py-4 pl-6 pr-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <IconComp className="mt-0.5 h-4 w-4 shrink-0 text-[#5B6166]" />
-            <div className="min-w-0">
-              <span className="block text-[13px] font-semibold leading-snug text-[#1A1D21]">{title}</span>
-              {subtitle && (
-                <span className="mt-0.5 block text-[11px] leading-snug text-[#8C9399]">{subtitle}</span>
-              )}
-            </div>
-          </div>
-          {unitLabel && (
-            <span className="shrink-0 border border-[#CFE3F1] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#5B6166]">
-              {unitLabel}
-            </span>
-          )}
-        </div>
-        <p className="mt-4 border-t border-dashed border-[#CFE3F1] pt-3 font-serif text-[30px] font-bold leading-none tracking-tight text-[#1A1D21] tabular-nums">
-          {value}
-        </p>
-        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span
-            className={`inline-flex items-center border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.1em] ${stampTone}`}
-          >
-            {trend}
-          </span>
-          <span className="text-[#5B6166]">{note}</span>
-        </div>
-      </div>
-      <Link
-        href={href}
-        className="flex items-center justify-between border-t border-[#CFE3F1] bg-[#F0F9FF] py-2.5 pl-6 pr-5 text-xs font-semibold text-[#1A1D21] transition-colors hover:bg-[#0284C7] hover:text-white"
-      >
-        <span className="font-mono uppercase tracking-[0.12em]">Lihat rincian</span>
-        <ArrowRight className="h-3.5 w-3.5" />
-      </Link>
-    </div>
-  )
-}
-
 /** Banner Superadmin: ilustrasi datar bergerak (admin di meja dengan kartu melayang), gaya vektor 2D. */
 function BannerArtSistem() {
   return (
@@ -431,6 +286,454 @@ function BannerArtSistem() {
       <path d="M258 186 Q284 214 266 254" fill="none" stroke="#FDE68A" strokeWidth="19" strokeLinecap="round" />
       <circle className="adm-hand adm-hand-l" cx="156" cy="259" r="8.5" fill="#F2B38C" />
       <circle className="adm-hand adm-hand-r" cx="264" cy="259" r="8.5" fill="#F2B38C" />
+    </svg>
+  )
+}
+
+/**
+ * Banner PIC Arsip Aktif: cerita berulang 5 detik.
+ * PIC mengetik entri di laptop -> lembar dokumen terbang -> tutup boks terbuka, dokumen masuk ->
+ * tutup menutup -> label QR menyala + centang -> chip AKTIF muncul.
+ */
+function BannerArtPic() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 360 300"
+      className="pointer-events-none absolute bottom-0 right-0 z-0 hidden h-[86%] w-auto max-w-[40%] lg:block"
+      preserveAspectRatio="xMaxYMax meet"
+    >
+      {/* lantai */}
+      <rect x="6" y="270" width="348" height="10" rx="5" fill="#075985" />
+      <rect x="20" y="280" width="320" height="40" fill="#0369A1" />
+
+      {/* chip AKTIF */}
+      <g className="pic-chip">
+        <rect x="250" y="146" width="70" height="26" rx="13" fill="#fff" />
+        <circle cx="266" cy="159" r="4.5" fill="#10B981" />
+        <text x="276" y="163" fontSize="10" fontWeight="700" letterSpacing="1.4" fill="#047857" fontFamily="ui-monospace, monospace">AKTIF</text>
+      </g>
+
+      {/* boks arsip */}
+      <rect x="236" y="216" width="92" height="54" rx="6" fill="#FDE68A" />
+      <rect x="262" y="226" width="40" height="36" rx="4" fill="#fff" />
+      <g fill="#0C4A6E">
+        <rect x="267" y="231" width="9" height="9" rx="1.5" />
+        <rect x="288" y="231" width="9" height="9" rx="1.5" />
+        <rect x="267" y="248" width="9" height="9" rx="1.5" />
+        <rect x="280" y="235" width="4" height="4" />
+        <rect x="280" y="248" width="4" height="4" />
+        <rect x="288" y="250" width="9" height="4" />
+        <rect x="286" y="255" width="4" height="4" />
+      </g>
+      <rect className="pic-qrglow" x="262" y="226" width="40" height="36" rx="4" fill="#34D399" />
+      <g className="pic-lid">
+        <rect x="230" y="204" width="104" height="16" rx="6" fill="#FBBF24" />
+        <rect x="270" y="209" width="24" height="5" rx="2.5" fill="#B45309" opacity="0.5" />
+      </g>
+      <g className="pic-badge">
+        <circle cx="326" cy="222" r="11" fill="#10B981" />
+        <path d="M321 222 L324.5 225.5 L331 218.5" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      {/* meja + PIC mengetik */}
+      <rect x="52" y="228" width="8" height="42" fill="#075985" />
+      <rect x="172" y="228" width="8" height="42" fill="#075985" />
+      <path d="M78 218 V178 Q78 152 100 150 H120 Q142 152 142 178 V218 Z" fill="#A7F3D0" />
+      <rect x="105" y="136" width="10" height="16" rx="5" fill="#F2B38C" />
+      <g className="pic-head">
+        <circle cx="110" cy="124" r="20" fill="#F2B38C" />
+        <path d="M90 123 Q90 99 110 99 Q130 99 130 123 Q122 112 110 112 Q98 112 90 123 Z" fill="#7C2D12" />
+        <circle className="adm-eye" cx="103" cy="126" r="2.1" fill="#0C4A6E" />
+        <circle className="adm-eye" cx="117" cy="126" r="2.1" fill="#0C4A6E" />
+        <path d="M104 133 Q110 138 116 133" fill="none" stroke="#9A3412" strokeWidth="1.8" strokeLinecap="round" />
+      </g>
+      {/* lembar dokumen yang terbang ke boks */}
+      <g className="pic-sheet">
+        <rect x="100" y="156" width="22" height="28" rx="3" fill="#fff" />
+        <rect x="104" y="162" width="14" height="3" rx="1.5" fill="#BAE6FD" />
+        <rect x="104" y="168" width="10" height="3" rx="1.5" fill="#BAE6FD" />
+        <rect x="104" y="174" width="14" height="3" rx="1.5" fill="#BAE6FD" />
+      </g>
+      <rect x="76" y="182" width="68" height="36" rx="6" fill="#E0F2FE" />
+      <circle cx="110" cy="200" r="5" fill="#7DD3FC" />
+      <rect x="40" y="218" width="150" height="10" rx="5" fill="#075985" />
+      <path d="M84 166 Q66 190 80 214" fill="none" stroke="#A7F3D0" strokeWidth="13" strokeLinecap="round" />
+      <path d="M136 166 Q154 190 140 214" fill="none" stroke="#A7F3D0" strokeWidth="13" strokeLinecap="round" />
+      <circle className="adm-hand adm-hand-l" cx="82" cy="216" r="6.5" fill="#F2B38C" />
+      <circle className="adm-hand adm-hand-r" cx="138" cy="216" r="6.5" fill="#F2B38C" />
+
+      {/* kilau */}
+      <g fill="#fff" className="adm-twinkle">
+        <path d="M44 120 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" />
+        <path d="M200 96 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" style={{ animationDelay: '1.2s' }} />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Banner Atasan Arsip Aktif: cerita berulang 5 detik.
+ * Dokumen antrean bergeser ke meja -> atasan mengecap -> tanda setuju muncul -> dokumen masuk baki Aktif.
+ */
+function BannerArtAtasan({ antrean }: { antrean: number }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 360 300"
+      className="pointer-events-none absolute bottom-0 right-0 z-0 hidden h-[86%] w-auto max-w-[40%] lg:block"
+      preserveAspectRatio="xMaxYMax meet"
+    >
+      {/* lantai */}
+      <rect x="6" y="270" width="348" height="10" rx="5" fill="#075985" />
+      <rect x="20" y="280" width="320" height="40" fill="#0369A1" />
+
+      {/* kartu antrean (angka nyata) */}
+      <g className="adm-float adm-float-b">
+        <rect x="26" y="96" width="104" height="34" rx="17" fill="#fff" />
+        <circle cx="45" cy="113" r="5" fill="#FBBF24" />
+        <text x="57" y="117" fontSize="10" fontWeight="700" letterSpacing="1" fill="#0C4A6E" fontFamily="ui-monospace, monospace">ANTREAN {antrean}</text>
+      </g>
+
+      {/* kartu disetujui */}
+      <g className="ats-card">
+        <rect x="234" y="92" width="108" height="56" rx="14" fill="#fff" />
+        <circle cx="253" cy="112" r="9" fill="#10B981" />
+        <path d="M249 112 L252 115 L258 108.5" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <text x="267" y="115.5" fontSize="9" fontWeight="700" letterSpacing="0.6" fill="#047857" fontFamily="ui-monospace, monospace">DISETUJUI</text>
+        <text x="253" y="136" fontSize="9" fill="#0369A1" fontFamily="ui-monospace, monospace">Aktif · 3 thn</text>
+      </g>
+
+      {/* atasan */}
+      <path d="M118 220 V176 Q118 150 140 148 H160 Q182 150 182 176 V220 Z" fill="#0C4A6E" />
+      <path d="M140 148 L150 176 L160 148 Z" fill="#fff" />
+      <path d="M147 154 H153 L155 172 L150 178 L145 172 Z" fill="#FBBF24" />
+      <rect x="145" y="134" width="10" height="16" rx="5" fill="#F2B38C" />
+      <g className="ats-head">
+        <circle cx="150" cy="121" r="20" fill="#F2B38C" />
+        <path d="M130 120 Q128 97 152 97 Q172 98 170 120 Q164 107 146 110 Q136 111 130 120 Z" fill="#1F2937" />
+        <circle cx="142" cy="123" r="7" fill="none" stroke="#1F2937" strokeWidth="1.6" />
+        <circle cx="158" cy="123" r="7" fill="none" stroke="#1F2937" strokeWidth="1.6" />
+        <line x1="149" y1="122" x2="151" y2="122" stroke="#1F2937" strokeWidth="1.6" />
+        <circle className="adm-eye" cx="142" cy="123" r="2" fill="#1F2937" />
+        <circle className="adm-eye" cx="158" cy="123" r="2" fill="#1F2937" />
+        <path d="M144 133 Q150 137 156 133" fill="none" stroke="#9A3412" strokeWidth="1.8" strokeLinecap="round" />
+      </g>
+
+      {/* meja */}
+      <rect x="30" y="218" width="300" height="10" rx="5" fill="#075985" />
+      <rect x="46" y="228" width="8" height="42" fill="#075985" />
+      <rect x="306" y="228" width="8" height="42" fill="#075985" />
+
+      {/* tumpukan antrean */}
+      <rect x="44" y="212" width="46" height="6" rx="2" fill="#E0F2FE" />
+      <rect x="47" y="205" width="46" height="6" rx="2" fill="#fff" />
+      <rect x="43" y="198" width="46" height="6" rx="2" fill="#E0F2FE" />
+
+      {/* baki aktif */}
+      <rect x="262" y="206" width="56" height="12" rx="3" fill="#FBBF24" />
+      <rect x="267" y="200" width="46" height="5" rx="2" fill="#fff" />
+
+      {/* dokumen yang diproses */}
+      <g className="ats-doc">
+        <polygon points="188,208 238,208 232,218 182,218" fill="#fff" />
+        <line x1="194" y1="211" x2="214" y2="211" stroke="#BAE6FD" strokeWidth="2" />
+        <ellipse className="ats-ink" cx="213" cy="213.5" rx="9" ry="3.6" fill="#10B981" />
+      </g>
+
+      {/* lengan kiri diam */}
+      <path d="M124 166 Q106 190 120 213" fill="none" stroke="#0C4A6E" strokeWidth="13" strokeLinecap="round" />
+      <circle cx="121" cy="214" r="6.5" fill="#F2B38C" />
+
+      {/* lengan kanan + cap */}
+      <g className="ats-stamp">
+        <path d="M176 166 Q204 168 211 186" fill="none" stroke="#0C4A6E" strokeWidth="13" strokeLinecap="round" />
+        <rect x="206" y="184" width="13" height="14" rx="5" fill="#FDE68A" />
+        <rect x="201" y="196" width="24" height="8" rx="3" fill="#075985" />
+        <circle cx="212" cy="187" r="6.5" fill="#F2B38C" />
+      </g>
+
+      {/* kilau */}
+      <g fill="#fff" className="adm-twinkle">
+        <path d="M80 54 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" />
+        <path d="M206 70 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" style={{ animationDelay: '1.2s' }} />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Banner PIC Arsip Inaktif: cerita berulang 6 detik.
+ * Petugas gudang mendorong boks dengan troli -> boks naik ke slot rak yang kosong -> centang tersimpan.
+ */
+function BannerArtGudang({ masuk }: { masuk: number }) {
+  const box = (x: number, y: number, fill = '#E0F2FE') => (
+    <g key={`${x}-${y}`}>
+      <rect x={x} y={y + 6} width="40" height="30" rx="4" fill={fill} />
+      <rect x={x - 2} y={y} width="44" height="10" rx="3" fill="#fff" />
+      <rect x={x + 12} y={y + 18} width="16" height="9" rx="2" fill="#0284C7" />
+    </g>
+  )
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 360 300"
+      className="pointer-events-none absolute bottom-0 right-0 z-0 hidden h-[86%] w-auto max-w-[40%] lg:block"
+      preserveAspectRatio="xMaxYMax meet"
+    >
+      {/* lantai */}
+      <rect x="6" y="270" width="348" height="10" rx="5" fill="#075985" />
+      <rect x="20" y="280" width="320" height="40" fill="#0369A1" />
+
+      {/* kartu transfer masuk (angka nyata) */}
+      <g className="adm-float adm-float-b">
+        <rect x="30" y="76" width="132" height="34" rx="17" fill="#fff" />
+        <circle cx="49" cy="93" r="5" fill="#FBBF24" />
+        <text x="61" y="97" fontSize="10" fontWeight="700" letterSpacing="0.8" fill="#0C4A6E" fontFamily="ui-monospace, monospace">TRANSFER {masuk}</text>
+      </g>
+
+      {/* rak gudang */}
+      <rect x="226" y="108" width="6" height="162" rx="3" fill="#075985" />
+      <rect x="340" y="108" width="6" height="162" rx="3" fill="#075985" />
+      {[150, 204, 258].map((y) => (
+        <rect key={y} x="226" y={y} width="120" height="6" rx="3" fill="#075985" />
+      ))}
+      {box(238, 114)}
+      {box(290, 114, '#BAE6FD')}
+      {box(238, 168, '#BAE6FD')}
+      {box(238, 222)}
+      {box(290, 222, '#BAE6FD')}
+      {/* slot kosong yang akan diisi */}
+      <rect x="289" y="168" width="42" height="35" rx="4" fill="none" stroke="#fff" strokeOpacity="0.6" strokeDasharray="4 4" />
+
+      {/* petugas + troli, maju lalu mundur */}
+      <g className="gdg-worker">
+        <rect x="62" y="234" width="10" height="36" rx="5" fill="#0C4A6E" />
+        <rect x="80" y="234" width="10" height="36" rx="5" fill="#0C4A6E" />
+        <rect x="60" y="265" width="18" height="7" rx="3" fill="#1F2937" />
+        <rect x="80" y="265" width="18" height="7" rx="3" fill="#1F2937" />
+        <rect x="56" y="180" width="42" height="60" rx="17" fill="#FBBF24" />
+        <rect x="56" y="208" width="42" height="7" fill="#fff" />
+        <rect x="72" y="168" width="9" height="15" rx="4" fill="#C68A64" />
+        <circle cx="76" cy="157" r="19" fill="#C68A64" />
+        <path d="M55 153 Q57 133 76 133 Q96 133 98 153 Z" fill="#fff" />
+        <rect x="53" y="150" width="47" height="6" rx="3" fill="#fff" />
+        <circle className="adm-eye" cx="75" cy="163" r="2.1" fill="#1F2937" />
+        <circle className="adm-eye" cx="87" cy="163" r="2.1" fill="#1F2937" />
+        <path d="M76 170 Q81 174 86 170" fill="none" stroke="#7C2D12" strokeWidth="1.7" strokeLinecap="round" />
+        <path d="M88 192 Q108 208 126 212" fill="none" stroke="#FBBF24" strokeWidth="12" strokeLinecap="round" />
+        {/* troli */}
+        <path d="M126 204 L136 258 H182" fill="none" stroke="#BAE6FD" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="128" cy="212" r="6" fill="#C68A64" />
+        <g className="gdg-wheel" style={{ transformOrigin: '142px 263px' }}>
+          <circle cx="142" cy="263" r="7" fill="#1F2937" />
+          <line x1="142" y1="258" x2="142" y2="268" stroke="#fff" strokeWidth="1.6" />
+        </g>
+        <g className="gdg-wheel" style={{ transformOrigin: '174px 263px' }}>
+          <circle cx="174" cy="263" r="7" fill="#1F2937" />
+          <line x1="174" y1="258" x2="174" y2="268" stroke="#fff" strokeWidth="1.6" />
+        </g>
+      </g>
+
+      {/* boks yang dipindahkan dari troli ke rak */}
+      <g className="gdg-box">{box(140, 218, '#FDE68A')}</g>
+
+      {/* tanda tersimpan */}
+      <g className="gdg-check">
+        <circle cx="333" cy="170" r="11" fill="#10B981" />
+        <path d="M328 170 L331.5 173.5 L338 166.5" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      {/* kilau */}
+      <g fill="#fff" className="adm-twinkle">
+        <path d="M190 100 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" />
+        <path d="M24 146 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" style={{ animationDelay: '1.2s' }} />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Banner Atasan Arsip Inaktif: pengawas gudang memeriksa daftar,
+ * dan cincin kapasitas terisi sampai angka okupansi yang sebenarnya.
+ */
+function BannerArtPengawas({ persen }: { persen: number }) {
+  const pct = Math.min(100, Math.max(0, persen))
+  const r = 48
+  const keliling = 2 * Math.PI * r
+  const warna = pct >= 90 ? '#FCA5A5' : pct >= 75 ? '#FBBF24' : '#6EE7B7'
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 360 300"
+      className="pointer-events-none absolute bottom-0 right-0 z-0 hidden h-[86%] w-auto max-w-[40%] lg:block"
+      preserveAspectRatio="xMaxYMax meet"
+    >
+      {/* lantai */}
+      <rect x="6" y="270" width="348" height="10" rx="5" fill="#075985" />
+      <rect x="20" y="280" width="320" height="40" fill="#0369A1" />
+
+      {/* cincin kapasitas (angka nyata) */}
+      <g className="adm-float adm-float-a">
+        <circle cx="262" cy="116" r="66" fill="#fff" />
+        <circle cx="262" cy="116" r={r} fill="none" stroke="#E0F2FE" strokeWidth="12" />
+        <circle
+          className="awi-ring"
+          cx="262"
+          cy="116"
+          r={r}
+          fill="none"
+          stroke={warna}
+          strokeWidth="12"
+          strokeLinecap={pct > 0 ? 'round' : 'butt'}
+          strokeDasharray={keliling}
+          strokeDashoffset={keliling * (1 - pct / 100)}
+          transform="rotate(-90 262 116)"
+          style={{ '--awi-kosong': keliling, '--awi-isi': keliling * (1 - pct / 100) } as React.CSSProperties}
+        />
+        <text x="262" y="119" textAnchor="middle" fontSize="24" fontWeight="700" fill="#0C4A6E" fontFamily="ui-monospace, monospace">{pct}%</text>
+        <text x="262" y="134" textAnchor="middle" fontSize="8" letterSpacing="1.4" fill="#0369A1" fontFamily="ui-monospace, monospace">TERISI</text>
+      </g>
+
+      {/* tumpukan boks gudang */}
+      {[[226, 236], [270, 236], [314, 236], [248, 202], [292, 202]].map(([x, y], i) => (
+        <g key={`${x}-${y}`}>
+          <rect x={x} y={y + 6} width="40" height="28" rx="4" fill={i % 2 ? '#BAE6FD' : '#E0F2FE'} />
+          <rect x={x - 1} y={y} width="42" height="9" rx="3" fill="#fff" />
+          <rect x={x + 12} y={y + 17} width="16" height="8" rx="2" fill="#0284C7" />
+        </g>
+      ))}
+
+      {/* pengawas */}
+      <g className="pic-bobbing">
+        <rect x="104" y="232" width="11" height="40" rx="5" fill="#1F2937" />
+        <rect x="123" y="232" width="11" height="40" rx="5" fill="#1F2937" />
+        <rect x="100" y="266" width="19" height="7" rx="3" fill="#fff" />
+        <rect x="122" y="266" width="19" height="7" rx="3" fill="#fff" />
+        <rect x="95" y="166" width="48" height="74" rx="19" fill="#0C4A6E" />
+        <path d="M109 168 L119 192 L129 168 Z" fill="#fff" />
+        <rect x="114" y="154" width="10" height="16" rx="5" fill="#E8A97E" />
+        <g className="awi-head">
+          <circle cx="119" cy="141" r="20" fill="#E8A97E" />
+          <path d="M99 142 Q96 116 119 116 Q142 116 140 150 Q134 150 134 136 Q122 128 108 133 Q106 142 99 142 Z" fill="#3F2A1D" />
+          <circle className="adm-eye" cx="115" cy="143" r="2.1" fill="#1F2937" />
+          <circle className="adm-eye" cx="128" cy="143" r="2.1" fill="#1F2937" />
+          <path d="M116 151 Q122 155 128 151" fill="none" stroke="#7C2D12" strokeWidth="1.7" strokeLinecap="round" />
+        </g>
+        {/* lengan kiri memegang papan periksa */}
+        <path d="M100 182 Q76 204 94 220" fill="none" stroke="#0C4A6E" strokeWidth="13" strokeLinecap="round" />
+        <rect x="88" y="184" width="52" height="60" rx="6" fill="#FDE68A" />
+        <rect x="93" y="192" width="42" height="47" rx="3" fill="#fff" />
+        <rect x="104" y="180" width="20" height="9" rx="3" fill="#B45309" />
+        {[202, 215, 228].map((y, i) => (
+          <g key={y}>
+            <rect x="109" y={y - 2} width="20" height="4" rx="2" fill="#BAE6FD" />
+            <path
+              className={`awi-tick awi-tick-${i + 1}`}
+              d={`M98 ${y} L101 ${y + 3} L106 ${y - 3}`}
+              fill="none"
+              stroke="#10B981"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ))}
+        <circle cx="93" cy="220" r="6.5" fill="#E8A97E" />
+        {/* tangan kanan menulis */}
+        <g className="awi-pen">
+          <path d="M138 182 Q166 204 142 214" fill="none" stroke="#0C4A6E" strokeWidth="13" strokeLinecap="round" />
+          <line x1="140" y1="214" x2="126" y2="203" stroke="#1F2937" strokeWidth="3.5" strokeLinecap="round" />
+          <circle cx="141" cy="214" r="6.5" fill="#E8A97E" />
+        </g>
+      </g>
+
+      {/* kilau */}
+      <g fill="#fff" className="adm-twinkle">
+        <path d="M54 96 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" />
+        <path d="M172 74 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" style={{ animationDelay: '1.2s' }} />
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * Banner Staff (lihat + unduh): cerita berulang 6 detik.
+ * Kata kunci diketik -> hasil muncul -> kaca pembesar memilih satu dokumen -> tombol unduh memantul.
+ */
+function BannerArtStaff({ tersedia }: { tersedia: number }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 360 300"
+      className="pointer-events-none absolute bottom-0 right-0 z-0 hidden h-[86%] w-auto max-w-[40%] lg:block"
+      preserveAspectRatio="xMaxYMax meet"
+    >
+      {/* lantai */}
+      <rect x="6" y="270" width="348" height="10" rx="5" fill="#075985" />
+      <rect x="20" y="280" width="320" height="40" fill="#0369A1" />
+
+      {/* jumlah arsip tersedia (angka nyata) */}
+      <g className="adm-float adm-float-b">
+        <rect x="22" y="92" width="116" height="34" rx="17" fill="#fff" />
+        <circle cx="41" cy="109" r="5" fill="#10B981" />
+        <text x="53" y="113" fontSize="10" fontWeight="700" letterSpacing="0.8" fill="#0C4A6E" fontFamily="ui-monospace, monospace">TERSEDIA {tersedia}</text>
+      </g>
+
+      {/* kolom cari */}
+      <rect x="152" y="68" width="194" height="34" rx="17" fill="#fff" />
+      <circle cx="170" cy="84" r="6" fill="none" stroke="#0284C7" strokeWidth="2.4" />
+      <line x1="174.5" y1="88.5" x2="179" y2="93" stroke="#0284C7" strokeWidth="2.4" strokeLinecap="round" />
+      <rect className="stf-type" x="188" y="81" width="122" height="8" rx="4" fill="#7DD3FC" />
+
+      {/* panel hasil */}
+      <rect x="192" y="116" width="150" height="116" rx="14" fill="#fff" />
+      <rect className="stf-pick" x="198" y="157" width="138" height="34" rx="9" fill="#BAE6FD" />
+      {[128, 163, 198].map((y, i) => (
+        <g key={y} className="stf-row" style={{ animationDelay: `${i * 0.25}s` }}>
+          <rect x="206" y={y} width="18" height="23" rx="3" fill="#0284C7" />
+          <rect x="209.5" y={y + 6} width="11" height="2.6" rx="1.3" fill="#fff" />
+          <rect x="209.5" y={y + 12} width="8" height="2.6" rx="1.3" fill="#fff" />
+          <rect x="232" y={y + 4} width="66" height="6" rx="3" fill="#7DD3FC" />
+          <rect x="232" y={y + 14} width="44" height="5" rx="2.5" fill="#E0F2FE" />
+        </g>
+      ))}
+      <g className="stf-dl">
+        <circle cx="318" cy="174" r="12" fill="#10B981" />
+        <path d="M318 167.5 V177 M313.5 173 L318 177.5 L322.5 173 M312.5 181 H323.5" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      {/* staff */}
+      <g className="pic-bobbing">
+        <rect x="95" y="234" width="11" height="38" rx="5" fill="#0C4A6E" />
+        <rect x="113" y="234" width="11" height="38" rx="5" fill="#0C4A6E" />
+        <rect x="91" y="266" width="19" height="7" rx="3" fill="#fff" />
+        <rect x="112" y="266" width="19" height="7" rx="3" fill="#fff" />
+        <path d="M89 194 Q76 216 82 236" fill="none" stroke="#C4B5FD" strokeWidth="13" strokeLinecap="round" />
+        <circle cx="82" cy="238" r="6.5" fill="#F2B38C" />
+        <rect x="86" y="178" width="46" height="64" rx="19" fill="#C4B5FD" />
+        <rect x="104" y="165" width="10" height="16" rx="5" fill="#F2B38C" />
+        <circle cx="109" cy="153" r="20" fill="#F2B38C" />
+        <circle cx="87" cy="140" r="9" fill="#111827" />
+        <path d="M89 154 Q86 130 109 130 Q132 130 129 154 Q122 139 104 142 Q96 144 89 154 Z" fill="#111827" />
+        <circle className="adm-eye" cx="107" cy="156" r="2.1" fill="#111827" />
+        <circle className="adm-eye" cx="120" cy="156" r="2.1" fill="#111827" />
+        <path d="M108 163 Q114 168 120 163" fill="none" stroke="#9A3412" strokeWidth="1.8" strokeLinecap="round" />
+      </g>
+
+      {/* lengan + kaca pembesar menelusuri hasil */}
+      <g className="stf-lens">
+        <path d="M126 193 Q148 206 162 188" fill="none" stroke="#C4B5FD" strokeWidth="13" strokeLinecap="round" />
+        <line x1="162" y1="188" x2="174" y2="176" stroke="#1F2937" strokeWidth="6" strokeLinecap="round" />
+        <circle cx="186" cy="164" r="17" fill="#fff" fillOpacity="0.25" stroke="#FDE68A" strokeWidth="5" />
+        <circle cx="163" cy="188" r="6.5" fill="#F2B38C" />
+      </g>
+
+      {/* kilau */}
+      <g fill="#fff" className="adm-twinkle">
+        <path d="M56 52 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" />
+        <path d="M130 62 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" style={{ animationDelay: '1.2s' }} />
+      </g>
     </svg>
   )
 }
@@ -569,71 +872,6 @@ function BannerWords({ text }: { text: string }) {
   )
 }
 
-/** Ilustrasi banner: rak arsip bergaris tipis + cap bulat, murni SVG (tanpa gradien). */
-function BannerArt() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 520 220"
-      className="pointer-events-none absolute inset-y-0 right-0 z-0 hidden h-full w-auto max-w-[46%] text-white sm:block"
-      preserveAspectRatio="xMaxYMid slice"
-    >
-      <g fill="none" stroke="currentColor" strokeWidth="1" opacity="0.22">
-        {/* garis buku besar */}
-        {Array.from({ length: 11 }).map((_, i) => (
-          <line key={i} x1="0" x2="520" y1={20 + i * 20} y2={20 + i * 20} />
-        ))}
-        {/* rak + boks arsip */}
-        <rect x="250" y="40" width="230" height="150" />
-        <line x1="250" y1="90" x2="480" y2="90" />
-        <line x1="250" y1="140" x2="480" y2="140" />
-        <rect x="262" y="52" width="46" height="34" />
-        <rect x="314" y="52" width="46" height="34" />
-        <rect x="366" y="52" width="46" height="34" />
-        <rect x="262" y="102" width="62" height="34" />
-        <rect x="330" y="102" width="62" height="34" />
-        <rect x="262" y="152" width="40" height="34" />
-        <rect x="308" y="152" width="40" height="34" />
-        <rect x="354" y="152" width="40" height="34" />
-        <rect x="400" y="152" width="40" height="34" />
-        <line x1="272" y1="62" x2="298" y2="62" />
-        <line x1="324" y1="62" x2="350" y2="62" />
-        <line x1="376" y1="62" x2="402" y2="62" />
-      </g>
-      {/* cap melingkar */}
-      <g fill="none" stroke="#E0F2FE" opacity="0.55" transform="rotate(-12 430 120)">
-        <circle cx="430" cy="120" r="46" strokeWidth="2" />
-        <circle cx="430" cy="120" r="39" strokeWidth="1" strokeDasharray="2 3" />
-        <text
-          x="430"
-          y="116"
-          textAnchor="middle"
-          fontSize="11"
-          fontWeight="700"
-          letterSpacing="2.5"
-          fill="#E0F2FE"
-          stroke="none"
-          fontFamily="ui-monospace, monospace"
-        >
-          ARSIP
-        </text>
-        <text
-          x="430"
-          y="132"
-          textAnchor="middle"
-          fontSize="9"
-          letterSpacing="2"
-          fill="#E0F2FE"
-          stroke="none"
-          fontFamily="ui-monospace, monospace"
-        >
-          TERCATAT
-        </text>
-      </g>
-    </svg>
-  )
-}
-
 function CategoryDonut({ documents }: { documents: DocumentItem[] }) {
   const data = useMemo(() => {
     if (documents.length === 0) return []
@@ -744,7 +982,6 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   // State khusus Staff: Search & Modal Pinjam
-  const [staffSearchQuery, setStaffSearchQuery] = useState<string>('')
   const [adminSearchQuery, setAdminSearchQuery] = useState<string>('')
   const [staffLoanModalOpen, setStaffLoanModalOpen] = useState<boolean>(false)
   const [staffLoanDocId, setStaffLoanDocId] = useState<string>('')
@@ -1796,65 +2033,106 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         </div>
       )}
 
-      {isSuperadmin && (
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <h1 className="font-serif text-[26px] font-bold leading-tight text-[#1A1D21]">Dashboard Superadmin</h1>
-            <p className="mt-0.5 text-xs text-[#5B6166]">
-              Beranda <span className="px-1 text-[#8C9399]">›</span> Dashboard <span className="px-1 text-[#8C9399]">·</span> System Maintainer
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                const q = adminSearchQuery.trim()
-                router.push(q ? `/dokumen?q=${encodeURIComponent(q)}` : '/dokumen')
-              }}
-              className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-[#CFE3F1] bg-white px-4 lg:w-[300px] lg:flex-none"
-            >
-              <Search className="h-4 w-4 shrink-0 text-[#5B6166]" />
-              <input
-                type="text"
-                value={adminSearchQuery}
-                onChange={(e) => setAdminSearchQuery(e.target.value)}
-                placeholder="Cari dokumen, kode arsip..."
-                aria-label="Cari dokumen"
-                className="min-w-0 flex-1 bg-transparent text-sm text-[#1A1D21] outline-none placeholder:text-[#8C9399]"
-              />
-            </form>
-            <Link
-              href="/riwayat"
-              title="Log Audit"
-              aria-label="Log Audit"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#CFE3F1] bg-white text-[#0284C7] transition-colors hover:bg-[#E0F2FE]"
-            >
-              <History className="h-[18px] w-[18px]" />
-            </Link>
-            <Link
-              href="/master-data"
-              title="Kelola Master Lokasi"
-              aria-label="Kelola Master Lokasi"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#CFE3F1] bg-white text-[#0284C7] transition-colors hover:bg-[#E0F2FE]"
-            >
-              <Warehouse className="h-[18px] w-[18px]" />
-            </Link>
-            <Link
-              href="/pengaturan/pengguna"
-              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-[#0C4A6E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#075985]"
-            >
-              <Users className="h-4 w-4" />
-              <span className="hidden sm:inline">Kelola Pengguna</span>
-            </Link>
-          </div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-serif text-[26px] font-bold leading-tight text-[#1A1D21]">{isStaff ? 'Dashboard Staff' : isAtasanInaktif ? 'Dashboard Atasan Arsip Inaktif' : isPicInaktif ? 'Dashboard PIC Arsip Inaktif' : isPicAktif ? 'Dashboard PIC Arsip Aktif' : isAtasanAktif ? 'Dashboard Atasan Arsip Aktif' : 'Dashboard Superadmin'}</h1>
+          <p className="mt-0.5 text-xs text-[#5B6166]">
+            Beranda <span className="px-1 text-[#8C9399]">›</span> Dashboard <span className="px-1 text-[#8C9399]">·</span> {isPicInaktif || isAtasanInaktif ? 'Gudang Sentral / Record Center' : isStaff || isPicAktif || isAtasanAktif ? userUnitName : 'System Maintainer'}
+          </p>
         </div>
-      )}
+        <div className="flex items-center gap-2.5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const q = adminSearchQuery.trim()
+              router.push(q ? `/dokumen?q=${encodeURIComponent(q)}` : '/dokumen')
+            }}
+            className="group flex h-11 w-11 shrink-0 items-center overflow-hidden rounded-full border border-[#CFE3F1] bg-white transition-[width] duration-300 ease-out hover:w-[280px] focus-within:w-[280px]"
+          >
+            <button
+              type="submit"
+              aria-label="Cari dokumen"
+              title="Cari dokumen"
+              className="flex h-11 w-11 shrink-0 items-center justify-center text-[#0284C7]"
+            >
+              <Search className="h-[18px] w-[18px]" />
+            </button>
+            <input
+              type="text"
+              value={adminSearchQuery}
+              onChange={(e) => setAdminSearchQuery(e.target.value)}
+              placeholder="Cari dokumen, kode arsip..."
+              aria-label="Cari dokumen"
+              className="min-w-0 flex-1 bg-transparent pr-4 text-sm text-[#1A1D21] opacity-0 outline-none transition-opacity duration-200 placeholder:text-[#8C9399] group-hover:opacity-100 group-focus-within:opacity-100"
+            />
+          </form>
+          {((isStaff
+              ? [
+                  { href: '/dokumen', label: 'Daftar Dokumen', icon: FileText, width: 'hover:w-[172px] focus-visible:w-[172px]', primary: false },
+                  { href: '/peminjaman-saya', label: `Peminjaman Saya (${myPinjamanAktif.length})`, icon: Clock, width: 'hover:w-[206px] focus-visible:w-[206px]', primary: false },
+                  { href: '#ajukan-peminjaman', label: 'Ajukan Peminjaman', icon: BookOpenCheck, width: 'hover:w-[194px] focus-visible:w-[194px]', primary: true, onClick: () => setStaffLoanModalOpen(true) },
+                ]
+              : isAtasanInaktif
+            ? [
+                { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
+                { href: '/peminjaman', label: 'Monitoring Peminjaman', icon: Clock, width: 'hover:w-[226px] focus-visible:w-[226px]', primary: false },
+                { href: '/laporan', label: 'Laporan Gudang', icon: FileText, width: 'hover:w-[176px] focus-visible:w-[176px]', primary: true },
+              ]
+            : isPicInaktif
+            ? [
+                { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
+                { href: '/peminjaman', label: 'Kelola Peminjaman', icon: BookOpenCheck, width: 'hover:w-[190px] focus-visible:w-[190px]', primary: false },
+                { href: '#antrean-operasional', label: `Verifikasi Transfer (${totalTransferMenunggu})`, icon: Inbox, width: 'hover:w-[208px] focus-visible:w-[208px]', primary: true },
+              ]
+            : isAtasanAktif
+            ? [
+                { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
+                { href: '/laporan', label: 'Laporan', icon: FileText, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
+                { href: '#antrean-persetujuan', label: `Tinjau Persetujuan (${totalMenunggu})`, icon: Stamp, width: 'hover:w-[212px] focus-visible:w-[212px]', primary: true },
+              ]
+            : isPicAktif
+            ? [
+                { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
+                { href: '/transfer-dokumen', label: 'Transfer Dokumen', icon: Send, width: 'hover:w-[182px] focus-visible:w-[182px]', primary: false },
+                { href: '/dokumen/upload', label: 'Entri Dokumen Baru', icon: Plus, width: 'hover:w-[196px] focus-visible:w-[196px]', primary: true },
+              ]
+            : [
+                { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
+                { href: '/master-data', label: 'Master Lokasi', icon: Warehouse, width: 'hover:w-[162px] focus-visible:w-[162px]', primary: false },
+                { href: '/pengaturan/pengguna', label: 'Kelola Pengguna', icon: Users, width: 'hover:w-[176px] focus-visible:w-[176px]', primary: true },
+              ]) as { href: string; label: string; icon: React.ComponentType<{ className?: string }>; width: string; primary: boolean; onClick?: () => void }[]).map(({ href, label, icon: Icon, width, primary, onClick }) => (
+            <Link
+              key={href}
+              href={href}
+              onClick={onClick ? (e) => { e.preventDefault(); onClick() } : undefined}
+              title={label}
+              aria-label={label}
+              className={`group flex h-11 w-11 shrink-0 items-center overflow-hidden rounded-full border transition-[width,background-color] duration-300 ease-out ${width} ${
+                primary
+                  ? 'border-[#0C4A6E] bg-[#0C4A6E] text-white hover:bg-[#075985]'
+                  : 'border-[#CFE3F1] bg-white text-[#0284C7] hover:bg-[#E0F2FE]'
+              }`}
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center">
+                <Icon className="h-[18px] w-[18px]" />
+              </span>
+              <span
+                className={`whitespace-nowrap pr-4 text-sm font-semibold opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100 ${
+                  primary ? 'text-white' : 'text-[#0C4A6E]'
+                }`}
+              >
+                {label}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
 
       {/* 1. Header & Quick Actions */}
-      <div className={isSuperadmin ? 'grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[1.15fr_1fr]' : 'space-y-6'}>
-      <div className={`relative isolate overflow-hidden border border-[#0369A1] bg-[#0284C7] px-6 py-7 lg:px-8 ${isSuperadmin ? 'h-full rounded-[28px] lg:px-9' : 'rounded-md'}`}>
-        {isSuperadmin ? <BannerArtSistem /> : <BannerArt />}
-        <div className={`relative z-10 flex flex-col gap-6 ${isSuperadmin ? 'h-full justify-between' : ''}`}>
+      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[1.15fr_1fr]">
+      <div className="relative isolate h-full overflow-hidden rounded-[28px] border border-[#0369A1] bg-[#0284C7] px-6 py-7 lg:px-9">
+        {isSuperadmin ? <BannerArtSistem /> : isPicAktif ? <BannerArtPic /> : isAtasanAktif ? <BannerArtAtasan antrean={totalMenunggu} /> : isPicInaktif ? <BannerArtGudang masuk={totalTransferMenunggu} /> : isAtasanInaktif ? <BannerArtPengawas persen={okupansiGudangInaktif.persen} /> : isStaff ? <BannerArtStaff tersedia={totalArsipTersedia} /> : null}
+        <div className="relative z-10 flex h-full flex-col justify-between gap-6 lg:max-w-[60%]">
         <div>
           {isSuperadmin ? (
             <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
@@ -1925,7 +2203,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           </p>
         </div>
 
-        <div className={`banner-actions flex flex-wrap items-center gap-3 border-t border-white/25 pt-5 ${isSuperadmin ? '[&_button]:!rounded-full [&_a]:!rounded-full [&>div]:!rounded-full' : ''}`}>
+        <div className={`banner-actions flex flex-wrap items-center gap-3 border-t border-white/25 pt-5 [&_button]:!rounded-full [&>div]:!rounded-full ${isStaff ? 'hidden' : ''}`}>
           {/* Switcher Satuan: Berkas/Lembar vs Satuan Boks Fisik (Hanya untuk Pengelola/Admin) */}
           {!isStaff && (
             <div className="flex items-center rounded-sm border border-[#FFFFFF]/25 bg-[#0369A1]/45 p-0.5">
@@ -1957,170 +2235,25 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           )}
 
           {/* Quick Action Khusus Peran */}
-          {isSuperadmin ? null : isAtasanInaktif ? (
-            /* Atasan Arsip Inaktif: Tombol Aksi Cepat Manajerial (Laporan Rekapitulasi Gudang & Monitoring Peminjaman) */
-            <>
-              <Link
-                href="/laporan"
-                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
-              >
-                <FileText className="h-3.5 w-3.5 text-[#BAE6FD]" />
-                <span>Laporan Rekapitulasi Gudang</span>
-              </Link>
-              <Link
-                href="/peminjaman"
-                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
-              >
-                <Clock className="h-3.5 w-3.5 text-[#BAE6FD]" />
-                <span>Monitoring Peminjaman</span>
-                {totalDipinjam > 0 && (
-                  <span className="ml-0.5 rounded-sm bg-[#BAE6FD] text-[#0369A1] px-1.5 py-0.5 font-mono text-[10px] font-bold">
-                    {totalDipinjam}
-                  </span>
-                )}
-              </Link>
-            </>
-          ) : isAtasanAktif ? (
-            /* Atasan Aktif: Tombol Primer "Tinjau Antrean Persetujuan" (Sembunyikan tombol + Entri Dokumen Baru) */
-            <a
-              href="#antrean-persetujuan"
-              className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors"
-            >
-              <Stamp className="h-4 w-4" />
-              <span>Tinjau Antrean Persetujuan</span>
-              {totalMenunggu > 0 && (
-                <span className="ml-1 rounded-sm bg-[#0369A1] text-white px-1.5 py-0.5 font-mono text-[10px] font-bold">
-                  {totalMenunggu}
-                </span>
-              )}
-            </a>
-          ) : isPicInaktif ? (
-            /* PIC Arsip Inaktif: Tombol Aksi Cepat Gudang (Verifikasi Transfer Masuk & Kelola Peminjaman) */
-            <>
-              <a
-                href="#antrean-operasional"
-                className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors"
-              >
-                <Inbox className="h-4 w-4" />
-                <span>Verifikasi Transfer Masuk</span>
-                {totalTransferMenunggu > 0 && (
-                  <span className="ml-1 rounded-sm bg-[#0369A1] text-white px-1.5 py-0.5 font-mono text-[10px] font-bold">
-                    {totalTransferMenunggu}
-                  </span>
-                )}
-              </a>
-              <Link
-                href="/peminjaman"
-                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
-              >
-                <FileText className="h-3.5 w-3.5 text-[#BAE6FD]" />
-                <span>Kelola Peminjaman</span>
-              </Link>
-            </>
-          ) : isStaff ? (
-            /* Staff: Tombol Aksi Cepat "Ajukan Peminjaman Arsip" & "Peminjaman Saya" */
-            <>
-              <button
-                type="button"
-                onClick={() => setStaffLoanModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors cursor-pointer"
-              >
-                <BookOpenCheck className="h-4 w-4" />
-                <span>Ajukan Peminjaman Arsip</span>
-              </button>
-              <Link
-                href="/peminjaman-saya"
-                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
-              >
-                <Clock className="h-3.5 w-3.5 text-[#BAE6FD]" />
-                <span>Peminjam</span>
-                {myPinjamanAktif.length > 0 && (
-                  <span className="ml-1 rounded-sm bg-[#BAE6FD] text-[#0369A1] px-1.5 py-0.5 font-mono text-[10px] font-bold">
-                    {myPinjamanAktif.length}
-                  </span>
-                )}
-              </Link>
-            </>
-          ) : (
-            /* PIC Arsip Aktif: Tombol Transfer & + Entri Dokumen Baru */
-            <>
-              <Link
-                href="/transfer-dokumen"
-                className="inline-flex items-center gap-2 rounded-sm border border-[#FFFFFF]/40 px-4 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
-              >
-                <Send className="h-3.5 w-3.5 text-[#BAE6FD]" />
-                <span>Transfer Dokumen</span>
-              </Link>
-              <Link
-                href="/dokumen/upload"
-                className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors"
-              >
-                <Plus className="h-4 w-4" />
-                <span>+ Entri Dokumen Baru</span>
-              </Link>
-            </>
-          )}
         </div>
   </div>
       </div>
 
-      {/* 2. Quick Search Banner Khusus Role Staff */}
-      {isStaff && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (staffSearchQuery.trim()) {
-              router.push(`/dokumen?q=${encodeURIComponent(staffSearchQuery.trim())}`)
-            } else {
-              router.push('/dokumen')
-            }
-          }}
-          className="bg-white p-4 sm:p-5 rounded-2xl border border-[#BAE6FD] bg-gradient-to-r from-[#F0F9FF]/70 via-white to-white shadow-xs"
-        >
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="relative flex-1 w-full">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-[#0284C7]" />
-              <input
-                type="text"
-                value={staffSearchQuery}
-                onChange={(e) => setStaffSearchQuery(e.target.value)}
-                placeholder="Cari nomor payment, nomor voucher, atau judul dokumen arsip..."
-                className="w-full pl-11 pr-4 py-3 rounded-xl border border-[#BAE6FD] bg-white text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0284C7] focus:ring-2 focus:ring-[#0284C7]/20 transition-all font-medium"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-6 py-3 text-sm font-bold text-white shadow-xs hover:bg-[#0369A1] transition-all shrink-0 cursor-pointer"
-            >
-              <Search className="h-4 w-4" />
-              <span>Cari Dokumen</span>
-            </button>
-          </div>
-          <div className="mt-2.5 flex items-center gap-2 text-[11px] text-[#64748B]">
-            <span className="font-semibold text-[#0369A1]">Pusat Penelusuran:</span>
-            <span>Ketik nomor payment (PPL), kode voucher, atau kata kunci judul arsip resmi untuk pencarian langsung.</span>
-          </div>
-        </form>
-      )}
-
-      {/* Banner Notifikasi / Peringatan Tindakan */}
       {isSuperadmin || isStaff ? null : isAtasanAktif ? (
         totalMenunggu > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#FEEFC3] bg-[#FEF7E0] p-4 text-[#B06000] shadow-xs">
-            <div className="flex items-start gap-3">
-              <Clock className="h-5 w-5 shrink-0 mt-0.5 text-[#E37400]" />
-              <div>
-                <p className="font-bold text-sm text-[#8C4600]">
-                  Perhatian Atasan: Terdapat {totalMenunggu} Berkas ({totalMenungguBoks} Boks) Menunggu Persetujuan Anda
-                </p>
-                <p className="text-xs text-[#B06000] mt-0.5">
-                  Segera verifikasi berkas yang diajukan PIC unit {userUnitName} untuk menerbitkan QR label dan mengaktifkan masa retensi 3 tahun.
-                </p>
-              </div>
+          <div className="order-last flex flex-col gap-2 rounded-2xl border border-[#FEEFC3] bg-[#FEF7E0] px-4 py-2.5 text-[#B06000] sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:col-span-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Clock className="h-4 w-4 shrink-0 text-[#E37400]" />
+              <p className="min-w-0 text-[13px] leading-snug">
+                <strong className="text-[#8C4600]">
+                  {totalMenunggu} berkas ({totalMenungguBoks} boks) menunggu persetujuan Anda.
+                </strong>{' '}
+                <span>Setujui untuk mengaktifkan masa retensi 3 tahun.</span>
+              </p>
             </div>
             <a
               href="#antrean-persetujuan"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#E37400] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#C96400] transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-[#E37400] px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#C96400] sm:self-auto"
             >
               <span>Tinjau Sekarang</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -2129,86 +2262,70 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         )
       ) : isAtasanInaktif ? (
         totalJatuhTempo > 0 ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] p-4 text-[#DC2626] shadow-xs">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-[#DC2626]" />
-              <div>
-                <p className="font-bold text-sm text-[#991B1B]">
-                  Peringatan Jatuh Tempo: Terdapat {totalJatuhTempo} Berkas Pinjaman Melewati Batas Waktu Pengembalian
-                </p>
-                <p className="text-xs text-[#DC2626] mt-0.5">
-                  Lakukan koordinasi pengawasan dengan PIC Inaktif agar unit peminjam segera mengembalikan berkas fisik ke Record Center.
-                </p>
-              </div>
+          <div className="order-last flex flex-col gap-2 rounded-2xl border border-[#FAD2CF] bg-[#FFF5F5] px-4 py-2.5 text-[#B91C1C] sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:col-span-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+              <p className="min-w-0 text-[13px] leading-snug">
+                <strong className="text-[#991B1B]">{totalJatuhTempo} pinjaman melewati batas pengembalian.</strong>{' '}
+                <span>Koordinasikan dengan PIC Inaktif.</span>
+              </p>
             </div>
             <Link
               href="/peminjaman"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#B91C1C] transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-[#DC2626] px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#B91C1C] sm:self-auto"
             >
-              <span>Monitoring Peminjaman</span>
+              <span>Monitoring</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         ) : okupansiGudangInaktif.persen >= 90 ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] p-4 text-[#DC2626] shadow-xs">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-[#DC2626]" />
-              <div>
-                <p className="font-bold text-sm text-[#991B1B]">
-                  Peringatan Kapasitas Gudang: Okupansi Record Center Mencapai {okupansiGudangInaktif.persen}% (Kapasitas Kritis)
-                </p>
-                <p className="text-xs text-[#DC2626] mt-0.5">
-                  Fasilitas Gudang Inaktif mendekati batas maksimal. Rencanakan penambahan rak/boks inaktif baru atau usulkan retensi pemusnahan berkas kadaluarsa.
-                </p>
-              </div>
+          <div className="order-last flex flex-col gap-2 rounded-2xl border border-[#FAD2CF] bg-[#FFF5F5] px-4 py-2.5 text-[#B91C1C] sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:col-span-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+              <p className="min-w-0 text-[13px] leading-snug">
+                <strong className="text-[#991B1B]">Okupansi Record Center {okupansiGudangInaktif.persen}% (kritis).</strong>{' '}
+                <span>Rencanakan tambahan rak/boks.</span>
+              </p>
             </div>
             <Link
               href="/laporan"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#B91C1C] transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-[#DC2626] px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#B91C1C] sm:self-auto"
             >
-              <span>Lihat Detail Laporan</span>
+              <span>Lihat Laporan</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         ) : null
       ) : isPicInaktif ? (
         totalTransferMenunggu > 0 ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-[#0369A1] shadow-xs">
-            <div className="flex items-start gap-3">
-              <Clock className="h-5 w-5 shrink-0 mt-0.5 text-[#0284C7]" />
-              <div>
-                <p className="font-bold text-sm text-[#0369A1]">
-                  Perhatian Record Center: Terdapat {totalTransferMenunggu} Berkas Transfer Masuk Menunggu Verifikasi BAST
-                </p>
-                <p className="text-xs text-[#0284C7] mt-0.5">
-                  Segera verifikasi fisik berkas dari unit pengolah dan alokasikan ke rak/boks gudang inaktif agar resmi tersimpan di Record Center.
-                </p>
-              </div>
+          <div className="order-last flex flex-col gap-2 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-2.5 text-[#0369A1] sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:col-span-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Clock className="h-4 w-4 shrink-0 text-[#0284C7]" />
+              <p className="min-w-0 text-[13px] leading-snug">
+                <strong className="text-[#075985]">{totalTransferMenunggu} berkas transfer masuk menunggu verifikasi BAST.</strong>{' '}
+                <span>Cek fisik berkas lalu alokasikan ke rak/boks gudang.</span>
+              </p>
             </div>
             <a
               href="#antrean-operasional"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-[#0284C7] px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#0369A1] sm:self-auto"
             >
               <span>Verifikasi Sekarang</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </a>
           </div>
         ) : totalJatuhTempo > 0 ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] p-4 text-[#DC2626] shadow-xs">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5 text-[#DC2626]" />
-              <div>
-                <p className="font-bold text-sm text-[#991B1B]">
-                  Peringatan Jatuh Tempo: {totalJatuhTempo} Berkas Pinjaman Melewati / Mendekati Batas Waktu Pengembalian
-                </p>
-                <p className="text-xs text-[#DC2626] mt-0.5">
-                  Hubungi peminjam untuk memastikan pengembalian fisik berkas ke Gudang Inaktif.
-                </p>
-              </div>
+          <div className="order-last flex flex-col gap-2 rounded-2xl border border-[#FAD2CF] bg-[#FFF5F5] px-4 py-2.5 text-[#B91C1C] sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:col-span-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+              <p className="min-w-0 text-[13px] leading-snug">
+                <strong className="text-[#991B1B]">{totalJatuhTempo} pinjaman melewati / mendekati batas pengembalian.</strong>{' '}
+                <span>Hubungi peminjam agar berkas kembali ke Gudang Inaktif.</span>
+              </p>
             </div>
             <Link
               href="/peminjaman"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#B91C1C] transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-[#DC2626] px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#B91C1C] sm:self-auto"
             >
               <span>Buka Peminjaman</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -2217,23 +2334,21 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         ) : null
       ) : (
         totalAkanKadaluarsa > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#FEEFC3] bg-[#FEF7E0] p-4 text-[#B06000] shadow-xs">
-            <div className="flex items-start gap-3">
-              <AlarmClock className="h-5 w-5 shrink-0 mt-0.5 text-[#E37400]" />
-              <div>
-                <p className="font-bold text-sm text-[#8C4600]">
-                  Peringatan Siklus Retensi: {totalAkanKadaluarsa} Berkas ({totalAkanKadaluarsaBoks} Boks) Mendekati / Lewat Masa Aktif 3 Tahun
-                </p>
-                <p className="text-xs text-[#B06000] mt-0.5">
-                  Segera terbitkan Berita Acara Penyerahan Arsip (BAST) untuk diserahkan ke Gudang Inaktif.
-                </p>
-              </div>
+          <div className="order-last flex flex-col gap-2 rounded-2xl border border-[#FEEFC3] bg-[#FEF7E0] px-4 py-2.5 text-[#B06000] sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:col-span-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <AlarmClock className="h-4 w-4 shrink-0 text-[#E37400]" />
+              <p className="min-w-0 text-[13px] leading-snug">
+                <strong className="text-[#8C4600]">
+                  {totalAkanKadaluarsa} berkas ({totalAkanKadaluarsaBoks} boks) mendekati / lewat masa aktif 3 tahun.
+                </strong>{' '}
+                <span className="text-[#B06000]">Terbitkan BAST untuk diserahkan ke Gudang Inaktif.</span>
+              </p>
             </div>
             <Link
               href="/transfer-dokumen"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#E37400] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#C96400] transition-colors whitespace-nowrap self-start sm:self-auto"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-[#E37400] px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#C96400] sm:self-auto"
             >
-              <span>Transfer Dokumen Sekarang</span>
+              <span>Transfer Dokumen</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -2241,7 +2356,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       )}
 
       {/* 2. Kartu Ringkasan (Metric Cards) 4 Kuadran */}
-      <div className={isSuperadmin ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 sm:grid-rows-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5'}>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:grid-rows-2">
         {isSuperadmin ? (
           <>
             <BentoTile
@@ -2284,280 +2399,212 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           </>
         ) : isAtasanAktif ? (
           <>
-            {/* Card 1: Butuh Persetujuan (Putih Bersih) */}
-            <StatCard
-              title="Butuh Persetujuan"
-              subtitle="Menunggu Verifikasi Atasan"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalMenunggu} berkas` : `${totalMenungguBoks} boks`}
-              trend={totalMenunggu > 0 ? 'Prioritas Tindakan' : 'Selesai'}
-              trendUp={totalMenunggu === 0}
-              note="antrean verifikasi unit"
+            <BentoTile
+              tone="sky"
+              label="Butuh Persetujuan"
+              value={unitMode === 'berkas' ? String(totalMenunggu) : String(totalMenungguBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot={totalMenunggu > 0 ? 'Menunggu tindakan Anda' : 'Antrean sudah selesai'}
               href="#antrean-persetujuan"
-              highlight={false}
+              icon={Stamp}
             />
-
-            {/* Card 2: Arsip Aktif */}
-            <StatCard
-              title="Arsip Aktif"
-              subtitle={`Unit ${userUnitName}`}
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalAktif} berkas` : `${totalAktifBoks} boks`}
-              trend="+18%"
-              trendUp
-              note="sedang berjalan retensi 3 thn"
+            <BentoTile
+              tone="pale"
+              label="Arsip Aktif Unit"
+              value={unitMode === 'berkas' ? String(totalAktif) : String(totalAktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot={`${userUnitName} • retensi aktif 3 tahun`}
               href="/dokumen?status=aktif"
+              icon={FileCheck}
             />
-
-            {/* Card 3: Dokumen Dibatalkan */}
-            <StatCard
-              title="Dokumen Dibatalkan"
-              subtitle="Pembatalan Resmi Atasan"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalDibatalkan} berkas` : `${totalDibatalkanBoks} boks`}
-              trend={totalDibatalkan > 0 ? `${totalDibatalkan} berkas` : '0 berkas'}
-              trendUp={false}
-              note="alasan pembatalan tercatat"
+            <BentoTile
+              tone="deep"
+              label="Akan Kedaluwarsa"
+              value={unitMode === 'berkas' ? String(totalAkanKadaluarsa) : String(totalAkanKadaluarsaBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Kurang dari 90 hari"
+              href="/dokumen?status=aktif"
+              icon={AlarmClock}
+            />
+            <BentoTile
+              tone="paper"
+              label="Dokumen Dibatalkan"
+              value={unitMode === 'berkas' ? String(totalDibatalkan) : String(totalDibatalkanBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Alasan pembatalan tercatat"
               href="/dokumen?status=dibatalkan"
-            />
-
-            {/* Card 4: Mendekati Kedaluwarsa (< 90 Hari) */}
-            <StatCard
-              title="Mendekati Kedaluwarsa (< 90 Hari)"
-              subtitle="Batas Retensi Aktif 3 Thn"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalAkanKadaluarsa} berkas` : `${totalAkanKadaluarsaBoks} boks`}
-              trend={totalAkanKadaluarsa > 0 ? 'Perlu Transfer' : 'Aman'}
-              trendUp={totalAkanKadaluarsa === 0}
-              note="siap transfer inaktif"
-              href="/transfer-dokumen"
+              icon={AlertTriangle}
             />
           </>
         ) : isAtasanInaktif ? (
           <>
-            {/* Card 1: Total Arsip Inaktif */}
-            <StatCard
-              title="Total Arsip Inaktif"
-              subtitle="Record Center / Seluruh Unit"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalInaktif} berkas` : `${totalInaktifBoks} boks`}
-              trend="Tersimpan"
-              trendUp={true}
-              note="akumulasi seluruh departemen"
+            <BentoTile
+              tone="sky"
+              label="Total Arsip Inaktif"
+              value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Akumulasi seluruh departemen"
               href="/dokumen?status=inaktif"
+              icon={Archive}
             />
-
-            {/* Card 2: Okupansi Gudang Inaktif */}
-            <StatCard
-              title="Okupansi Gudang Inaktif"
-              subtitle="Kapasitas Terpakai Fasilitas"
-              unitLabel="% Kapasitas"
-              value={`${okupansiGudangInaktif.persen}%`}
-              trend={
-                okupansiGudangInaktif.persen >= 90
-                  ? 'Mendekati Penuh'
-                  : okupansiGudangInaktif.persen >= 75
-                  ? 'Waspada'
-                  : 'Optimal'
-              }
-              trendUp={okupansiGudangInaktif.persen < 90}
-              note={`${okupansiGudangInaktif.totalLembar.toLocaleString('id-ID')} / ${okupansiGudangInaktif.totalKapasitas.toLocaleString('id-ID')} lbr`}
+            <BentoTile
+              tone="deep"
+              label="Okupansi Gudang"
+              value={String(okupansiGudangInaktif.persen)}
+              unit="%"
+              percent={okupansiGudangInaktif.persen}
+              foot={`${okupansiGudangInaktif.totalLembar.toLocaleString('id-ID')} / ${okupansiGudangInaktif.totalKapasitas.toLocaleString('id-ID')} lembar • ${
+                okupansiGudangInaktif.persen >= 90 ? 'mendekati penuh' : okupansiGudangInaktif.persen >= 75 ? 'waspada' : 'optimal'
+              }`}
               href="/laporan"
-              highlight={okupansiGudangInaktif.persen >= 90}
+              icon={Warehouse}
             />
-
-            {/* Card 3: Dokumen Sedang Dipinjam */}
-            <StatCard
-              title="Dokumen Sedang Dipinjam"
-              subtitle="Sirkulasi di Luar Gudang"
-              unitLabel="Berkas"
-              value={`${totalDipinjam} berkas`}
-              trend={totalDipinjam > 0 ? `${totalDipinjam} Berjalan` : 'Nihil'}
-              trendUp={true}
-              note="berkas fisik keluar"
+            <BentoTile
+              tone="pale"
+              label="Sedang Dipinjam"
+              value={String(totalDipinjam)}
+              unit="berkas"
+              foot="Sirkulasi di luar gudang"
               href="/peminjaman"
+              icon={BookOpenCheck}
             />
-
-            {/* Card 4 (Alert Merah jika ada keterlambatan): Peminjaman Jatuh Tempo */}
-            <StatCard
-              title="Peminjaman Jatuh Tempo"
-              subtitle="Batas Waktu Pinjam Lewat"
-              unitLabel="Peringatan"
-              value={`${totalJatuhTempo} berkas`}
-              trend={totalJatuhTempo > 0 ? 'Jatuh Tempo' : 'Tepat Waktu'}
-              trendUp={totalJatuhTempo === 0}
-              note={totalJatuhTempo > 0 ? 'segera lakukan penagihan' : 'tidak ada keterlambatan'}
+            <BentoTile
+              tone="paper"
+              label="Jatuh Tempo"
+              value={String(totalJatuhTempo)}
+              unit="berkas"
+              foot={totalJatuhTempo > 0 ? 'Perlu penagihan' : 'Tidak ada keterlambatan'}
               href="/peminjaman"
-              highlight={totalJatuhTempo > 0}
+              icon={AlarmClock}
             />
           </>
         ) : isPicInaktif ? (
           <>
-            {/* Card 1: Total Arsip Inaktif */}
-            <StatCard
-              title="Total Arsip Inaktif"
-              subtitle="Record Center / Gudang Sentral"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalInaktif} berkas` : `${totalInaktifBoks} boks`}
-              trend="Tersimpan"
-              trendUp={true}
-              note="siap layani peminjaman"
+            <BentoTile
+              tone="sky"
+              label="Total Arsip Inaktif"
+              value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Record Center • siap dipinjam"
               href="/dokumen?status=inaktif"
+              icon={Archive}
             />
-
-            {/* Card 2: Transfer Masuk Menunggu Verifikasi (Putih Bersih) */}
-            <StatCard
-              title="Transfer Masuk Menunggu Verifikasi"
-              subtitle="Dari Unit Pengolah (PIC Aktif)"
-              unitLabel="Antrean"
-              value={`${totalTransferMenunggu} transfer`}
-              trend={totalTransferMenunggu > 0 ? 'Perlu Diterima' : 'Selesai'}
-              trendUp={totalTransferMenunggu === 0}
-              note="menunggu verifikasi BAST"
+            <BentoTile
+              tone="pale"
+              label="Transfer Masuk"
+              value={String(totalTransferMenunggu)}
+              unit="transfer"
+              foot={totalTransferMenunggu > 0 ? 'Menunggu verifikasi BAST' : 'Tidak ada antrean'}
               href="#antrean-operasional"
-              highlight={false}
+              icon={Inbox}
             />
-
-            {/* Card 3: Dokumen Sedang Dipinjam */}
-            <StatCard
-              title="Dokumen Sedang Dipinjam"
-              subtitle="Peminjaman Inaktif Aktif"
-              unitLabel="Dokumen"
-              value={`${totalDipinjam} berkas`}
-              trend={totalDipinjam > 0 ? `${totalDipinjam} Berjalan` : 'Nihil'}
-              trendUp={true}
-              note="berkas fisik keluar"
+            <BentoTile
+              tone="deep"
+              label="Sedang Dipinjam"
+              value={String(totalDipinjam)}
+              unit="berkas"
+              foot="Status dokumen tetap Inaktif"
               href="/peminjaman"
+              icon={BookOpenCheck}
             />
-
-            {/* Card 4: Jatuh Tempo Pengembalian */}
-            <StatCard
-              title="Jatuh Tempo Pengembalian"
-              subtitle="Batas Waktu Pinjam Lewat / H-3"
-              unitLabel="Peringatan"
-              value={`${totalJatuhTempo} berkas`}
-              trend={totalJatuhTempo > 0 ? 'Jatuh Tempo' : 'Tepat Waktu'}
-              trendUp={totalJatuhTempo === 0}
-              note={totalJatuhTempo > 0 ? 'segera lakukan penagihan' : 'tidak ada keterlambatan'}
+            <BentoTile
+              tone="paper"
+              label="Jatuh Tempo Kembali"
+              value={String(totalJatuhTempo)}
+              unit="berkas"
+              foot={totalJatuhTempo > 0 ? 'Lewat batas / H-3' : 'Tidak ada keterlambatan'}
               href="/peminjaman"
-              highlight={totalJatuhTempo > 0}
+              icon={AlarmClock}
             />
           </>
         ) : isStaff ? (
           <>
-            {/* Card 1: Arsip Tersedia */}
-            <StatCard
-              title="Arsip Tersedia"
-              subtitle="Koleksi Aktif & Inaktif"
-              unitLabel="Dokumen"
-              value={`${totalArsipTersedia} berkas`}
-              trend="Digital"
-              trendUp={true}
-              note="dapat diakses & diunduh"
+            <BentoTile
+              tone="sky"
+              label="Arsip Tersedia"
+              value={String(totalArsipTersedia)}
+              unit="berkas"
+              foot="Aktif & Inaktif • lihat dan unduh"
               href="/dokumen"
+              icon={FileText}
             />
-
-            {/* Card 2: Pinjaman Aktif Saya */}
-            <StatCard
-              title="Pinjaman Aktif Saya"
-              subtitle="Berkas Fisik Sedang Dipinjam"
-              unitLabel="Dokumen"
-              value={`${myPinjamanAktif.length} berkas`}
-              trend={myPinjamanAktif.length > 0 ? `${myPinjamanAktif.length} Berjalan` : 'Nihil'}
-              trendUp={true}
-              note="tersimpan sementara"
+            <BentoTile
+              tone="pale"
+              label="Pinjaman Aktif Saya"
+              value={String(myPinjamanAktif.length)}
+              unit="berkas"
+              foot="Berkas fisik sedang dipinjam"
               href="/peminjaman-saya"
+              icon={BookOpenCheck}
             />
-
-            {/* Card 3: Menunggu Persetujuan Pinjam */}
-            <StatCard
-              title="Menunggu Persetujuan Pinjam"
-              subtitle="Pengajuan Sedang Diverifikasi"
-              unitLabel="Pengajuan"
-              value={`${myMenungguPinjam.length} berkas`}
-              trend={myMenungguPinjam.length > 0 ? 'Menunggu' : 'Selesai'}
-              trendUp={myMenungguPinjam.length === 0}
-              note="proses PIC Inaktif"
+            <BentoTile
+              tone="deep"
+              label="Menunggu Persetujuan"
+              value={String(myMenungguPinjam.length)}
+              unit="pengajuan"
+              foot="Diproses PIC Arsip Inaktif"
               href="/peminjaman-saya"
+              icon={Clock}
             />
-
-            {/* Card 4: Batas Waktu Pengembalian */}
-            <StatCard
-              title="Batas Waktu Pengembalian"
-              subtitle={
-                myOverdueLoans.length > 0
-                  ? `${myOverdueLoans.length} berkas lewat batas`
-                  : myNearestDue?.tanggal_kembali
-                  ? `Jatuh tempo: ${new Date(myNearestDue.tanggal_kembali).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}`
-                  : 'Tidak ada pinjaman fisik'
-              }
-              unitLabel="Jatuh Tempo"
+            <BentoTile
+              tone="paper"
+              label="Batas Pengembalian"
               value={
                 myOverdueLoans.length > 0
-                  ? `${myOverdueLoans.length} Berkas Lewat`
+                  ? String(myOverdueLoans.length)
                   : myNearestDue?.tanggal_kembali
-                  ? new Date(myNearestDue.tanggal_kembali).toLocaleDateString('id-ID', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })
+                  ? new Date(myNearestDue.tanggal_kembali).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
                   : 'Nihil'
               }
-              trend={myOverdueLoans.length > 0 ? 'Jatuh Tempo!' : 'Tepat Waktu'}
-              trendUp={myOverdueLoans.length === 0}
-              note={myOverdueLoans.length > 0 ? 'segera kembalikan ke gudang' : 'kepatuhan pengembalian'}
+              unit={myOverdueLoans.length > 0 ? 'berkas lewat' : undefined}
+              foot={
+                myOverdueLoans.length > 0
+                  ? 'Segera kembalikan ke gudang'
+                  : myNearestDue?.tanggal_kembali
+                  ? 'Jatuh tempo terdekat'
+                  : 'Tidak ada pinjaman fisik'
+              }
               href="/peminjaman-saya"
-              highlight={myOverdueLoans.length > 0}
+              icon={AlarmClock}
             />
           </>
         ) : (
           <>
-            {/* Card 1: Arsip Aktif */}
-            <StatCard
-              title="Arsip Aktif"
-              subtitle={`Unit ${userUnitName}`}
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalAktif} berkas` : `${totalAktifBoks} boks`}
-              trend="+18%"
-              trendUp
-              note="tersimpan di unit"
+            <BentoTile
+              tone="sky"
+              label="Arsip Aktif Unit"
+              value={unitMode === 'berkas' ? String(totalAktif) : String(totalAktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot={`${userUnitName} • retensi aktif 3 tahun`}
               href="/dokumen?status=aktif"
+              icon={FileCheck}
             />
-
-            {/* Card 2: Menunggu Persetujuan */}
-            <StatCard
-              title="Menunggu Persetujuan"
-              subtitle="Ditinjau Atasan Aktif"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalMenunggu} berkas` : `${totalMenungguBoks} boks`}
-              trend="+5%"
-              trendUp
-              note="antrean verifikasi"
+            <BentoTile
+              tone="pale"
+              label="Menunggu Persetujuan"
+              value={unitMode === 'berkas' ? String(totalMenunggu) : String(totalMenungguBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Antrean ditinjau Atasan Arsip Aktif"
               href="/dokumen?status=menunggu_persetujuan"
+              icon={Clock}
             />
-
-            {/* Card 3: Akan Kedaluwarsa (< 90 Hari) */}
-            <StatCard
-              title="Akan Kedaluwarsa (< 90 Hari)"
-              subtitle="Batas Retensi Aktif 3 Thn"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalAkanKadaluarsa} berkas` : `${totalAkanKadaluarsaBoks} boks`}
-              trend={totalAkanKadaluarsa > 0 ? 'Perlu Transfer' : 'Aman'}
-              trendUp={totalAkanKadaluarsa === 0}
-              note="siap transfer inaktif"
+            <BentoTile
+              tone="deep"
+              label="Akan Kedaluwarsa"
+              value={unitMode === 'berkas' ? String(totalAkanKadaluarsa) : String(totalAkanKadaluarsaBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot={totalAkanKadaluarsa > 0 ? 'Kurang dari 90 hari • siap transfer Inaktif' : 'Kurang dari 90 hari • semua aman'}
               href="/transfer-dokumen"
+              icon={AlarmClock}
             />
-
-            {/* Card 4: Gudang Inaktif */}
-            <StatCard
-              title="Gudang Inaktif"
-              subtitle="Record Center"
-              unitLabel={unitMode === 'berkas' ? 'Berkas' : 'Boks'}
-              value={unitMode === 'berkas' ? `${totalInaktif} berkas` : `${totalInaktifBoks} boks`}
-              trend="Tersedia"
-              trendUp
-              note="referensi peminjaman"
+            <BentoTile
+              tone="paper"
+              label="Gudang Inaktif"
+              value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
+              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              foot="Record Center • referensi peminjaman"
               href="/peminjaman"
+              icon={Archive}
             />
           </>
         )}

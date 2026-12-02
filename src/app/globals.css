@@ -235,6 +235,104 @@ body {
 .adm-bar-4 { animation-delay: -1.3s; }
 .adm-twinkle > * { animation: adm-twinkle 3s ease-in-out infinite; }
 .adm-plant { transform-origin: 344px 258px; animation: adm-leaf 4s ease-in-out infinite alternate; }
+@keyframes pic-sheet {
+  0% { transform: translate(0, 10px) scale(0.6); opacity: 0; }
+  10% { transform: translate(0, -12px) scale(1); opacity: 1; }
+  42% { transform: translate(82px, -78px) rotate(14deg); opacity: 1; }
+  64% { transform: translate(170px, 22px) rotate(22deg) scale(0.75); opacity: 1; }
+  70%, 100% { transform: translate(172px, 40px) rotate(22deg) scale(0.5); opacity: 0; }
+}
+@keyframes pic-lid { 0%, 22% { transform: rotate(0); } 34%, 64% { transform: rotate(-32deg); } 74%, 100% { transform: rotate(0); } }
+@keyframes pic-qrglow { 0%, 74% { opacity: 0; } 80% { opacity: 0.45; } 92%, 100% { opacity: 0; } }
+@keyframes pic-pop { 0%, 76% { opacity: 0; transform: scale(0.4); } 82%, 94% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.9); } }
+@keyframes pic-chip { 0%, 78% { opacity: 0; transform: translateY(10px); } 84%, 95% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-4px); } }
+@keyframes pic-look { 0%, 30% { transform: rotate(0); } 45%, 80% { transform: rotate(6deg); } 92%, 100% { transform: rotate(0); } }
+.pic-sheet { animation: pic-sheet 5s ease-in-out infinite; }
+.pic-lid { transform-origin: 232px 214px; animation: pic-lid 5s ease-in-out infinite; }
+.pic-qrglow { animation: pic-qrglow 5s ease-in-out infinite; }
+.pic-badge { transform-box: fill-box; transform-origin: center; animation: pic-pop 5s ease-out infinite; }
+.pic-chip { transform-box: fill-box; transform-origin: center; animation: pic-chip 5s ease-out infinite; }
+.pic-head { transform-origin: 110px 146px; animation: pic-look 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pic-sheet, .pic-lid, .pic-qrglow, .pic-badge, .pic-chip, .pic-head { animation: none; }
+  .pic-badge, .pic-chip { opacity: 1; }
+  .pic-sheet, .pic-qrglow { opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .adm-float, .adm-head, .adm-eye, .adm-hand, .adm-bar, .adm-twinkle > *, .adm-plant { animation: none; }
+}
+
+/* Banner Atasan Arsip Aktif: antrean -> cap setuju -> masuk baki Aktif */
+@keyframes ats-doc {
+  0% { transform: translateX(-130px); opacity: 0; }
+  6% { opacity: 1; }
+  22%, 62% { transform: translateX(0); opacity: 1; }
+  82% { transform: translateX(62px); opacity: 1; }
+  88%, 100% { transform: translateX(70px); opacity: 0; }
+}
+@keyframes ats-stamp { 0%, 24% { transform: translateY(0); } 33% { transform: translateY(-18px); } 41%, 47% { transform: translateY(11px); } 58%, 100% { transform: translateY(0); } }
+@keyframes ats-ink { 0%, 42% { opacity: 0; } 46%, 100% { opacity: 1; } }
+@keyframes ats-card { 0%, 46% { opacity: 0; transform: scale(0.5); } 54%, 90% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.95); } }
+@keyframes ats-nod { 0%, 50% { transform: rotate(0); } 58% { transform: rotate(5deg); } 66% { transform: rotate(0); } 72% { transform: rotate(5deg); } 80%, 100% { transform: rotate(0); } }
+.ats-doc { animation: ats-doc 5s ease-in-out infinite; }
+.ats-stamp { animation: ats-stamp 5s ease-in-out infinite; }
+.ats-ink { animation: ats-ink 5s linear infinite; }
+.ats-card { transform-box: fill-box; transform-origin: center; animation: ats-card 5s ease-out infinite; }
+.ats-head { transform-origin: 150px 142px; animation: ats-nod 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ats-doc, .ats-stamp, .ats-ink, .ats-card, .ats-head { animation: none; }
+}
+
+/* Banner PIC Arsip Inaktif: troli datang -> boks naik ke rak -> tersimpan */
+@keyframes gdg-worker { 0% { transform: translateX(-60px); } 28%, 62% { transform: translateX(0); } 90%, 100% { transform: translateX(-60px); } }
+@keyframes gdg-box {
+  0% { transform: translate(-60px, 0); opacity: 0; }
+  6% { opacity: 1; }
+  28%, 34% { transform: translate(0, 0); }
+  46% { transform: translate(70px, -64px); }
+  58% { transform: translate(150px, -54px); }
+  64%, 90% { transform: translate(150px, -50px); opacity: 1; }
+  98%, 100% { transform: translate(150px, -50px); opacity: 0; }
+}
+@keyframes gdg-check { 0%, 66% { opacity: 0; transform: scale(0.4); } 73%, 90% { opacity: 1; transform: scale(1); } 98%, 100% { opacity: 0; transform: scale(0.9); } }
+@keyframes gdg-wheel { 0% { transform: rotate(0); } 28%, 62% { transform: rotate(360deg); } 90%, 100% { transform: rotate(0); } }
+.gdg-worker { animation: gdg-worker 6s ease-in-out infinite; }
+.gdg-box { animation: gdg-box 6s ease-in-out infinite; }
+.gdg-check { transform-box: fill-box; transform-origin: center; animation: gdg-check 6s ease-out infinite; }
+.gdg-wheel { animation: gdg-wheel 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gdg-worker, .gdg-box, .gdg-check, .gdg-wheel { animation: none; }
+}
+
+/* Banner Atasan Arsip Inaktif: periksa daftar + cincin kapasitas */
+@keyframes awi-ring { 0% { stroke-dashoffset: var(--awi-kosong); } 45%, 90% { stroke-dashoffset: var(--awi-isi); } 100% { stroke-dashoffset: var(--awi-kosong); } }
+@keyframes awi-tick { 0% { opacity: 0; } 8%, 70% { opacity: 1; } 78%, 100% { opacity: 0; } }
+@keyframes awi-pen { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(-3px, -3px); } 50% { transform: translate(1px, 3px); } 75% { transform: translate(-3px, 6px); } }
+@keyframes awi-head { 0%, 35% { transform: rotate(0); } 50%, 75% { transform: rotate(9deg); } 90%, 100% { transform: rotate(0); } }
+@keyframes awi-bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }
+.awi-ring { animation: awi-ring 6s ease-in-out infinite; }
+.awi-tick { opacity: 0; animation: awi-tick 6s ease-out infinite; }
+.awi-tick-2 { animation-delay: 0.9s; }
+.awi-tick-3 { animation-delay: 1.8s; }
+.awi-pen { animation: awi-pen 1.2s ease-in-out infinite; }
+.awi-head { transform-origin: 119px 160px; animation: awi-head 6s ease-in-out infinite; }
+.pic-bobbing { animation: awi-bob 2.8s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .awi-ring, .awi-tick, .awi-pen, .awi-head, .pic-bobbing { animation: none; }
+  .awi-tick { opacity: 1; }
+}
+
+/* Banner Staff: cari -> hasil -> pilih -> unduh */
+@keyframes stf-type { 0% { transform: scaleX(0); } 22%, 92% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+@keyframes stf-row { 0%, 22% { opacity: 0; transform: translateX(14px); } 32%, 88% { opacity: 1; transform: translateX(0); } 96%, 100% { opacity: 0; transform: translateX(0); } }
+@keyframes stf-lens { 0%, 30% { transform: translate(0, 0); } 40% { transform: translate(14px, -28px); } 50% { transform: translate(22px, 24px); } 60%, 88% { transform: translate(18px, 6px); } 100% { transform: translate(0, 0); } }
+@keyframes stf-pick { 0%, 58% { opacity: 0; } 64%, 88% { opacity: 1; } 96%, 100% { opacity: 0; } }
+@keyframes stf-dl { 0%, 64% { opacity: 0; transform: translateY(-10px); } 70% { opacity: 1; transform: translateY(4px); } 76% { transform: translateY(-3px); } 82%, 88% { opacity: 1; transform: translateY(0); } 96%, 100% { opacity: 0; } }
+.stf-type { transform-box: fill-box; transform-origin: left center; animation: stf-type 6s steps(14, end) infinite; }
+.stf-row { animation: stf-row 6s ease-out infinite; }
+.stf-lens { animation: stf-lens 6s ease-in-out infinite; }
+.stf-pick { animation: stf-pick 6s ease-out infinite; }
+.stf-dl { animation: stf-dl 6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .stf-type, .stf-row, .stf-lens, .stf-pick, .stf-dl { animation: none; }
 }
