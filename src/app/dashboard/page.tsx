@@ -2011,9 +2011,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </a>
               <Link
                 href="/peminjaman"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
               >
-                <FileText className="h-3.5 w-3.5 text-[#0284C7]" />
+                <FileText className="h-3.5 w-3.5 text-[#BAE6FD]" />
                 <span>Kelola Peminjaman</span>
               </Link>
             </>
@@ -2023,19 +2023,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <button
                 type="button"
                 onClick={() => setStaffLoanModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors cursor-pointer"
               >
                 <BookOpenCheck className="h-4 w-4" />
                 <span>Ajukan Peminjaman Arsip</span>
               </button>
               <Link
                 href="/peminjaman-saya"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] hover:border-[#0284C7] transition-all"
+                className="inline-flex items-center gap-1.5 rounded-sm border border-[#FFFFFF]/40 px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
               >
-                <Clock className="h-3.5 w-3.5 text-[#0284C7]" />
+                <Clock className="h-3.5 w-3.5 text-[#BAE6FD]" />
                 <span>Peminjam</span>
                 {myPinjamanAktif.length > 0 && (
-                  <span className="ml-1 rounded-full bg-[#E0F2FE] text-[#0284C7] px-1.5 py-0.2 text-[10px] font-bold">
+                  <span className="ml-1 rounded-sm bg-[#BAE6FD] text-[#0369A1] px-1.5 py-0.5 font-mono text-[10px] font-bold">
                     {myPinjamanAktif.length}
                   </span>
                 )}
@@ -2046,14 +2046,14 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             <>
               <Link
                 href="/transfer-dokumen"
-                className="inline-flex items-center gap-2 rounded-xl border border-[#D5D9E2] bg-white px-4 py-2 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] transition-colors"
+                className="inline-flex items-center gap-2 rounded-sm border border-[#FFFFFF]/40 px-4 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-white/15 transition-colors"
               >
-                <Send className="h-3.5 w-3.5 text-[#3BA4E8]" />
+                <Send className="h-3.5 w-3.5 text-[#BAE6FD]" />
                 <span>Transfer Dokumen</span>
               </Link>
               <Link
                 href="/dokumen/upload"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#2A93D7] transition-all"
+                className="inline-flex items-center gap-2 rounded-sm bg-[#FFFFFF] px-4 py-2 text-xs font-bold text-[#0369A1] hover:bg-white transition-colors"
               >
                 <Plus className="h-4 w-4" />
                 <span>+ Entri Dokumen Baru</span>
