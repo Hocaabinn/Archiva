@@ -9,8 +9,6 @@ import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import {
-  ArrowUp,
-  ArrowDown,
   ArrowRight,
   MoreHorizontal,
   ChevronDown,
@@ -276,6 +274,7 @@ function StatCard({
   href,
   unitLabel,
   highlight = false,
+  icon: CustomIcon,
 }: {
   title: string
   subtitle?: string
@@ -286,48 +285,59 @@ function StatCard({
   href: string
   unitLabel?: string
   highlight?: boolean
+  icon?: React.ComponentType<{ className?: string }>
 }) {
+  const visual = getStatCardVisual(title, highlight)
+  const IconComp = CustomIcon || visual.icon
+
+  // Tepi kiri = penanda nada kartu (tinta / cap), bukan kotak ikon berwarna.
+  const edge = highlight ? 'bg-[#B42318]' : trendUp ? 'bg-[#0284C7]' : 'bg-[#B45309]'
+  const stampTone = trendUp
+    ? 'border-[#1F5C55]/40 text-[#1F5C55] bg-[#E8F5E9]'
+    : 'border-[#B42318]/40 text-[#B42318] bg-[#FEF3F2]'
+
   return (
-    <div className="rounded-xl border border-[#ECEEF5] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden flex flex-col transition-all">
-      <div className="p-5 flex-1">
-        <div className="flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="block text-sm font-semibold text-[#4B5163]">
-              {title}
-            </span>
-            {subtitle && (
-              <span className="block text-[11px] text-[#9AA0B2]">
-                {subtitle}
-              </span>
-            )}
+    <div
+      className={`group relative flex flex-col overflow-hidden rounded-md border bg-white ${
+        highlight ? 'border-[#E4B5B0]' : 'border-[#CFE3F1]'
+      }`}
+    >
+      <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] ${edge}`} />
+      <div className="flex-1 py-4 pl-6 pr-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <IconComp className="mt-0.5 h-4 w-4 shrink-0 text-[#5B6166]" />
+            <div className="min-w-0">
+              <span className="block text-[13px] font-semibold leading-snug text-[#1A1D21]">{title}</span>
+              {subtitle && (
+                <span className="mt-0.5 block text-[11px] leading-snug text-[#8C9399]">{subtitle}</span>
+              )}
+            </div>
           </div>
           {unitLabel && (
-            <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase bg-[#F4F5FA] text-[#6B7185]">
+            <span className="shrink-0 border border-[#CFE3F1] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#5B6166]">
               {unitLabel}
             </span>
           )}
         </div>
-        <p className="mt-3 text-[26px] font-bold tracking-tight text-[#1F2333]">
+        <p className="mt-4 border-t border-dashed border-[#CFE3F1] pt-3 font-serif text-[30px] font-bold leading-none tracking-tight text-[#1A1D21] tabular-nums">
           {value}
         </p>
-        <div className="mt-2 flex items-center gap-2 text-xs">
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span
-            className={`flex items-center gap-0.5 font-bold ${
-              trendUp ? 'text-[#2F9E5B]' : 'text-[#D64545]'
-            }`}
+            className={`inline-flex items-center border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.1em] ${stampTone}`}
           >
-            {trendUp ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
             {trend}
           </span>
-          <span className="text-[#6B7185]">{note}</span>
+          <span className="text-[#5B6166]">{note}</span>
         </div>
       </div>
       <Link
         href={href}
-        className="px-5 py-3 border-t border-[#ECEEF5] bg-[#F7F8FC] flex items-center justify-between text-sm font-semibold text-[#4B5163] hover:text-[#1E86C8] transition-colors"
+        className="flex items-center justify-between border-t border-[#CFE3F1] bg-[#F0F9FF] py-2.5 pl-6 pr-5 text-xs font-semibold text-[#1A1D21] transition-colors hover:bg-[#0284C7] hover:text-white"
       >
-        <span>Lihat Rincian</span>
-        <ArrowRight className="w-4 h-4" />
+        <span className="font-mono uppercase tracking-[0.12em]">Lihat rincian</span>
+        <ArrowRight className="h-3.5 w-3.5" />
       </Link>
     </div>
   )
