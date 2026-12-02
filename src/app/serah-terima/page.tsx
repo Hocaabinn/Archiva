@@ -577,7 +577,7 @@ export default function SerahTerimaPage() {
                         Pemindaian Kode Arsip
                       </h2>
                       <p className="text-xs text-[#4B5E76]">
-                        Mendukung scanner USB gaya kasir (otomatis proses saat scan) atau input manual
+                        Catatan: Mendukung scanner USB (otomatis proses saat scan) atau input manual
                       </p>
                     </div>
                   </div>
@@ -659,7 +659,7 @@ export default function SerahTerimaPage() {
                       </button>
                     </div>
                     <p className="mt-1.5 text-[11px] text-[#64748B]">
-                      Gaya Kasir: Hubungkan barcode scanner USB, lalu tembakkan laser ke barcode/QR dokumen.
+                      Catatan: Hubungkan barcode scanner USB, lalu tembakkan laser ke barcode/QR dokumen.
                     </p>
                   </div>
                 </form>
