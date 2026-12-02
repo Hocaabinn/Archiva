@@ -11,7 +11,9 @@ export const dynamic = 'force-dynamic'
  * - `dokumen_id`: riwayat spesifik per dokumen
  * - `user_id`: riwayat spesifik per pelaku / pengguna
  * - `aksi`: jenis aksi (upload, verifikasi, approve, tolak, download, pindah_inaktif, peminjaman, serah_terima, pembatalan)
- * - `start_date` / `end_date`: rentang waktu
+ * - `role`: peran pelaku (superadmin, pic_aktif, atasan_aktif, pic_inaktif, atasan_inaktif, staff)
+ * - `start_date` / `end_date`: rentang waktu (hari kalender WIB)
+ * - `limit`: maks 5000 (untuk ekspor), default 200
  * - `q`: pencarian teks pada keterangan
  */
 export async function GET(request: NextRequest) {
@@ -44,7 +46,10 @@ export async function GET(request: NextRequest) {
     const startDate = searchParams.get('start_date')
     const endDate = searchParams.get('end_date')
     const searchQuery = (searchParams.get('q') || '').trim()
-    const limit = Math.min(Number(searchParams.get('limit') || 200), 500)
+    const filterRole = searchParams.get('role')
+    const VALID_ROLES = ['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif', 'staff']
+    const roleFilter = filterRole && VALID_ROLES.includes(filterRole) ? filterRole : null
+    const limit = Math.min(Math.max(Number(searchParams.get('limit') || 200) || 200, 1), 5000)
 
     const isPrivileged =
       profile?.role === 'superadmin' ||
@@ -60,7 +65,7 @@ export async function GET(request: NextRequest) {
       .select(`
         id, dokumen_id, user_id, aksi, keterangan, created_at,
         dokumen:dokumen_id ( id, kode_arsip, judul, status, nomor_dokumen, nomor_ppl ),
-        user:user_id ( id, nama_lengkap, email, role, jabatan )
+        user:user_id${roleFilter ? '!inner' : ''} ( id, nama_lengkap, email, role, jabatan )
       `)
       .order('created_at', { ascending: false })
       .limit(limit)
@@ -94,16 +99,20 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    if (roleFilter && isPrivileged) {
+      query = query.eq('user.role', roleFilter)
+    }
+
     if (filterAksi && filterAksi !== 'semua') {
       query = query.eq('aksi', filterAksi)
     }
 
     if (startDate) {
-      query = query.gte('created_at', `${startDate}T00:00:00Z`)
+      query = query.gte('created_at', `${startDate}T00:00:00+07:00`)
     }
 
     if (endDate) {
-      query = query.lte('created_at', `${endDate}T23:59:59Z`)
+      query = query.lte('created_at', `${endDate}T23:59:59.999+07:00`)
     }
 
     if (searchQuery) {
