@@ -1851,7 +1851,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       )}
 
       {/* 1. Header & Quick Actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white p-5 rounded-2xl border border-[#ECEEF5] shadow-xs">
+      <div className={isSuperadmin ? 'grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[1.15fr_1fr]' : 'space-y-6'}>
+      <div className={`relative isolate overflow-hidden border border-[#0369A1] bg-[#0284C7] px-6 py-7 lg:px-8 ${isSuperadmin ? 'h-full rounded-[28px] lg:px-9' : 'rounded-md'}`}>
+        {isSuperadmin ? <BannerArtSistem /> : <BannerArt />}
+        <div className={`relative z-10 flex flex-col gap-6 ${isSuperadmin ? 'h-full justify-between' : ''}`}>
         <div>
           {isSuperadmin ? (
             <div className="inline-flex items-center gap-2 rounded-full border border-[#6366F1]/30 bg-[#EEF2FF] px-3 py-1 text-xs font-semibold text-[#4F46E5] mb-2">
@@ -2076,6 +2079,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             </>
           )}
         </div>
+  </div>
       </div>
 
       {/* 2. Quick Search Banner Khusus Role Staff */}
@@ -2255,7 +2259,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       )}
 
       {/* 2. Kartu Ringkasan (Metric Cards) 4 Kuadran */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className={isSuperadmin ? 'grid grid-cols-1 gap-5 sm:grid-cols-2 sm:grid-rows-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5'}>
         {isSuperadmin ? (
           <>
             {/* Card 1: Total Arsip Aktif Global */}
@@ -2586,6 +2590,21 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           </>
         )}
       </div>
+      </div>
+
+      {isSuperadmin && (
+        <LifecycleStepper
+          steps={[
+            { key: 'menunggu', label: 'Menunggu Persetujuan', sub: 'Antrean Atasan Arsip Aktif', count: totalMenunggu, link: 'disetujui', icon: Clock, href: '/dokumen?status=menunggu_persetujuan' },
+            { key: 'aktif', label: 'Aktif', sub: 'Masa retensi aktif 3 tahun', count: totalAktif, link: 'setelah 3 tahun', note: totalAkanKadaluarsa > 0 ? `${totalAkanKadaluarsa} di antaranya kurang dari 90 hari lagi` : undefined, icon: FileCheck, href: '/dokumen?status=aktif' },
+            { key: 'inaktif', label: 'Inaktif', sub: 'Record Center, dapat dipinjam', count: inaktifDocuments.length || totalInaktif, icon: Archive, href: '/dokumen?status=inaktif' },
+          ]}
+          side={[
+            { key: 'ditolak', label: 'Ditolak', count: docsDitolak.length, href: '/dokumen?status=ditolak' },
+            { key: 'dibatalkan', label: 'Dibatalkan', count: totalDibatalkan, href: '/dokumen?status=dibatalkan' },
+          ]}
+        />
+      )}
 
       {/* 3. Grafik Tren Arsip Tahunan + Donut Kategori / Okupansi */}
       {!isStaff && (
