@@ -343,6 +343,97 @@ function StatCard({
   )
 }
 
+/** Banner Superadmin: ilustrasi datar bergerak (admin di meja dengan kartu melayang), gaya vektor 2D. */
+function BannerArtSistem() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 420 340"
+      className="pointer-events-none absolute inset-y-0 right-0 z-0 hidden h-full w-auto max-w-[48%] sm:block"
+      preserveAspectRatio="xMaxYMax meet"
+    >
+      {/* kartu melayang */}
+      <g className="adm-float adm-float-a">
+        <rect x="296" y="62" width="88" height="58" rx="14" fill="#fff" />
+        <circle cx="314" cy="82" r="7" fill="#0EA5E9" />
+        <rect x="327" y="77" width="42" height="5" rx="2.5" fill="#BAE6FD" />
+        <rect x="327" y="87" width="28" height="5" rx="2.5" fill="#E0F2FE" />
+        <rect x="310" y="101" width="62" height="5" rx="2.5" fill="#E0F2FE" />
+      </g>
+      <g className="adm-float adm-float-b">
+        <rect x="34" y="78" width="104" height="42" rx="21" fill="#fff" />
+        <path d="M60 90 L70 94 V102 C70 108 65 112 60 114 C55 112 50 108 50 102 V94 Z" fill="#0284C7" />
+        <path d="M55.5 101 L59 104.5 L65 97.5" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="80" y="92" width="38" height="5" rx="2.5" fill="#BAE6FD" />
+        <rect x="80" y="102" width="26" height="5" rx="2.5" fill="#E0F2FE" />
+        <circle cx="126" cy="99" r="4" fill="#34D399" />
+      </g>
+      <g className="adm-float adm-float-c">
+        <rect x="312" y="144" width="80" height="66" rx="14" fill="#fff" />
+        <rect className="adm-bar adm-bar-1" x="326" y="180" width="10" height="16" rx="3" fill="#0EA5E9" />
+        <rect className="adm-bar adm-bar-2" x="341" y="168" width="10" height="28" rx="3" fill="#0EA5E9" />
+        <rect className="adm-bar adm-bar-3" x="356" y="158" width="10" height="38" rx="3" fill="#0EA5E9" />
+        <rect className="adm-bar adm-bar-4" x="371" y="172" width="10" height="24" rx="3" fill="#FBBF24" />
+      </g>
+      <g className="adm-float adm-float-d">
+        <rect x="30" y="160" width="66" height="66" rx="18" fill="#FDE68A" />
+        <path d="M55 187 V181 a8 8 0 0 1 16 0 V187" fill="none" stroke="#0C4A6E" strokeWidth="3.2" strokeLinecap="round" />
+        <rect x="50" y="186" width="26" height="20" rx="5" fill="#0C4A6E" />
+        <circle cx="63" cy="196" r="2.6" fill="#FDE68A" />
+      </g>
+      {/* kilau */}
+      <g fill="#fff" className="adm-twinkle">
+        <path d="M150 52 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" />
+        <path d="M268 36 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 z" style={{ animationDelay: '1.2s' }} />
+        <circle cx="116" cy="148" r="2.5" style={{ animationDelay: '0.6s' }} />
+      </g>
+
+      {/* meja */}
+      <rect x="64" y="266" width="316" height="10" rx="5" fill="#075985" />
+      <rect x="80" y="276" width="284" height="70" fill="#0369A1" />
+
+      {/* tanaman */}
+      <g className="adm-plant">
+        <ellipse cx="338" cy="242" rx="6" ry="17" fill="#34D399" transform="rotate(-22 338 258)" />
+        <ellipse cx="350" cy="244" rx="6" ry="15" fill="#10B981" transform="rotate(20 350 258)" />
+        <ellipse cx="344" cy="238" rx="5" ry="16" fill="#6EE7B7" />
+      </g>
+      <path d="M332 258 H356 L353 268 H335 Z" fill="#FDE68A" />
+
+      {/* karakter */}
+      <path d="M150 268 V206 Q150 164 192 160 H228 Q270 164 270 206 V268 Z" fill="#FDE68A" />
+      <rect x="203" y="138" width="14" height="26" rx="6" fill="#F2B38C" />
+      <g className="adm-head">
+        <circle cx="210" cy="116" r="28" fill="#F2B38C" />
+        <path d="M181 118 Q180 84 210 84 Q240 84 239 118 Q228 102 210 102 Q192 102 181 118 Z" fill="#0C4A6E" />
+        <circle cx="200" cy="120" r="8.5" fill="none" stroke="#0C4A6E" strokeWidth="2" />
+        <circle cx="220" cy="120" r="8.5" fill="none" stroke="#0C4A6E" strokeWidth="2" />
+        <line x1="208.5" y1="119" x2="211.5" y2="119" stroke="#0C4A6E" strokeWidth="2" />
+        <circle className="adm-eye" cx="200" cy="120" r="2.4" fill="#0C4A6E" />
+        <circle className="adm-eye" cx="220" cy="120" r="2.4" fill="#0C4A6E" />
+        <path d="M203 133 Q210 139 217 133" fill="none" stroke="#9A3412" strokeWidth="2" strokeLinecap="round" />
+        {/* headset */}
+        <path d="M180 114 Q180 80 210 80 Q240 80 240 114" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" />
+        <rect x="174" y="110" width="9" height="20" rx="4.5" fill="#fff" />
+        <rect x="237" y="110" width="9" height="20" rx="4.5" fill="#fff" />
+        <path d="M178 128 Q180 144 198 142" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="199" cy="142" r="3" fill="#fff" />
+      </g>
+
+      {/* laptop (tampak dari belakang) */}
+      <rect x="148" y="206" width="124" height="56" rx="8" fill="#E0F2FE" />
+      <circle cx="210" cy="234" r="6" fill="#7DD3FC" />
+      <rect x="138" y="262" width="144" height="6" rx="3" fill="#BAE6FD" />
+
+      {/* lengan + tangan mengetik */}
+      <path d="M162 186 Q136 214 154 254" fill="none" stroke="#FDE68A" strokeWidth="19" strokeLinecap="round" />
+      <path d="M258 186 Q284 214 266 254" fill="none" stroke="#FDE68A" strokeWidth="19" strokeLinecap="round" />
+      <circle className="adm-hand adm-hand-l" cx="156" cy="259" r="8.5" fill="#F2B38C" />
+      <circle className="adm-hand adm-hand-r" cx="264" cy="259" r="8.5" fill="#F2B38C" />
+    </svg>
+  )
+}
+
 /** Judul banner: tiap kata naik dari balik garis, berurutan. */
 function BannerWords({ text }: { text: string }) {
   return (

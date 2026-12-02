@@ -178,3 +178,28 @@ body {
     transform: translate(-50%, -50%) rotate(360deg);
   }
 }
+/* Banner Superadmin: ilustrasi admin di meja */
+@keyframes adm-float { from { transform: translateY(0); } to { transform: translateY(-9px); } }
+@keyframes adm-type { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+@keyframes adm-sway { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }
+@keyframes adm-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes adm-bar { from { transform: scaleY(0.55); } to { transform: scaleY(1); } }
+@keyframes adm-twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes adm-leaf { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+.adm-float { animation: adm-float 4.2s ease-in-out infinite alternate; }
+.adm-float-b { animation-duration: 5s; animation-delay: -1.5s; }
+.adm-float-c { animation-duration: 4.6s; animation-delay: -0.8s; }
+.adm-float-d { animation-duration: 5.4s; animation-delay: -2.6s; }
+.adm-head { transform-origin: 210px 150px; animation: adm-sway 5s ease-in-out infinite alternate; }
+.adm-eye { transform-box: fill-box; transform-origin: center; animation: adm-blink 5.5s infinite; }
+.adm-hand { animation: adm-type 0.38s ease-in-out infinite alternate; }
+.adm-hand-r { animation-delay: -0.19s; }
+.adm-bar { transform-box: fill-box; transform-origin: bottom; animation: adm-bar 1.8s ease-in-out infinite alternate; }
+.adm-bar-2 { animation-delay: -0.4s; }
+.adm-bar-3 { animation-delay: -0.9s; }
+.adm-bar-4 { animation-delay: -1.3s; }
+.adm-twinkle > * { animation: adm-twinkle 3s ease-in-out infinite; }
+.adm-plant { transform-origin: 344px 258px; animation: adm-leaf 4s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .adm-float, .adm-head, .adm-eye, .adm-hand, .adm-bar, .adm-twinkle > *, .adm-plant { animation: none; }
+}
