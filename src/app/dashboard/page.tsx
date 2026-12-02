@@ -434,6 +434,54 @@ function BannerArtSistem() {
   )
 }
 
+const BENTO_TONES = {
+  sky: { box: 'bg-[#0284C7] border-[#0369A1] text-white', label: 'text-[#E0F2FE]', foot: 'text-[#E0F2FE]', icon: 'border-white/40 text-white', bar: 'bg-white', track: 'bg-white/25' },
+  pale: { box: 'bg-[#E0F2FE] border-[#BAE6FD] text-[#0C4A6E]', label: 'text-[#0369A1]', foot: 'text-[#0369A1]', icon: 'border-[#0284C7]/40 text-[#0284C7]', bar: 'bg-[#0284C7]', track: 'bg-white' },
+  deep: { box: 'bg-[#0369A1] border-[#075985] text-white', label: 'text-[#BAE6FD]', foot: 'text-[#BAE6FD]', icon: 'border-white/40 text-white', bar: 'bg-[#BAE6FD]', track: 'bg-white/20' },
+  paper: { box: 'bg-white border-[#CFE3F1] text-[#1A1D21]', label: 'text-[#5B6166]', foot: 'text-[#5B6166]', icon: 'border-[#CFE3F1] text-[#0284C7]', bar: 'bg-[#0284C7]', track: 'bg-[#E0F2FE]' },
+} as const
+
+/** Ubin metrik gaya bento: isian datar bervariasi, angka serif besar, tanpa gradien. */
+function BentoTile({
+  tone, label, value, unit, foot, href, icon: Icon, percent,
+}: {
+  tone: keyof typeof BENTO_TONES
+  label: string
+  value: string
+  unit?: string
+  foot: string
+  href: string
+  icon: React.ComponentType<{ className?: string }>
+  percent?: number
+}) {
+  const c = BENTO_TONES[tone]
+  return (
+    <Link
+      href={href}
+      className={`group flex min-h-[148px] flex-col justify-between rounded-3xl border p-5 transition-colors hover:brightness-[0.97] ${c.box}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span className={`font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${c.label}`}>{label}</span>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${c.icon}`}>
+          <Icon className="h-4 w-4" />
+        </span>
+      </div>
+      <div>
+        <p className="font-serif text-[34px] font-bold leading-none tabular-nums">
+          {value}
+          {unit && <span className={`ml-1.5 font-sans text-sm font-semibold ${c.label}`}>{unit}</span>}
+        </p>
+        {percent !== undefined && (
+          <div className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${c.track}`}>
+            <div className={`h-full rounded-full ${c.bar}`} style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+          </div>
+        )}
+        <p className={`mt-2 text-xs ${c.foot}`}>{foot}</p>
+      </div>
+    </Link>
+  )
+}
+
 /** Judul banner: tiap kata naik dari balik garis, berurutan. */
 function BannerWords({ text }: { text: string }) {
   return (
