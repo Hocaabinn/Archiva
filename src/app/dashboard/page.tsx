@@ -3229,100 +3229,125 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       {/* 5. Tindakan & Monitoring: Log Audit (Superadmin) VS Approval (Atasan) VS Prioritas (PIC) */}
       {!isStaff && (
         isSuperadmin ? (
-        /* Widget Log Audit & Aktivitas Sistem Terbaru (Khusus Superadmin) */
-        <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#ECEEF5] pb-3">
-            <div>
-              <h2 className="text-base font-bold text-[#1F2333] flex items-center gap-2">
-                <Activity className="h-5 w-5 text-[#4F46E5]" />
-                <span>Log Audit &amp; Aktivitas Sistem Terkini</span>
-              </h2>
-              <p className="text-xs text-[#6B7185] mt-0.5">
-                Riwayat 10 transaksi operasional dan aktivitas keamanan kearsipan terbaru dari tabel <code>log_aktivitas</code>.
-              </p>
-            </div>
-            <Link
-              href="/riwayat"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5D9E2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F7F8FC] transition-colors self-start sm:self-auto"
-            >
-              <span>Lihat Semua Log Audit</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#4F46E5]" />
-            </Link>
-          </div>
+        /* Widget Log Audit & Aktivitas Sistem Terkini (Khusus Superadmin): heatmap + timeline */
+        (() => {
+          const heat = buildHeat(logDates7d)
+          const max = Math.max(1, ...heat.grid.flat())
+          const total = heat.grid.flat().reduce((s, n) => s + n, 0)
+          const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / max) * 4)))
+          const blockTotals = HEAT_BLOCKS.map((_, c) => heat.grid.reduce((s, row) => s + row[c], 0))
+          const busiest = total > 0 ? blockTotals.indexOf(Math.max(...blockTotals)) : -1
+          const dini = blockTotals[0]
+          return (
+            <div className="overflow-hidden rounded-3xl border border-[#CFE3F1] bg-white">
+              <div className="flex flex-col gap-3 border-b border-[#CFE3F1] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-bold text-[#1A1D21]">
+                    <Activity className="h-4 w-4 text-[#0284C7]" />
+                    <span>Log Audit &amp; Aktivitas Sistem Terkini</span>
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#5B6166]">
+                    Pola aktivitas 7 hari terakhir dan 5 kejadian terbaru dari <code>log_aktivitas</code>.
+                  </p>
+                </div>
+                <Link
+                  href="/riwayat"
+                  className="inline-flex items-center gap-1.5 self-start rounded-sm border border-[#0284C7] px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#0284C7] transition-colors hover:bg-[#0284C7] hover:text-white sm:self-auto"
+                >
+                  <span>Lihat semua log audit</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
 
-          {recentLogs.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[#8A90A2] space-y-1">
-              <CheckCircle2 className="h-8 w-8 mx-auto text-[#2F9E5B] stroke-[1.5]" />
-              <p className="font-semibold text-[#1F2333]">Belum Ada Entri Log Aktivitas</p>
-              <p>Seluruh aktivitas sistem kearsipan akan tercatat otomatis di sini.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-[#4B5163]">
-                    <th className="py-2.5 px-3 font-semibold w-12 text-center">No</th>
-                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Waktu / Tanggal</th>
-                    <th className="py-2.5 px-3 font-semibold">Nama Pengguna</th>
-                    <th className="py-2.5 px-3 font-semibold">Peran</th>
-                    <th className="py-2.5 px-3 font-semibold">Tindakan</th>
-                    <th className="py-2.5 px-3 font-semibold">Dokumen / Objek</th>
-                    <th className="py-2.5 px-3 font-semibold">Keterangan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ECEEF5]">
-                  {recentLogs.map((log, idx) => {
-                    const badge = aksiLogBadges[log.aksi] || {
-                      label: log.aksi || 'Aktivitas',
-                      className: 'bg-[#F3F4F6] text-[#4B5563] border-[#E5E7EB]',
-                    }
-                    const userName = log.user?.nama_lengkap || log.user?.email || 'Sistem'
-                    const userRoleStr = (log.user?.role || '-').replace('_', ' ')
+              {/* Bagian atas: heatmap jam */}
+              <div className="border-b border-dashed border-[#CFE3F1] px-5 py-4">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6166]">
+                    Aktivitas per 3 jam (WIB)
+                  </span>
+                  <span className="text-xs text-[#5B6166]">
+                    {total === 0
+                      ? 'Belum ada aktivitas dalam 7 hari terakhir'
+                      : `${total} aktivitas${busiest >= 0 ? ` • tersibuk pukul ${HEAT_BLOCKS[busiest]}–${String((busiest + 1) * 3).padStart(2, '0')}` : ''}`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-[2.5rem_repeat(8,minmax(0,1fr))] gap-1">
+                  <span />
+                  {HEAT_BLOCKS.map((h) => (
+                    <span key={h} className="text-center font-mono text-[10px] text-[#8C9399]">{h}</span>
+                  ))}
+                  {heat.days.map((d, r) => (
+                    <div key={d.key} className="contents">
+                      <span className="self-center font-mono text-[10px] capitalize text-[#5B6166]">{d.label}</span>
+                      {heat.grid[r].map((n, c) => (
+                        <span
+                          key={c}
+                          title={`${d.label} ${HEAT_BLOCKS[c]}–${String((c + 1) * 3).padStart(2, '0')}: ${n} aktivitas`}
+                          className={`h-6 rounded-[2px] border border-[#CFE3F1]/70 ${HEAT_LEVELS[level(n)]}`}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#8C9399]">
+                    <span>Sedikit</span>
+                    {HEAT_LEVELS.map((c) => (
+                      <span key={c} className={`h-3 w-3 rounded-[2px] border border-[#CFE3F1] ${c}`} />
+                    ))}
+                    <span>Banyak</span>
+                  </div>
+                  {dini > 0 && (
+                    <span className="border border-[#D99A1E]/50 bg-[#FEF7E0] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9A6700]">
+                      {dini} aktivitas pukul 00–03 WIB
+                    </span>
+                  )}
+                </div>
+              </div>
 
-                    return (
-                      <tr key={log.id} className="hover:bg-[#F7F8FC] transition-colors">
-                        <td className="py-3 px-3 text-center text-[#6B7185] font-semibold">{idx + 1}</td>
-                        <td className="py-3 px-3 font-mono text-[#6B7185] whitespace-nowrap">
-                          {formatLogDate(log.created_at)}
-                        </td>
-                        <td className="py-3 px-3 font-medium text-[#1F2333] whitespace-nowrap">
-                          {userName}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span className="capitalize text-[11px] font-medium text-[#6B7185] bg-[#F0F2F7] px-2 py-0.5 rounded">
-                            {userRoleStr}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span
-                            className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-bold ${badge.className}`}
-                          >
-                            {badge.label}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 min-w-[160px] max-w-xs">
-                          {log.dokumen?.kode_arsip ? (
-                            <div>
-                              <KodeArsip kode={log.dokumen.kode_arsip} className="text-[11px]" />
-                              <p className="font-semibold text-[#1F2333] truncate mt-0.5">
-                                {log.dokumen.judul}
-                              </p>
-                            </div>
-                          ) : (
-                            <span className="text-[#8A90A2]">-</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-[#4B5163] max-w-sm truncate" title={log.keterangan}>
-                          {log.keterangan || '-'}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+              {/* Bagian bawah: timeline 5 log terbaru */}
+              <div className="px-5 py-4">
+                <span className="mb-3 block font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6166]">
+                  5 kejadian terbaru
+                </span>
+                {recentLogs.length === 0 ? (
+                  <div className="space-y-1 py-8 text-center text-xs text-[#8C9399]">
+                    <CheckCircle2 className="mx-auto h-7 w-7 stroke-[1.5] text-[#2F9E5B]" />
+                    <p className="font-semibold text-[#1A1D21]">Belum Ada Entri Log Aktivitas</p>
+                    <p>Seluruh aktivitas sistem kearsipan akan tercatat otomatis di sini.</p>
+                  </div>
+                ) : (
+                  <ol className="relative space-y-4 before:absolute before:bottom-1 before:left-[5px] before:top-1 before:w-px before:bg-[#CFE3F1]">
+                    {recentLogs.slice(0, 5).map((log) => {
+                      const meta = aksiTimeline[log.aksi] || { verb: log.aksi || 'melakukan aktivitas', dot: 'bg-[#8C9399]' }
+                      const who = log.user?.nama_lengkap || log.user?.email || 'Sistem'
+                      const roleStr = (log.user?.role || '').replace('_', ' ')
+                      return (
+                        <li key={log.id} className="relative pl-7">
+                          <span className={`absolute left-0 top-1 h-[11px] w-[11px] rounded-full border-2 border-white ring-1 ring-[#CFE3F1] ${meta.dot}`} />
+                          <p className="text-[13px] leading-snug text-[#1A1D21]">
+                            <strong>{who}</strong> {meta.verb}
+                            {log.dokumen?.kode_arsip && (
+                              <>
+                                {' '}
+                                <KodeArsip kode={log.dokumen.kode_arsip} className="text-[11px]" />
+                              </>
+                            )}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#8C9399]" title={formatLogDate(log.created_at)}>
+                            {relTime(log.created_at)}
+                            {roleStr && <span className="capitalize"> • {roleStr}</span>}
+                            {log.keterangan && <span> • {log.keterangan}</span>}
+                          </p>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                )}
+              </div>
             </div>
-          )}
-        </div>
+          )
+        })()
       ) : isAtasanAktif ? (
         /* Antrean Persetujuan Cepat Khusus Atasan Aktif */
         <div id="antrean-persetujuan" className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-5 space-y-4">
