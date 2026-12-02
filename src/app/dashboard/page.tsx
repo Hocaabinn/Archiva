@@ -343,6 +343,71 @@ function StatCard({
   )
 }
 
+/** Ilustrasi banner: rak arsip bergaris tipis + cap bulat, murni SVG (tanpa gradien). */
+function BannerArt() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 520 220"
+      className="pointer-events-none absolute inset-y-0 right-0 z-0 hidden h-full w-auto max-w-[46%] text-white sm:block"
+      preserveAspectRatio="xMaxYMid slice"
+    >
+      <g fill="none" stroke="currentColor" strokeWidth="1" opacity="0.22">
+        {/* garis buku besar */}
+        {Array.from({ length: 11 }).map((_, i) => (
+          <line key={i} x1="0" x2="520" y1={20 + i * 20} y2={20 + i * 20} />
+        ))}
+        {/* rak + boks arsip */}
+        <rect x="250" y="40" width="230" height="150" />
+        <line x1="250" y1="90" x2="480" y2="90" />
+        <line x1="250" y1="140" x2="480" y2="140" />
+        <rect x="262" y="52" width="46" height="34" />
+        <rect x="314" y="52" width="46" height="34" />
+        <rect x="366" y="52" width="46" height="34" />
+        <rect x="262" y="102" width="62" height="34" />
+        <rect x="330" y="102" width="62" height="34" />
+        <rect x="262" y="152" width="40" height="34" />
+        <rect x="308" y="152" width="40" height="34" />
+        <rect x="354" y="152" width="40" height="34" />
+        <rect x="400" y="152" width="40" height="34" />
+        <line x1="272" y1="62" x2="298" y2="62" />
+        <line x1="324" y1="62" x2="350" y2="62" />
+        <line x1="376" y1="62" x2="402" y2="62" />
+      </g>
+      {/* cap melingkar */}
+      <g fill="none" stroke="#E0F2FE" opacity="0.55" transform="rotate(-12 430 120)">
+        <circle cx="430" cy="120" r="46" strokeWidth="2" />
+        <circle cx="430" cy="120" r="39" strokeWidth="1" strokeDasharray="2 3" />
+        <text
+          x="430"
+          y="116"
+          textAnchor="middle"
+          fontSize="11"
+          fontWeight="700"
+          letterSpacing="2.5"
+          fill="#E0F2FE"
+          stroke="none"
+          fontFamily="ui-monospace, monospace"
+        >
+          ARSIP
+        </text>
+        <text
+          x="430"
+          y="132"
+          textAnchor="middle"
+          fontSize="9"
+          letterSpacing="2"
+          fill="#E0F2FE"
+          stroke="none"
+          fontFamily="ui-monospace, monospace"
+        >
+          TERCATAT
+        </text>
+      </g>
+    </svg>
+  )
+}
+
 function CategoryDonut({ documents }: { documents: DocumentItem[] }) {
   const data = useMemo(() => {
     if (documents.length === 0) return []
