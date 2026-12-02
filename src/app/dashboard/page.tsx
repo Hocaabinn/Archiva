@@ -1857,40 +1857,40 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         <div className={`relative z-10 flex flex-col gap-6 ${isSuperadmin ? 'h-full justify-between' : ''}`}>
         <div>
           {isSuperadmin ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#6366F1]/30 bg-[#EEF2FF] px-3 py-1 text-xs font-semibold text-[#4F46E5] mb-2">
-              <Shield className="h-3.5 w-3.5" />
+            <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
+              <Shield className="h-3.5 w-3.5 text-[#BAE6FD]" />
               <span>Dashboard Sistem &amp; Infrastruktur Arsip</span>
             </div>
           ) : isAtasanInaktif ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#0284C7]/30 bg-[#F0F9FF] px-3 py-1 text-xs font-semibold text-[#0284C7] mb-2">
-              <ShieldCheck className="h-3.5 w-3.5" />
+            <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#BAE6FD]" />
               <span>Dashboard Pengawasan Gudang Arsip Inaktif</span>
             </div>
           ) : isAtasanAktif ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#0284C7]/30 bg-[#F0F9FF] px-3 py-1 text-xs font-semibold text-[#0284C7] mb-2">
-              <ShieldCheck className="h-3.5 w-3.5" />
+            <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#BAE6FD]" />
               <span>Dashboard Pengawasan &amp; Persetujuan Arsip</span>
             </div>
           ) : isPicInaktif ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#0284C7]/30 bg-[#F0F9FF] px-3 py-1 text-xs font-semibold text-[#0284C7] mb-2">
-              <Warehouse className="h-3.5 w-3.5" />
+            <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
+              <Warehouse className="h-3.5 w-3.5 text-[#BAE6FD]" />
               <span>Dashboard Gudang Arsip Inaktif</span>
             </div>
           ) : isStaff ? (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#0284C7]/30 bg-[#F0F9FF] px-3 py-1 text-xs font-semibold text-[#0284C7] mb-2">
-              <Eye className="h-3.5 w-3.5" />
+            <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
+              <Eye className="h-3.5 w-3.5 text-[#BAE6FD]" />
               <span>Pusat Layanan &amp; Penelusuran Arsip</span>
             </div>
           ) : (
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#3BA4E8]/30 bg-[#F0F8FF] px-3 py-1 text-xs font-semibold text-[#1E86C8] mb-2">
-              <Layers className="h-3.5 w-3.5" />
+            <div className="banner-eyebrow inline-flex items-center gap-2 border-l-2 border-[#BAE6FD] pl-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E0F2FE] mb-3">
+              <Layers className="h-3.5 w-3.5 text-[#BAE6FD]" />
               <span>Dashboard Arsip Aktif</span>
             </div>
           )}
-          <h1 className="text-2xl font-bold tracking-tight text-[#1F2333]">
-            {isStaff ? 'Pusat Layanan & Penelusuran Arsip' : `Halo, ${userFullName}!`}
+          <h1 className="font-serif text-3xl font-bold tracking-tight text-[#FFFFFF]">
+            <BannerWords text={isStaff ? 'Pusat Layanan & Penelusuran Arsip' : `Halo, ${userFullName}!`} />
           </h1>
-          <p className="text-sm text-[#4B5163] mt-0.5 flex items-center gap-2">
+          <p className="banner-meta text-sm text-[#D6EEFB] mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 [&>span]:whitespace-nowrap">
             <span>
               {isSuperadmin
                 ? 'Peran: Superadmin'
@@ -1904,10 +1904,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 ? `Staf • ${userUnitName}`
                 : `Unit Pengolah: ${userUnitName}`}
             </span>
-            <span className="text-[#8A90A2]">•</span>
+            <span className="h-1 w-1 bg-[#BAE6FD]" aria-hidden />
             <span
-              className={`capitalize font-semibold ${
-                isSuperadmin ? 'text-[#4F46E5]' : isAtasanAktif || isInaktifRole || isStaff ? 'text-[#0284C7]' : 'text-[#1E86C8]'
+              className={`capitalize font-semibold tracking-wide ${
+                'text-[#E0F2FE]'
               }`}
             >
               {isSuperadmin
