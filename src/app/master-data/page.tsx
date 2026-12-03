@@ -168,7 +168,20 @@ export default function MasterDataPage() {
   const [formLokasiKode, setFormLokasiKode] = useState('')
   const [formLokasiNama, setFormLokasiNama] = useState('')
   const [formLokasiInduk, setFormLokasiInduk] = useState<string>('root')
+  const [formRakKapasitasBoks, setFormRakKapasitasBoks] = useState<number>(5)
+  const [rakKapasitasBoksMap, setRakKapasitasBoksMap] = useState<Record<string, number>>({})
   const [savingLokasi, setSavingLokasi] = useState(false)
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('archiva_rak_kapasitas_boks')
+        if (saved) setRakKapasitasBoksMap(JSON.parse(saved))
+      } catch {
+        // abaikan
+      }
+    }
+  }, [])
 
   // Modal Dialog Konfirmasi Hapus Lokasi
   const [deletingLokasi, setDeletingLokasi] = useState<LokasiItem | null>(null)
@@ -388,9 +401,12 @@ export default function MasterDataPage() {
     raks.forEach((rak) => {
       const boksInRak = boksList.filter((b) => b.rak_id === rak.id)
       const countBoks = boksInRak.length
-      // Jika rak belum ada boks, default potensi kapasitas 500 lembar
+      const customMaksBoks = rakKapasitasBoksMap[rak.id]
+      // Kapasitas rak = jumlah boks maksimal * 500 lembar (atau mengikuti boks terdaftar)
       const totalKapasitas =
-        countBoks > 0
+        customMaksBoks && customMaksBoks > 0
+          ? customMaksBoks * 500
+          : countBoks > 0
           ? boksInRak.reduce((acc, b) => acc + (b.kapasitas_maks_lembar || 500), 0)
           : 500
       const totalTerisi = boksInRak.reduce((acc, b) => acc + (b.jumlah_lembar_terisi || 0), 0)
@@ -859,7 +875,7 @@ export default function MasterDataPage() {
       list.push({ id: g.id, label: g.nama, tingkat: 'Gedung' })
       const childR = ruangans.filter((r) => r.parent_id === g.id)
       childR.forEach((r) => {
-        list.push({ id: r.id, label: `${g.nama} > ${r.nama}`, tingkat: 'Ruangan' })
+        list.push({ id: r.id, label: `${g.nama} → ${r.nama}`, tingkat: 'Ruangan' })
       })
     })
 
@@ -875,12 +891,41 @@ export default function MasterDataPage() {
     return 'Gedung'
   }, [formLokasiInduk, rawLokasi])
 
+  // Generate kode lokasi otomatis berdasarkan tingkat (GD01, RG01, RK01)
+  const generateAutoKodeLokasi = useCallback(
+    (tingkat: 'Gedung' | 'Ruangan' | 'Rak') => {
+      const prefix = tingkat === 'Gedung' ? 'GD' : tingkat === 'Ruangan' ? 'RG' : 'RK'
+      const regex = new RegExp(`^${prefix}(\\d+)$`, 'i')
+      let maxNum = 0
+      rawLokasi.forEach((l) => {
+        if (l.tingkat === tingkat && l.kode) {
+          const match = l.kode.trim().match(regex)
+          if (match) {
+            const num = parseInt(match[1], 10)
+            if (num > maxNum) maxNum = num
+          }
+        }
+      })
+      const sameTingkatCount = rawLokasi.filter((l) => l.tingkat === tingkat).length
+      const nextNum = Math.max(maxNum, sameTingkatCount) + 1
+      return `${prefix}${String(nextNum).padStart(2, '0')}`
+    },
+    [rawLokasi]
+  )
+
+  useEffect(() => {
+    if (isLokasiFormOpen && !editingLokasiId) {
+      setFormLokasiKode(generateAutoKodeLokasi(calculatedTingkat))
+    }
+  }, [isLokasiFormOpen, editingLokasiId, calculatedTingkat, generateAutoKodeLokasi])
+
   // Handler Buka Form Tambah Lokasi Baru
   const handleOpenAddLokasi = () => {
     setEditingLokasiId(null)
     setFormLokasiKode('')
     setFormLokasiNama('')
     setFormLokasiInduk('root')
+    setFormRakKapasitasBoks(5)
     setIsLokasiFormOpen(true)
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -893,6 +938,7 @@ export default function MasterDataPage() {
     setFormLokasiKode(item.kode || '')
     setFormLokasiNama(item.nama)
     setFormLokasiInduk(item.parent_id || 'root')
+    setFormRakKapasitasBoks(rakKapasitasBoksMap[item.id] || 5)
     setIsLokasiFormOpen(true)
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -924,6 +970,11 @@ export default function MasterDataPage() {
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Gagal mengubah lokasi.')
+        if (calculatedTingkat === 'Rak') {
+          const nextMap = { ...rakKapasitasBoksMap, [editingLokasiId]: Math.max(1, formRakKapasitasBoks) }
+          setRakKapasitasBoksMap(nextMap)
+          try { localStorage.setItem('archiva_rak_kapasitas_boks', JSON.stringify(nextMap)) } catch {}
+        }
         showToast('success', `Lokasi "${formLokasiNama}" berhasil diperbarui.`)
       } else {
         // Mode Tambah
@@ -939,6 +990,12 @@ export default function MasterDataPage() {
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Gagal menambahkan lokasi.')
+        const createdId = json?.data?.id || json?.lokasi?.id
+        if (calculatedTingkat === 'Rak' && createdId) {
+          const nextMap = { ...rakKapasitasBoksMap, [createdId]: Math.max(1, formRakKapasitasBoks) }
+          setRakKapasitasBoksMap(nextMap)
+          try { localStorage.setItem('archiva_rak_kapasitas_boks', JSON.stringify(nextMap)) } catch {}
+        }
         showToast('success', `Lokasi "${formLokasiNama}" berhasil ditambahkan ke Master Lokasi.`)
       }
 
@@ -1209,13 +1266,16 @@ export default function MasterDataPage() {
                             </label>
                             <input
                               type="text"
-                              placeholder="Contoh: LOC-G-A, LOC-R-AKTIF, LOC-RAK-02"
+                              placeholder="Otomatis: GD01, RG01, RK01"
                               value={formLokasiKode}
+                              readOnly={!editingLokasiId}
                               onChange={(e) => setFormLokasiKode(e.target.value)}
-                              className="w-full h-10 px-3.5 text-xs font-mono bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
+                              className={`w-full h-10 px-3.5 text-xs font-mono border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827] ${
+                                !editingLokasiId ? 'bg-[#F1F5F9] cursor-not-allowed' : 'bg-white'
+                              }`}
                             />
                             <p className="text-[11px] text-[#64748B] mt-1">
-                              Kode unik identifikasi lokasi (opsional, otomatis dibuat jika kosong).
+                              Kode dibuat otomatis sesuai tingkatan (<span className="font-mono font-semibold">GD</span> = Gedung, <span className="font-mono font-semibold">RG</span> = Ruangan, <span className="font-mono font-semibold">RK</span> = Rak).
                             </p>
                           </div>
 
@@ -1235,35 +1295,66 @@ export default function MasterDataPage() {
                           </div>
                         </div>
 
-                        {/* 3. Induk (Parent) Dropdown Berjenjang */}
+                        {/* 3. Lokasi Penempatan (Berada di Dalam) Dropdown Berjenjang */}
                         <div>
                           <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                            Induk (Parent)
+                            Berada di Dalam
                           </label>
                           <select
                             value={formLokasiInduk}
                             onChange={(e) => setFormLokasiInduk(e.target.value)}
                             className="w-full h-10 px-3.5 text-xs bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
                           >
-                            <option value="root">Tanpa induk (Tingkat Gedung / Root)</option>
+                            <option value="root">— Lokasi Utama (Buat Gedung Baru)</option>
                             {parentOptions.map((opt) => {
                               const isOptGudang = opt.label.toLowerCase().includes('gudang')
                               return (
                                 <option key={opt.id} value={opt.id}>
                                   {opt.tingkat === 'Gedung'
                                     ? isOptGudang
-                                      ? '[Gudang] '
-                                      : '[Gedung] '
-                                    : '[Ruangan] '}
+                                      ? 'Gudang: '
+                                      : 'Gedung: '
+                                    : 'Ruangan: '}
                                   {opt.label}
                                 </option>
                               )
                             })}
                           </select>
                           <p className="text-[11px] text-[#64748B] mt-1">
-                            Pilih &quot;Tanpa induk&quot; untuk level Gedung. Tingkat terisi otomatis: Tanpa induk &rarr; Gedung, Induk Gedung &rarr; Ruangan, Induk Ruangan &rarr; Rak.
+                            Otomatis membuat <span className="font-semibold text-[#1F2333]">{calculatedTingkat}</span>
+                            {formLokasiInduk !== 'root'
+                              ? ` di dalam ${parentOptions.find((o) => o.id === formLokasiInduk)?.label || 'lokasi terpilih'}`
+                              : ' baru'}.
                           </p>
                         </div>
+
+                        {/* 4. Kapasitas Maksimal Boks (Khusus tingkat Rak) */}
+                        {calculatedTingkat === 'Rak' && (
+                          <div>
+                            <label className="block text-xs font-semibold text-[#1F2333] mb-1">
+                              Kapasitas Maksimal Boks (Rak Pendek / Panjang)
+                            </label>
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={formRakKapasitasBoks}
+                                onChange={(e) => setFormRakKapasitasBoks(Math.max(1, parseInt(e.target.value || '1', 10)))}
+                                className="w-28 h-10 px-3.5 text-xs font-mono bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
+                              />
+                              <span className="text-xs text-[#0369A1] font-medium">
+                                boks &times; 500 lembar ={' '}
+                                <strong className="font-mono">
+                                  {(Math.max(1, formRakKapasitasBoks) * 500).toLocaleString('id-ID')} lembar
+                                </strong>
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#64748B] mt-1">
+                              Sesuaikan jumlah boks yang muat di rak ini (mis. rak pendek 3 boks, rak panjang 8 boks).
+                            </p>
+                          </div>
+                        )}
 
                         {/* Tombol Batal & Simpan */}
                         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E0F2FE]">
