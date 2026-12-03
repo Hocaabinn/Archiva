@@ -54,6 +54,7 @@ export default function UploadDokumenPage() {
   // Nomor Payment / PPL (1 field utama untuk SIG)
   const [nomorPpl, setNomorPpl] = useState('')
   const [isNonPayment, setIsNonPayment] = useState(false)
+  const [autoDetectStatus, setAutoDetectStatus] = useState<'idle' | 'found' | 'not_found'>('idle')
   const [nomorDokumenNonPayment, setNomorDokumenNonPayment] = useState('')
 
   // Field Form Opsional
@@ -69,10 +70,6 @@ export default function UploadDokumenPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
-
-  // Voice Typing State
-  const [isListening, setIsListening] = useState(false)
-  const [voiceSupported, setVoiceSupported] = useState(false)
 
   // Scanner Modal State
   const [isScanning, setIsScanning] = useState(false)
@@ -93,14 +90,6 @@ export default function UploadDokumenPage() {
   const kodeValidation = validateKodeArsipSIG(
     isNonPayment ? nomorDokumenNonPayment.trim() : `${tahunDokumen}_${kodePerusahaan}_${nomorPpl.trim() || '0000000000'}_${docVoucherInput.trim() || nextDocVoucher}`
   )
-
-  // Deteksi dukungan Web Speech API
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const hasSpeech = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window
-      setVoiceSupported(hasSpeech)
-    }
-  }, [])
 
   // Load Info Entri (Unit, Next Doc Voucher, Kategori)
   useEffect(() => {
@@ -210,55 +199,6 @@ export default function UploadDokumenPage() {
     selectedLokasi,
   ])
 
-  // Voice Typing Handler (Web Speech API)
-  const toggleVoiceTyping = () => {
-    if (!voiceSupported) return
-
-    if (isListening) {
-      setIsListening(false)
-      return
-    }
-
-    try {
-      const SpeechRecognition =
-        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-      const recognition = new SpeechRecognition()
-      recognition.lang = 'id-ID'
-      recognition.interimResults = false
-      recognition.maxAlternatives = 1
-
-      recognition.onstart = () => {
-        setIsListening(true)
-      }
-
-      recognition.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript
-        // Bersihkan spasi dan ambil angka saja untuk nomor payment
-        const cleanedDigits = transcript.replace(/\D/g, '')
-        if (cleanedDigits) {
-          setNomorPpl(cleanedDigits)
-        } else {
-          setNomorPpl(transcript.trim())
-        }
-        setIsListening(false)
-      }
-
-      recognition.onerror = (event: any) => {
-        console.warn('Speech recognition error:', event.error)
-        setIsListening(false)
-      }
-
-      recognition.onend = () => {
-        setIsListening(false)
-      }
-
-      recognition.start()
-    } catch (err) {
-      console.error('Voice typing error:', err)
-      setIsListening(false)
-    }
-  }
-
   // Camera Scanner Handler (MediaDevices getUserMedia)
   const startCamera = async () => {
     setIsScanning(true)
@@ -361,18 +301,46 @@ export default function UploadDokumenPage() {
       }
     }
 
-    // Otomatis isi judul jika masih kosong dari nama berkas yang bersih
-    if (!judul.trim()) {
-      const cleanTitle = file.name
-        .replace(/\.[^/.]+$/, '')
-        .replace(/[_-]/g, ' ')
-        .replace(/\b\w/g, (l) => l.toUpperCase())
-      setJudul(cleanTitle)
+    // Otomatis deteksi Nomor Payment (10 digit) & Doc Voucher (10 digit) dari nama file
+    const sigMatch = file.name.match(/(\d{4})_(\d{4})_(\d{10})_(\d{10})/)
+    const tenDigitMatches = file.name.match(/\d{10}/g) || []
+    if (sigMatch) {
+      setIsNonPayment(false)
+      setNomorPpl(sigMatch[3])
+      setDocVoucherInput(sigMatch[4])
+      setAutoDetectStatus('found')
+    } else if (tenDigitMatches.length >= 2 && tenDigitMatches[0] && tenDigitMatches[1]) {
+      setIsNonPayment(false)
+      setNomorPpl(tenDigitMatches[0])
+      setDocVoucherInput(tenDigitMatches[1])
+      setAutoDetectStatus('found')
+    } else {
+      setIsNonPayment(true)
+      if (!nomorDokumenNonPayment.trim()) {
+        const cleanDocNo = file.name
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[^a-zA-Z0-9/_-]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .toUpperCase()
+        setNomorDokumenNonPayment(cleanDocNo || `DOC-${Date.now()}`)
+      }
+      setAutoDetectStatus('not_found')
     }
+
+    // Otomatis isi judul dari nama berkas yang bersih setiap kali file diunggah
+    const cleanTitle = file.name
+      .replace(/\.[^/.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\b\w/g, (l) => l.toUpperCase())
+    const resolvedTitle = cleanTitle || file.name
+    setJudul(resolvedTitle)
 
     // Otomatis buatkan deskripsi jika belum diisi manual
     if (!deskripsi.trim()) {
-      const autoText = generateAutoDeskripsi(file, judul, kategoriId, nomorPpl)
+      const detectedPpl = sigMatch ? sigMatch[3] : (tenDigitMatches.length >= 2 && tenDigitMatches[0] ? tenDigitMatches[0] : nomorPpl)
+      const autoText = generateAutoDeskripsi(file, resolvedTitle, kategoriId, detectedPpl)
       setDeskripsi(autoText)
     }
   }
@@ -441,7 +409,7 @@ export default function UploadDokumenPage() {
     }
 
     if (!isNonPayment && !nomorPpl.trim()) {
-      setErrorMsg('Nomor payment / PPL wajib diisi (bisa diketik, discan barcode/QR, atau voice typing).')
+      setErrorMsg('Nomor payment / PPL wajib diisi (bisa diketik atau discan barcode/QR).')
       return
     }
     if (isNonPayment && !nomorDokumenNonPayment.trim()) {
@@ -507,7 +475,7 @@ export default function UploadDokumenPage() {
         // Abaikan
       }
 
-      setSuccessMsg(`Dokumen "${data.dokumen?.kode_arsip}" berhasil diajukan dengan status MENUNGGU PERSETUJUAN Atasan. Mengalihkan...`)
+      setSuccessMsg(`Dokumen "${data.dokumen?.kode_arsip}" berhasil diunggah dengan status AKTIF. Mengalihkan...`)
       setTimeout(() => {
         router.push(`/dokumen/${data.dokumen.id}`)
       }, 1400)
@@ -576,8 +544,8 @@ export default function UploadDokumenPage() {
             <span className="font-semibold tracking-wide">KEMBALI KE KATALOG DOKUMEN</span>
           </Link>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono px-3 py-1 border border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7] font-semibold tracking-wider rounded-full shadow-2xs">
-              STATUS AWAL: MENUNGGU PERSETUJUAN
+            <span className="text-[11px] font-mono px-3 py-1 border border-[#A7F3D0] bg-[#E7F6EC] text-[#2F9E5B] font-semibold tracking-wider rounded-full shadow-2xs">
+              STATUS AWAL: LANGSUNG AKTIF
             </span>
           </div>
         </div>
@@ -756,7 +724,7 @@ export default function UploadDokumenPage() {
                 </h1>
               </div>
 
-              {/* Tombol Scan QR & Voice di sebelah judul formulir */}
+              {/* Tombol Scan QR di sebelah judul formulir */}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -767,26 +735,10 @@ export default function UploadDokumenPage() {
                   <Scan className="w-4 h-4 text-[#0284C7]" />
                   <span>Scan QR</span>
                 </button>
-
-                {voiceSupported && (
-                  <button
-                    type="button"
-                    onClick={toggleVoiceTyping}
-                    title="Ketik Nomor Payment dengan Suara (Voice Typing)"
-                    className={`inline-flex items-center gap-1.5 border h-9 px-3.5 rounded-lg text-xs font-semibold transition-colors shadow-2xs cursor-pointer ${
-                      isListening
-                        ? 'border-red-400 bg-red-50 text-red-700 animate-pulse'
-                        : 'border-[#BAE6FD] bg-white hover:bg-[#F0F9FF] text-[#0369A1]'
-                    }`}
-                  >
-                    {isListening ? <MicOff className="w-4 h-4 text-red-600" /> : <Mic className="w-4 h-4 text-[#0284C7]" />}
-                    <span>{isListening ? 'Mendengarkan...' : 'Voice'}</span>
-                  </button>
-                )}
               </div>
             </div>
             <p className="text-[11px] text-[#64748B] font-sans leading-relaxed">
-              Dokumen akan otomatis diverifikasi polanya, diterbitkan Doc Voucher oleh sistem, dan diajukan ke antrean persetujuan Atasan Arsip Aktif unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong>.
+              Dokumen akan otomatis diverifikasi polanya, diterbitkan Doc Voucher oleh sistem, dan langsung berstatus Aktif untuk unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong>.
             </p>
           </div>
 
@@ -809,6 +761,17 @@ export default function UploadDokumenPage() {
                 <span className="text-[11px] font-semibold text-[#0369A1]">Dokumen Non-Payment (Kontrak/Sertifikat)</span>
               </label>
             </div>
+
+            {autoDetectStatus === 'found' && (
+              <div className="px-3.5 py-2 rounded-lg border border-[#A7F3D0] bg-[#E7F6EC] text-[#2F9E5B] text-[11px] font-medium">
+                Nomor Payment / PPL &amp; Doc Voucher terdeteksi dan terisi otomatis dari file.
+              </div>
+            )}
+            {autoDetectStatus === 'not_found' && (
+              <div className="px-3.5 py-2 rounded-lg border border-[#FDE68A] bg-[#FEFCE8] text-[#B06000] text-[11px] font-medium">
+                Tidak ada Nomor Payment / Doc Voucher pada file ini — otomatis menggunakan mode Non-Payment agar dokumen tetap bisa diunggah.
+              </div>
+            )}
 
             {/* FIELD UTAMA: NOMOR PAYMENT / PPL & DOC VOUCHER (INPUT MANUAL PIC AKTIF) */}
             {!isNonPayment ? (
