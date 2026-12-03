@@ -302,6 +302,12 @@ export async function POST(request: NextRequest) {
     }
 
     // 9. Simpan Dokumen via Authenticated Client (memvalidasi policy RLS dokumen_insert)
+    const now = new Date()
+    const expDate = new Date(now)
+    expDate.setFullYear(expDate.getFullYear() + 3)
+    const nowISO = now.toISOString()
+    const expDateISO = expDate.toISOString().slice(0, 10)
+
     const { data: newDoc, error: insertDocError } = await supabase
       .from('dokumen')
       .insert({
@@ -314,7 +320,9 @@ export async function POST(request: NextRequest) {
         unit_id: unitId,
         boks_id: allocatedBoks.id,
         jumlah_halaman: jumlahHalaman,
-        status: 'menunggu_persetujuan',
+        status: 'aktif',
+        tanggal_disetujui: nowISO,
+        tanggal_kadaluarsa: expDateISO,
         bucket: 'arsip-aktif',
         file_path: filePath,
         file_tipe: file.type || 'application/pdf',
@@ -387,17 +395,17 @@ export async function POST(request: NextRequest) {
       keterangan: `Entri dokumen arsip baru ${newDoc.kode_arsip} (${newDoc.judul}) oleh PIC Arsip Aktif ${pengunggahNama}`,
     })
 
-    // 12. Kirim Notifikasi ke Atasan Arsip Aktif
+    // 12. Kirim Notifikasi ke Atasan Arsip Aktif (informasi entri baru yang langsung aktif)
     await kirimNotifikasiKePeran({
       roles: ['atasan_aktif'],
-      judul: 'Dokumen Baru Menunggu Persetujuan',
-      isi: `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah dientri oleh PIC Arsip Aktif dan menunggu persetujuan Anda.`,
+      judul: 'Dokumen Baru Aktif',
+      isi: `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah diunggah oleh PIC Arsip Aktif dengan status Aktif.`,
       dokumenId: newDoc.id,
     })
 
     return NextResponse.json({
       success: true,
-      message: `Dokumen ${newDoc.kode_arsip} berhasil diajukan dengan status Menunggu Persetujuan dan dialokasikan ke Boks ${allocatedBoks.nomor_boks}.`,
+      message: `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif dan dialokasikan ke Boks ${allocatedBoks.nomor_boks}.`,
       dokumen: newDoc,
       boks: allocatedBoks,
     })
