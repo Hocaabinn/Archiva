@@ -2625,6 +2625,164 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         />
       )}
 
+      {/* Rekomendasi Penempatan & Detail Kapasitas Rak / Boks */}
+      {!isStaff && displayedRakList.length > 0 && (() => {
+        const sortedRak = [...displayedRakList].sort((a, b) => {
+          const sisaA = Math.max(0, a.kapasitasMaksLembar - a.totalLembar)
+          const sisaB = Math.max(0, b.kapasitasMaksLembar - b.totalLembar)
+          return a.persenTerpakai - b.persenTerpakai || sisaB - sisaA
+        })
+        const rakSiapPakai = sortedRak.filter((r) => r.persenTerpakai < 90).slice(0, 6)
+        const rakHampirPenuh = sortedRak.filter((r) => r.persenTerpakai >= 75).slice(0, 4)
+
+        return (
+          <div className="rounded-xl border border-[#E5E8F0] bg-white p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#1F2333] flex items-center gap-2">
+                  <Archive className="h-5 w-5 text-[#3BA4E8] shrink-0" />
+                  <span>Rekomendasi Penempatan & Detail Kapasitas Rak</span>
+                </h3>
+                <p className="text-xs text-[#6B7185] mt-0.5">
+                  Daftar rak yang masih kosong atau siap diisi dokumen baru beserta status kapasitas boks per lokasi.
+                </p>
+              </div>
+              <Link
+                href="/master-data"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3BA4E8] hover:underline"
+              >
+                <span>Kelola Master Lokasi</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Kolom Kiri: Rak Siap Pakai / Kosong */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#2F9E5B]">
+                    Rekomendasi Rak Siap Diisi ({rakSiapPakai.length})
+                  </span>
+                </div>
+                {rakSiapPakai.length === 0 ? (
+                  <p className="text-xs text-[#6B7185] bg-[#F8FAFC] border border-[#E5E8F0] rounded-lg p-3">
+                    Semua rak saat ini mendekati kapasitas maksimal.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {rakSiapPakai.map((rak) => {
+                      const boksDiRak = boksList.filter((b) => b.rak_id === rak.rakId)
+                      const boksKosong = boksDiRak.filter((b) => (b.jumlah_lembar_terisi || 0) === 0).length
+                      const sisaLembar = Math.max(0, rak.kapasitasMaksLembar - rak.totalLembar)
+                      const isKosong = rak.totalLembar === 0
+
+                      return (
+                        <div
+                          key={rak.rakId}
+                          className="rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] p-3 hover:border-[#3BA4E8]/50 transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[#1F2333] truncate">{rak.rakNama}</p>
+                              <p className="text-[11px] text-[#6B7185] truncate">
+                                {rak.gedungNama} &rsaquo; {rak.ruanganNama}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                isKosong
+                                  ? 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]'
+                                  : 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                              }`}
+                            >
+                              {isKosong ? 'Kosong (Siap Pakai)' : `Sisa ${sisaLembar.toLocaleString('id-ID')} lbr`}
+                            </span>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[11px] text-[#6B7185]">
+                            <span>
+                              {rak.totalBoks} Boks ({boksKosong} boks kosong)
+                            </span>
+                            <span className="font-mono font-semibold text-[#1F2333]">
+                              {rak.totalLembar.toLocaleString('id-ID')} / {rak.kapasitasMaksLembar.toLocaleString('id-ID')} lbr ({rak.persenTerpakai}%)
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#ECEEF5] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#2F9E5B] transition-all"
+                              style={{ width: `${rak.persenTerpakai}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Kolom Kanan: Pengawasan Rak Hampir Penuh */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#B06000]">
+                    Perlu Perhatian / Hampir Penuh ({rakHampirPenuh.length})
+                  </span>
+                </div>
+                {rakHampirPenuh.length === 0 ? (
+                  <p className="text-xs text-[#6B7185] bg-[#F8FAFC] border border-[#E5E8F0] rounded-lg p-3">
+                    Belum ada rak dengan okupansi &ge; 75%. Kapasitas penyimpanan masih aman.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {rakHampirPenuh.map((rak) => {
+                      const isKritis = rak.persenTerpakai >= 90
+                      return (
+                        <div
+                          key={rak.rakId}
+                          className={`rounded-lg border p-3 ${
+                            isKritis ? 'border-[#FCA5A5] bg-[#FEF2F2]' : 'border-[#FDE68A] bg-[#FEFCE8]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[#1F2333] truncate">{rak.rakNama}</p>
+                              <p className="text-[11px] text-[#6B7185] truncate">
+                                {rak.gedungNama} &rsaquo; {rak.ruanganNama}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                isKritis
+                                  ? 'bg-[#FDECEC] text-[#D64545] border-[#FCA5A5]'
+                                  : 'bg-[#FEF7E0] text-[#B06000] border-[#FDE68A]'
+                              }`}
+                            >
+                              {rak.persenTerpakai}% Terisi
+                            </span>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between text-[11px] text-[#6B7185]">
+                            <span>{rak.totalBoks} Boks</span>
+                            <span className="font-mono font-semibold text-[#1F2333]">
+                              {rak.totalLembar.toLocaleString('id-ID')} / {rak.kapasitasMaksLembar.toLocaleString('id-ID')} lbr
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full rounded-full bg-white/80 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                isKritis ? 'bg-[#D64545]' : 'bg-[#F59E0B]'
+                              }`}
+                              style={{ width: `${rak.persenTerpakai}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
       {/* 3. Grafik Tren Arsip Tahunan + Donut Kategori / Okupansi */}
       {!isStaff && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
