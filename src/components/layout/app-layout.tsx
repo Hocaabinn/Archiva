@@ -138,7 +138,12 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
   const currentRole: UserRole = roleVerified ? profileRole : initialRole || profileRole
   const [userName, setUserName] = useState<string>('Memuat...')
   const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const [isKatalogOpen, setIsKatalogOpen] = useState(true)
+  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
+    'Katalog Dokumen': true,
+    Peminjam: true,
+  })
+  const toggleMenu = (label: string) =>
+    setOpenMenus((prev) => ({ ...prev, [label]: !prev[label] }))
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
@@ -272,9 +277,9 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
     {
       label: 'Katalog Dokumen',
       icon: FolderArchive,
-      roles: ['pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif', 'staff'],
+      roles: ['pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'],
       children: [
-        { label: 'Daftar Dokumen', href: '/dokumen', roles: ['pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif', 'staff'] },
+        { label: 'Daftar Dokumen', href: '/dokumen', roles: ['pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'] },
         { label: 'Transfer Dokumen', href: '/transfer-dokumen', roles: ['pic_aktif', 'pic_inaktif'] },
         { label: 'Verifikasi Dokumen', href: '/verifikasi-transfer', roles: ['pic_inaktif'] },
         { label: 'Persetujuan Entri', href: '/persetujuan', roles: ['atasan_aktif'] },
@@ -285,10 +290,20 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
       label: 'Peminjaman Inaktif',
       href: '/peminjaman',
       icon: BookOpenCheck,
-      roles: ['pic_inaktif', 'atasan_inaktif', 'pic_aktif'],
+      roles: ['pic_inaktif', 'atasan_inaktif'],
     },
     {
       label: 'Peminjam',
+      icon: BookOpenCheck,
+      roles: ['pic_aktif'],
+      children: [
+        { label: 'Daftar Peminjaman Arsip', href: '/peminjaman', roles: ['pic_aktif'] },
+        { label: 'Request Peminjaman Arsip', href: '/peminjaman/request', roles: ['pic_aktif'] },
+        { label: 'Pengembalian Arsip', href: '/peminjaman/pengembalian', roles: ['pic_aktif'] },
+      ],
+    },
+    {
+      label: 'Peminjaman Dokumen',
       href: '/peminjaman-saya',
       icon: Clock,
       roles: ['staff'],
@@ -378,7 +393,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                       <div key={item.label} className="space-y-1">
                         <button
                           type="button"
-                          onClick={() => setIsKatalogOpen((prev) => !prev)}
+                          onClick={() => toggleMenu(item.label)}
                           className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                             isChildActive
                               ? 'text-[#1E86C8] bg-[#EAF5FD]'
@@ -390,10 +405,10 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                             <span>{item.label}</span>
                           </span>
                           <ChevronDown
-                            className={`w-4 h-4 transition-transform duration-200 ${isKatalogOpen ? 'rotate-180' : ''}`}
+                            className={`w-4 h-4 transition-transform duration-200 ${openMenus[item.label] ? 'rotate-180' : ''}`}
                           />
                         </button>
-                        {isKatalogOpen && (
+                        {openMenus[item.label] && (
                           <div className="ml-[22px] pl-4 border-l border-[#E3E6F0] space-y-0.5 py-1">
                             {item.children.map((subItem) => {
                               const isSubActive = pathname === subItem.href
@@ -502,7 +517,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                   <div key={item.label} className="space-y-1">
                     <button
                       type="button"
-                      onClick={() => setIsKatalogOpen((prev) => !prev)}
+                      onClick={() => toggleMenu(item.label)}
                       title={item.label}
                       className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                         isChildActive
@@ -516,11 +531,11 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                       </span>
                       {!isCollapsed && (
                         <ChevronDown
-                          className={`w-4 h-4 transition-transform duration-200 ${isKatalogOpen ? 'rotate-180' : ''}`}
+                          className={`w-4 h-4 transition-transform duration-200 ${openMenus[item.label] ? 'rotate-180' : ''}`}
                         />
                       )}
                     </button>
-                    {isKatalogOpen && !isCollapsed && (
+                    {openMenus[item.label] && !isCollapsed && (
                       <div className="ml-[22px] pl-4 border-l border-[#E3E6F0] space-y-0.5 py-1">
                         {item.children.map((subItem) => {
                           const isSubActive = pathname === subItem.href
