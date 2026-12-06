@@ -1035,6 +1035,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   const [filterOpen, setFilterOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [isLive, setIsLive] = useState(false)
+  const [rakPage, setRakPage] = useState(1)
+  const [rakSearch, setRakSearch] = useState('')
+  const [rakStatusFilter, setRakStatusFilter] = useState<'semua' | 'kosong' | 'tersedia'>('semua')
 
   const loadData = useCallback(async () => {
     try {
@@ -2632,45 +2635,124 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           const sisaB = Math.max(0, b.kapasitasMaksLembar - b.totalLembar)
           return a.persenTerpakai - b.persenTerpakai || sisaB - sisaA
         })
-        const rakSiapPakai = sortedRak.filter((r) => r.persenTerpakai < 90).slice(0, 6)
-        const rakHampirPenuh = sortedRak.filter((r) => r.persenTerpakai >= 75).slice(0, 4)
+        const rakSiapPakaiAll = sortedRak.filter((r) => r.persenTerpakai < 90)
+        const rakSiapPakai = rakSiapPakaiAll.filter((r) => {
+          if (rakStatusFilter === 'kosong' && r.totalLembar !== 0) return false
+          if (rakStatusFilter === 'tersedia' && r.totalLembar === 0) return false
+          const q = rakSearch.trim().toLowerCase()
+          if (!q) return true
+          return (
+            r.rakNama.toLowerCase().includes(q) ||
+            r.gedungNama.toLowerCase().includes(q) ||
+            r.ruanganNama.toLowerCase().includes(q)
+          )
+        })
+        const rakHampirPenuh = sortedRak.filter((r) => r.persenTerpakai >= 75)
+        const hasWarningRak = rakHampirPenuh.length > 0
 
         return (
-          <div className="rounded-xl border border-[#E5E8F0] bg-white p-5 shadow-2xs space-y-4">
+          <div className="rounded-xl border border-[#E5E8F0] bg-white p-4 sm:p-5 shadow-2xs space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-3">
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-base font-bold text-[#1F2333] flex items-center gap-2">
                   <Archive className="h-5 w-5 text-[#3BA4E8] shrink-0" />
-                  <span>Rekomendasi Penempatan & Detail Kapasitas Rak</span>
+                  <span className="truncate">Rekomendasi Penempatan & Detail Kapasitas Rak</span>
                 </h3>
                 <p className="text-xs text-[#6B7185] mt-0.5">
                   Daftar rak yang masih kosong atau siap diisi dokumen baru beserta status kapasitas boks per lokasi.
                 </p>
               </div>
-              <Link
-                href="/master-data"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3BA4E8] hover:underline"
-              >
-                <span>Kelola Master Lokasi</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#E7F6EC] text-[#2F9E5B] border border-[#A7F3D0]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{rakSiapPakai.length} Rak Siap Diisi</span>
+                </span>
+                {!hasWarningRak && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#F8FAFC] text-[#6B7185] border border-[#E5E8F0]">
+                    Kapasitas Aman (&lt; 75%)
+                  </span>
+                )}
+                {isSuperadmin && (
+                  <Link
+                    href="/master-data"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3BA4E8] hover:underline ml-1"
+                  >
+                    <span>Kelola Master Lokasi</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Kolom Kiri: Rak Siap Pakai / Kosong */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#2F9E5B]">
-                    Rekomendasi Rak Siap Diisi ({rakSiapPakai.length})
-                  </span>
-                </div>
+            {/* Filter Cepat & Pencarian Rak */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="relative flex-1 min-w-[200px] max-w-xs">
+                <Search className="h-3.5 w-3.5 text-[#8A90A2] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={rakSearch}
+                  onChange={(e) => {
+                    setRakSearch(e.target.value)
+                    setRakPage(1)
+                  }}
+                  placeholder="Cari nama rak, gedung, atau ruangan..."
+                  className="w-full h-8 pl-8 pr-3 text-xs border border-[#E5E8F0] rounded-lg bg-[#FAFBFD] focus:bg-white focus:outline-none focus:border-[#3BA4E8]"
+                />
+              </div>
+              <div className="inline-flex rounded-lg bg-[#F0F2F7] p-0.5 text-[11px] font-semibold">
+                {([
+                  { id: 'semua', label: 'Semua' },
+                  { id: 'kosong', label: 'Kosong' },
+                  { id: 'tersedia', label: 'Terisi Sebagian' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setRakStatusFilter(tab.id)
+                      setRakPage(1)
+                    }}
+                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
+                      rakStatusFilter === tab.id
+                        ? 'bg-white text-[#1F2333] shadow-2xs'
+                        : 'text-[#6B7185] hover:text-[#1F2333]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className={hasWarningRak ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'space-y-2.5'}>
+              {/* Rak Siap Pakai / Kosong */}
+              <div className="space-y-2">
+                {hasWarningRak && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#2F9E5B]">
+                      Rekomendasi Rak Siap Diisi ({rakSiapPakai.length})
+                    </span>
+                  </div>
+                )}
                 {rakSiapPakai.length === 0 ? (
                   <p className="text-xs text-[#6B7185] bg-[#F8FAFC] border border-[#E5E8F0] rounded-lg p-3">
                     Semua rak saat ini mendekati kapasitas maksimal.
                   </p>
                 ) : (
-                  <div className="space-y-2">
-                    {rakSiapPakai.map((rak) => {
+                  <div
+                    className={
+                      hasWarningRak
+                        ? 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+                        : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5'
+                    }
+                  >
+                    {(() => {
+                      const pageSize = hasWarningRak ? 4 : 6
+                      const totalPages = Math.max(1, Math.ceil(rakSiapPakai.length / pageSize))
+                      const safePage = Math.min(rakPage, totalPages)
+                      const start = (safePage - 1) * pageSize
+                      return rakSiapPakai.slice(start, start + pageSize)
+                    })().map((rak) => {
                       const boksDiRak = boksList.filter((b) => b.rak_id === rak.rakId)
                       const boksKosong = boksDiRak.filter((b) => (b.jumlah_lembar_terisi || 0) === 0).length
                       const sisaLembar = Math.max(0, rak.kapasitasMaksLembar - rak.totalLembar)
@@ -2679,31 +2761,31 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       return (
                         <div
                           key={rak.rakId}
-                          className="rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] p-3 hover:border-[#3BA4E8]/50 transition-colors"
+                          className="rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] p-2.5 hover:border-[#3BA4E8]/50 transition-colors"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="text-sm font-bold text-[#1F2333] truncate">{rak.rakNama}</p>
+                              <p className="text-xs font-bold text-[#1F2333] truncate">{rak.rakNama}</p>
                               <p className="text-[11px] text-[#6B7185] truncate">
-                                {rak.gedungNama} &rsaquo; {rak.ruanganNama}
+                                {rak.gedungNama} &rarr; {rak.ruanganNama}
                               </p>
                             </div>
                             <span
-                              className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                                 isKosong
                                   ? 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]'
                                   : 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
                               }`}
                             >
-                              {isKosong ? 'Kosong (Siap Pakai)' : `Sisa ${sisaLembar.toLocaleString('id-ID')} lbr`}
+                              {isKosong ? 'Kosong' : `Sisa ${sisaLembar.toLocaleString('id-ID')} lbr`}
                             </span>
                           </div>
                           <div className="mt-2 flex items-center justify-between text-[11px] text-[#6B7185]">
                             <span>
-                              {rak.totalBoks} Boks ({boksKosong} boks kosong)
+                              {rak.totalBoks} Boks ({boksKosong} kosong)
                             </span>
                             <span className="font-mono font-semibold text-[#1F2333]">
-                              {rak.totalLembar.toLocaleString('id-ID')} / {rak.kapasitasMaksLembar.toLocaleString('id-ID')} lbr ({rak.persenTerpakai}%)
+                              {rak.totalLembar.toLocaleString('id-ID')}/{rak.kapasitasMaksLembar.toLocaleString('id-ID')} ({rak.persenTerpakai}%)
                             </span>
                           </div>
                           <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#ECEEF5] overflow-hidden">
@@ -2717,39 +2799,66 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     })}
                   </div>
                 )}
+                {(() => {
+                  const pageSize = hasWarningRak ? 4 : 6
+                  const totalPages = Math.max(1, Math.ceil(rakSiapPakai.length / pageSize))
+                  const safePage = Math.min(rakPage, totalPages)
+                  if (totalPages <= 1) return null
+                  return (
+                    <div className="pt-1 flex items-center justify-between text-xs text-[#6B7185]">
+                      <span>
+                        Halaman <strong className="text-[#1F2333]">{safePage}</strong> dari {totalPages}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={safePage <= 1}
+                          onClick={() => setRakPage((p) => Math.max(1, p - 1))}
+                          className="rounded-md border border-[#E5E8F0] bg-white px-2.5 py-1 text-xs font-medium text-[#1F2333] hover:bg-[#F8FAFC] disabled:opacity-40 cursor-pointer"
+                        >
+                          Sebelumnya
+                        </button>
+                        <button
+                          type="button"
+                          disabled={safePage >= totalPages}
+                          onClick={() => setRakPage((p) => Math.min(totalPages, p + 1))}
+                          className="rounded-md border border-[#E5E8F0] bg-white px-2.5 py-1 text-xs font-medium text-[#1F2333] hover:bg-[#F8FAFC] disabled:opacity-40 cursor-pointer"
+                        >
+                          Berikutnya
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
 
-              {/* Kolom Kanan: Pengawasan Rak Hampir Penuh */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#B06000]">
-                    Perlu Perhatian / Hampir Penuh ({rakHampirPenuh.length})
-                  </span>
-                </div>
-                {rakHampirPenuh.length === 0 ? (
-                  <p className="text-xs text-[#6B7185] bg-[#F8FAFC] border border-[#E5E8F0] rounded-lg p-3">
-                    Belum ada rak dengan okupansi &ge; 75%. Kapasitas penyimpanan masih aman.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
+              {/* Kolom Kanan: Pengawasan Rak Hampir Penuh (hanya dirender jika ada rak >= 75%) */}
+              {hasWarningRak && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#B06000]">
+                      Perlu Perhatian / Hampir Penuh ({rakHampirPenuh.length})
+                    </span>
+                  </div>
+                  <div className="max-h-[224px] overflow-y-auto pr-1 space-y-2">
                     {rakHampirPenuh.map((rak) => {
                       const isKritis = rak.persenTerpakai >= 90
                       return (
                         <div
                           key={rak.rakId}
-                          className={`rounded-lg border p-3 ${
+                          className={`rounded-lg border p-2.5 ${
                             isKritis ? 'border-[#FCA5A5] bg-[#FEF2F2]' : 'border-[#FDE68A] bg-[#FEFCE8]'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="text-sm font-bold text-[#1F2333] truncate">{rak.rakNama}</p>
+                              <p className="text-xs font-bold text-[#1F2333] truncate">{rak.rakNama}</p>
                               <p className="text-[11px] text-[#6B7185] truncate">
-                                {rak.gedungNama} &rsaquo; {rak.ruanganNama}
+                                {rak.gedungNama} &rarr; {rak.ruanganNama}
                               </p>
                             </div>
                             <span
-                              className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                                 isKritis
                                   ? 'bg-[#FDECEC] text-[#D64545] border-[#FCA5A5]'
                                   : 'bg-[#FEF7E0] text-[#B06000] border-[#FDE68A]'
@@ -2776,8 +2885,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       )
                     })}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         )
