@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@theme {
+@theme inline {
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-serif), Georgia, Cambria, serif;
   --font-mono: var(--font-mono), ui-monospace, monospace;
@@ -335,4 +335,35 @@ body {
 .stf-dl { animation: stf-dl 6s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .stf-type, .stf-row, .stf-lens, .stf-pick, .stf-dl { animation: none; }
+}
+
+/* Efek gerak & getar halus saat hover item sidebar */
+@keyframes sidebar-icon-wiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-9deg) scale(1.1); }
+  55% { transform: rotate(7deg) scale(1.1); }
+  80% { transform: rotate(-4deg) scale(1.04); }
+}
+
+.sidebar-nav-item {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, color 150ms ease;
+}
+.sidebar-nav-item:hover {
+  transform: translateX(4px);
+}
+.sidebar-nav-item-collapsed {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, color 150ms ease;
+}
+.sidebar-nav-item-collapsed:hover {
+  transform: scale(1.06);
+}
+.sidebar-nav-item:hover .sidebar-nav-icon,
+.sidebar-nav-item-collapsed:hover .sidebar-nav-icon {
+  animation: sidebar-icon-wiggle 380ms ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-nav-item:hover,
+  .sidebar-nav-item-collapsed:hover { transform: none; }
+  .sidebar-nav-item:hover .sidebar-nav-icon,
+  .sidebar-nav-item-collapsed:hover .sidebar-nav-icon { animation: none; }
 }
