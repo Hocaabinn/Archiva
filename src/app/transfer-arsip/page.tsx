@@ -369,17 +369,6 @@ function TransferArsipContent() {
           <div className="inline-flex rounded-lg bg-[#F0F2F7] p-1 text-xs font-semibold">
             <button
               type="button"
-              onClick={() => setFilterTab('retensi')}
-              className={`rounded-md px-3 py-1.5 transition-all ${
-                filterTab === 'retensi'
-                  ? 'bg-white text-[#1F2333] shadow-xs'
-                  : 'text-[#6B7185] hover:text-[#1F2333]'
-              }`}
-            >
-              Mendekati Retensi (&le; 90 Hari)
-            </button>
-            <button
-              type="button"
               onClick={() => setFilterTab('semua')}
               className={`rounded-md px-3 py-1.5 transition-all ${
                 filterTab === 'semua'
@@ -388,6 +377,17 @@ function TransferArsipContent() {
               }`}
             >
               Semua Dokumen Aktif
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTab('retensi')}
+              className={`rounded-md px-3 py-1.5 transition-all ${
+                filterTab === 'retensi'
+                  ? 'bg-white text-[#1F2333] shadow-xs'
+                  : 'text-[#6B7185] hover:text-[#1F2333]'
+              }`}
+            >
+              Mendekati Retensi (&le; 90 Hari)
             </button>
           </div>
 
