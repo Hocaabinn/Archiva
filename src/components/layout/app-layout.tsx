@@ -344,11 +344,11 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
   }, [roleVerified, diizinkan, router])
 
   const navLinkClass = (active: boolean) =>
-    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+    `${isCollapsed ? 'sidebar-nav-item-collapsed md:justify-center md:px-0' : 'sidebar-nav-item'} flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
       active
         ? 'bg-[#3BA4E8] text-white shadow-sm shadow-[#3BA4E8]/30'
         : 'text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333]'
-    } ${isCollapsed ? 'md:justify-center md:px-0' : ''}`
+    }`
 
   return (
     <AppUserContext.Provider value={{ name: userName, role: currentRole, roleTitle }}>
@@ -384,7 +384,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                 <RoleCard fotoUrl={fotoUrl} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} />
               </div>
 
-              <nav className="px-3 pb-4 space-y-1 flex-1 overflow-y-auto">
+              <nav className="px-3 pb-4 space-y-1 flex-1 overflow-y-auto overflow-x-hidden">
                 {accessibleNavs.map((item) => {
                   const Icon = item.icon
                   if (item.children) {
@@ -394,14 +394,14 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                         <button
                           type="button"
                           onClick={() => toggleMenu(item.label)}
-                          className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                          className={`sidebar-nav-item w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium cursor-pointer ${
                             isChildActive
                               ? 'text-[#1E86C8] bg-[#EAF5FD]'
                               : 'text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333]'
                           }`}
                         >
                           <span className="flex items-center gap-3">
-                            <Icon className="w-[18px] h-[18px] shrink-0" />
+                            <Icon className="sidebar-nav-icon w-[18px] h-[18px] shrink-0" />
                             <span>{item.label}</span>
                           </span>
                           <ChevronDown
@@ -417,7 +417,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                                   key={subItem.href}
                                   href={subItem.href}
                                   onClick={() => setIsMobileMenuOpen(false)}
-                                  className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-colors ${
+                                  className={`sidebar-nav-item flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium ${
                                     isSubActive
                                       ? 'bg-[#3BA4E8] text-white'
                                       : 'text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]'
@@ -443,27 +443,27 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                       key={item.href}
                       href={item.href!}
                       onClick={() => setIsMobileMenuOpen(false)}
-                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                      className={`sidebar-nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
                         isActive
                           ? 'bg-[#3BA4E8] text-white shadow-sm shadow-[#3BA4E8]/30'
                           : 'text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333]'
                       }`}
                     >
-                      <Icon className="w-[18px] h-[18px] shrink-0" />
+                      <Icon className="sidebar-nav-icon w-[18px] h-[18px] shrink-0" />
                       <span>{item.label}</span>
                     </Link>
                   )
                 })}
               </nav>
 
-              <div className="px-3 py-4 border-t border-[#ECEEF5] space-y-1">
+              <div className="px-3 py-4 border-t border-[#ECEEF5] space-y-1 overflow-x-hidden">
                 <button
                   type="button"
                   onClick={handleLogout}
                   disabled={isLoggingOut}
-                  className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333] disabled:opacity-50"
+                  className="sidebar-nav-item w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333] disabled:opacity-50 cursor-pointer"
                 >
-                  <LogOut className="w-[18px] h-[18px] shrink-0" />
+                  <LogOut className="sidebar-nav-icon w-[18px] h-[18px] shrink-0" />
                   <span>{isLoggingOut ? 'Mengakhiri Sesi...' : 'Keluar'}</span>
                 </button>
               </div>
@@ -507,7 +507,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
           )}
 
           {/* Navigasi utama */}
-          <nav className={`px-3 pb-4 space-y-1 flex-1 overflow-y-auto ${isCollapsed ? 'pt-4' : ''}`}>
+          <nav className={`px-3 pb-4 space-y-1 flex-1 overflow-y-auto overflow-x-hidden ${isCollapsed ? 'pt-4' : ''}`}>
             {accessibleNavs.map((item) => {
               const Icon = item.icon
 
@@ -519,14 +519,14 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                       type="button"
                       onClick={() => toggleMenu(item.label)}
                       title={item.label}
-                      className={`w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                      className={`${isCollapsed ? 'sidebar-nav-item-collapsed md:justify-center md:px-0' : 'sidebar-nav-item'} w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium cursor-pointer ${
                         isChildActive
                           ? 'text-[#1E86C8] bg-[#EAF5FD]'
                           : 'text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333]'
-                      } ${isCollapsed ? 'md:justify-center md:px-0' : ''}`}
+                      }`}
                     >
                       <span className="flex items-center gap-3">
-                        <Icon className="w-[18px] h-[18px] shrink-0" />
+                        <Icon className="sidebar-nav-icon w-[18px] h-[18px] shrink-0" />
                         {!isCollapsed && <span>{item.label}</span>}
                       </span>
                       {!isCollapsed && (
@@ -543,7 +543,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                             <Link
                               key={subItem.href}
                               href={subItem.href}
-                              className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-colors ${
+                              className={`sidebar-nav-item flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium ${
                                 isSubActive
                                   ? 'bg-[#3BA4E8] text-white'
                                   : 'text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]'
@@ -567,7 +567,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
               const isActive = pathname === item.href
               return (
                 <Link key={item.href} href={item.href!} title={item.label} className={navLinkClass(isActive)}>
-                  <Icon className="w-[18px] h-[18px] shrink-0" />
+                  <Icon className="sidebar-nav-icon w-[18px] h-[18px] shrink-0" />
                   {!isCollapsed && <span>{item.label}</span>}
                 </Link>
               )
@@ -575,15 +575,15 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
           </nav>
 
           {/* Bagian bawah sidebar */}
-          <div className="px-3 py-4 border-t border-[#ECEEF5] space-y-1">
+          <div className="px-3 py-4 border-t border-[#ECEEF5] space-y-1 overflow-x-hidden">
             <button
               type="button"
               onClick={handleLogout}
               disabled={isLoggingOut}
               title="Keluar"
-              className={`w-full ${navLinkClass(false)} disabled:opacity-50`}
+              className={`w-full ${navLinkClass(false)} disabled:opacity-50 cursor-pointer`}
             >
-              <LogOut className="w-[18px] h-[18px] shrink-0" />
+              <LogOut className="sidebar-nav-icon w-[18px] h-[18px] shrink-0" />
               {!isCollapsed && <span>{isLoggingOut ? 'Mengakhiri Sesi...' : 'Keluar'}</span>}
             </button>
           </div>
