@@ -14,6 +14,7 @@ import {
   Pencil,
   Trash2,
   Eye,
+  ArrowRightLeft,
   Check,
   Ban,
   QrCode,
@@ -48,6 +49,7 @@ import { skorPencarian, SKOR } from '@/lib/pencarian-kode-arsip'
 interface DocRow {
   id: string
   kode_arsip: string
+  kode_sig: string
   nomor_dokumen: string
   nomor_ppl?: string
   judul: string
@@ -150,6 +152,7 @@ const DOC_SELECT = `
   file_path, bucket, ukuran_file, jumlah_halaman, lokasi_saat_ini, tanggal_dokumen,
   tanggal_kadaluarsa, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
   kategori_dokumen ( id, nama, kode ),
+  unit_organisasi:unit_id ( id, nama, kode_perusahaan ),
   boks:boks_id ( id, nomor_boks, status ),
   dokumen_boks ( urutan, jumlah_lembar, boks:boks_id ( nomor_boks ) ),
   pemegang:profiles!dokumen_pemegang_saat_ini_fkey ( id, nama_lengkap, email ),
@@ -194,9 +197,14 @@ function mapRow(d: any): DocRow {
     boksDisplay = (d.boks as any)?.nomor_boks || undefined
   }
 
+  const sigParts = typeof d.kode_arsip === 'string' ? d.kode_arsip.split('_') : []
+  const extractedSig = sigParts.length >= 2 && /^\d{4}$/.test(sigParts[1]) ? sigParts[1] : ''
+  const kodeSig = extractedSig || (d.unit_organisasi as any)?.kode_perusahaan || '2000'
+
   return {
     id: d.id,
     kode_arsip: d.kode_arsip,
+    kode_sig: kodeSig,
     nomor_dokumen: d.nomor_dokumen || '',
     nomor_ppl: d.nomor_ppl || '',
     judul: d.judul,
@@ -991,13 +999,13 @@ function DaftarDokumenContent() {
           </button>
         )}
 
-        {/* Tombol View Detail & Log Audit (Ikon Mata) */}
+        {/* Tombol Transfer Dokumen */}
         <Link
-          href={`/dokumen/${doc.id}`}
-          title={role === 'superadmin' ? 'View Detail & Audit Trail' : 'Lihat detail'}
+          href="/transfer-dokumen"
+          title="Transfer Dokumen ke Inaktif"
           className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8]"
         >
-          <Eye className="h-4 w-4" />
+          <ArrowRightLeft className="h-4 w-4" />
         </Link>
 
         {/* Tombol Unduh / Download File PDF Dokumen */}
@@ -1070,35 +1078,22 @@ function DaftarDokumenContent() {
             <p className="mt-1 text-sm text-[#4B5163]" suppressHydrationWarning>{roleHeader.subtitle}</p>
           </div>
           <div className="flex items-center gap-2.5">
-            {canExport && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setExportOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-lg border border-[#1F2333] bg-white px-4 py-2 text-sm font-medium text-[#1F2333] transition-colors hover:bg-[#F7F8FC]"
-                >
-                  <Download className="h-4 w-4" />
-                  Ekspor
-                  <ChevronDown className="h-4 w-4" />
-                </button>
-                {exportOpen && (
-                  <div className="absolute right-0 z-30 mt-2 w-52 rounded-lg border border-[#ECEEF5] bg-white p-1.5 shadow-lg">
-                    <button type="button" onClick={exportCsv} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#4B5163] hover:bg-[#EEF7FD]">
-                      <FileText className="h-4 w-4" /> Unduh CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExportOpen(false)
-                        window.print()
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#4B5163] hover:bg-[#EEF7FD]"
-                    >
-                      <Printer className="h-4 w-4" /> Cetak Daftar
-                    </button>
-                  </div>
-                )}
-              </div>
+            {pagedDocs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  pagedDocs.forEach((d, i) => {
+                    setTimeout(() => {
+                      window.open(`/api/dokumen/${d.id}/download`, '_blank', 'noopener,noreferrer')
+                    }, i * 250)
+                  })
+                }}
+                title="Unduh semua dokumen pada halaman ini"
+                className="flex items-center gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2 text-sm font-semibold text-[#0284C7] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download All</span>
+              </button>
             )}
             {canUpload && (
               <Link
@@ -1434,9 +1429,9 @@ function DaftarDokumenContent() {
               </div>
             </div>
           ) : viewMode === 'table' ? (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[62vh] overflow-y-auto">
               <table className="w-full text-left text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10">
                   <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-xs font-semibold text-[#4B5163]">
                     <th className="w-12 px-3 py-3 text-center">No.</th>
                     <th className="px-4 py-3">Nomor Payment</th>
@@ -1473,7 +1468,12 @@ function DaftarDokumenContent() {
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
-                          <KodeArsip kode={doc.kode_arsip} prefix="#" className="font-mono text-xs text-[#1F2333] font-semibold select-all" />
+                          <span
+                            className="inline-flex items-center px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#E2E8F0] font-mono text-xs text-[#1F2333] font-semibold select-all"
+                            title={`Kode Arsip Lengkap: ${doc.kode_arsip}`}
+                          >
+                            {doc.kode_sig}
+                          </span>
                         </td>
                         <td className="px-4 py-3.5 min-w-[240px] max-w-[360px]">
                           <div className="flex items-center gap-3">
@@ -1562,7 +1562,12 @@ function DaftarDokumenContent() {
                         {doc.judul}
                       </Link>
                       <div className="mt-1.5 min-w-0">
-                        <KodeArsip kode={doc.kode_arsip} prefix="#" className="block font-mono text-[11px] text-[#64748B] select-all" />
+                        <span
+                          className="inline-block font-mono text-[11px] font-semibold text-[#1F2333] bg-[#F1F5F9] border border-[#E2E8F0] px-1.5 py-0.5 rounded select-all"
+                          title={`Kode Arsip Lengkap: ${doc.kode_arsip}`}
+                        >
+                          SIG: {doc.kode_sig}
+                        </span>
                         {(doc.nomor_ppl || doc.nomor_dokumen) && (
                           <p className="font-mono text-[10px] text-[#94A3B8] truncate mt-0.5">
                             {doc.nomor_ppl && `PPL: ${doc.nomor_ppl}`}
