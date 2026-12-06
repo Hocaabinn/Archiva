@@ -1038,6 +1038,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   const [rakPage, setRakPage] = useState(1)
   const [rakSearch, setRakSearch] = useState('')
   const [rakStatusFilter, setRakStatusFilter] = useState<'semua' | 'kosong' | 'tersedia'>('semua')
+  const [priorityModalOpen, setPriorityModalOpen] = useState(false)
+  const [tugasTab, setTugasTab] = useState<'retensi' | 'peminjaman' | 'lengkapi'>('retensi')
 
   const loadData = useCallback(async () => {
     try {
@@ -2095,6 +2097,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               ]
             : isPicAktif
             ? [
+                { href: '#tindakan-prioritas', label: 'Tugas Hari Ini', icon: AlertTriangle, width: 'hover:w-[162px] focus-visible:w-[162px]', primary: false, onClick: () => setPriorityModalOpen(true) },
                 { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
                 { href: '/transfer-dokumen', label: 'Transfer Dokumen', icon: Send, width: 'hover:w-[182px] focus-visible:w-[182px]', primary: false },
                 { href: '/dokumen/upload', label: 'Entri Dokumen Baru', icon: Plus, width: 'hover:w-[196px] focus-visible:w-[196px]', primary: true },
@@ -2584,12 +2587,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             />
             <BentoTile
               tone="pale"
-              label="Menunggu Persetujuan"
-              value={unitMode === 'berkas' ? String(totalMenunggu) : String(totalMenungguBoks)}
+              label="Total Dokumen Unit"
+              value={unitMode === 'berkas' ? String(documents.length) : String(totalAktifBoks + totalInaktifBoks)}
               unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
-              foot="Antrean ditinjau Atasan Arsip Aktif"
-              href="/dokumen?status=menunggu_persetujuan"
-              icon={Clock}
+              foot={`${userUnitName} • langsung aktif saat unggah`}
+              href="/dokumen"
+              icon={FileText}
             />
             <BentoTile
               tone="deep"
@@ -4210,189 +4213,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           )}
         </div>
       ) : (
-        /* Tabel Tindakan Prioritas Khusus PIC Arsip Aktif */
-        <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#ECEEF5] pb-3">
-            <div>
-              <h2 className="text-base font-bold text-[#1F2333] flex items-center gap-2">
-                <AlertCircle className="h-5 w-5 text-[#E37400]" />
-                Tabel Tindakan Prioritas
-              </h2>
-              <p className="text-xs text-[#6B7185] mt-0.5">
-                Daftar dokumen yang memerlukan perhatian segera oleh PIC Arsip Aktif: perbaikan berkas ditolak &amp; berkas siap transfer.
-              </p>
-            </div>
-
-            {/* Tab Switcher: Perlu Perbaikan (Ditolak) vs Siap Transfer (Expired) */}
-            <div className="inline-flex rounded-xl bg-[#F0F2F7] p-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setPriorityTab('ditolak')}
-                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 transition-all ${
-                  priorityTab === 'ditolak'
-                    ? 'bg-white text-[#D64545] shadow-xs'
-                    : 'text-[#6B7185] hover:text-[#1F2333]'
-                }`}
-              >
-                <span>Perlu Perbaikan (Ditolak)</span>
-                {docsDitolak.length > 0 && (
-                  <span className="rounded-full bg-[#FDECEC] text-[#D64545] px-1.5 py-0.2 text-[10px] font-bold">
-                    {docsDitolak.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPriorityTab('siap_transfer')}
-                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 transition-all ${
-                  priorityTab === 'siap_transfer'
-                    ? 'bg-white text-[#E37400] shadow-xs'
-                    : 'text-[#6B7185] hover:text-[#1F2333]'
-                }`}
-              >
-                <span>Siap Transfer (Expired)</span>
-                {docsAkanKadaluarsa.length > 0 && (
-                  <span className="rounded-full bg-[#FEF7E0] text-[#B06000] px-1.5 py-0.2 text-[10px] font-bold">
-                    {docsAkanKadaluarsa.length}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Isi Tab 1: Perlu Perbaikan (Ditolak) */}
-          {priorityTab === 'ditolak' && (
-            <div className="overflow-x-auto">
-              {docsDitolak.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[#8A90A2] space-y-1">
-                  <CheckCircle2 className="h-8 w-8 mx-auto text-[#2F9E5B] stroke-[1.5]" />
-                  <p className="font-semibold text-[#1F2333]">Tidak Ada Berkas Ditolak</p>
-                  <p>Seluruh berkas yang diajukan dalam kondisi baik atau telah disetujui Atasan Aktif.</p>
-                </div>
-              ) : (
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="text-xs text-[#4B5163] border-b border-[#ECEEF5] bg-[#F7F8FC]">
-                      <th className="py-2.5 px-3 font-semibold">Kode Arsip &amp; Judul</th>
-                      <th className="py-2.5 px-3 font-semibold">Kategori &amp; Lembar</th>
-                      <th className="py-2.5 px-3 font-semibold">Waktu Penolakan</th>
-                      <th className="py-2.5 px-3 font-semibold">Alasan Penolakan</th>
-                      <th className="py-2.5 px-3 text-right font-semibold">Aksi Cepat</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ECEEF5]">
-                    {docsDitolak.map((doc) => (
-                      <tr key={doc.id} className="hover:bg-[#F7F8FC] transition-colors">
-                        <td className="py-3 px-3">
-                          <KodeArsip kode={doc.kode_arsip} className="text-xs" />
-                          <p className="font-semibold text-[#1F2333] line-clamp-1 mt-0.5">{doc.judul}</p>
-                          <p className="text-xs text-[#6B7185]">
-                            No. Dok: <span className="font-mono">{doc.nomor_surat}</span>
-                          </p>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 text-xs text-[#4B5163]">
-                            {doc.kategori}
-                          </span>
-                          <p className="text-xs text-[#8A90A2] mt-0.5">{doc.jumlah_halaman} lembar</p>
-                        </td>
-                        <td className="py-3 px-3 text-xs text-[#4B5163]">{doc.waktu}</td>
-                        <td className="py-3 px-3 max-w-xs">
-                          <div className="rounded-lg border border-[#FAD2CF] bg-[#FDECEC] p-2 text-xs text-[#D64545]">
-                            <strong className="block text-[11px] uppercase tracking-wider">Catatan Atasan:</strong>
-                            <p className="line-clamp-2 mt-0.5">
-                              {doc.alasan_penolakan || 'Perlu perbaikan metadata / lampiran berkas.'}
-                            </p>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <Link
-                            href={`/dokumen/${doc.id}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2A93D7] transition-all shadow-2xs"
-                          >
-                            <FileEdit className="h-3.5 w-3.5" />
-                            <span>Revisi &amp; Ajukan Ulang</span>
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
-
-          {/* Isi Tab 2: Siap Transfer (Expired) */}
-          {priorityTab === 'siap_transfer' && (
-            <div className="overflow-x-auto">
-              {docsAkanKadaluarsa.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[#8A90A2] space-y-1">
-                  <CheckCircle2 className="h-8 w-8 mx-auto text-[#2F9E5B] stroke-[1.5]" />
-                  <p className="font-semibold text-[#1F2333]">Masa Retensi Aman</p>
-                  <p>Tidak ada berkas aktif yang mendekati atau telah melampaui batas retensi 3 tahun.</p>
-                </div>
-              ) : (
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="text-xs text-[#4B5163] border-b border-[#ECEEF5] bg-[#F7F8FC]">
-                      <th className="py-2.5 px-3 font-semibold">Kode Arsip &amp; Judul</th>
-                      <th className="py-2.5 px-3 font-semibold">Kategori &amp; Lembar</th>
-                      <th className="py-2.5 px-3 font-semibold">Lokasi Saat Ini</th>
-                      <th className="py-2.5 px-3 font-semibold">Sisa Retensi</th>
-                      <th className="py-2.5 px-3 text-right font-semibold">Aksi Cepat</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ECEEF5]">
-                    {docsAkanKadaluarsa.map((doc) => {
-                      const sisa = doc.sisa_hari ?? 0
-                      let badgeClass = 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]'
-                      if (sisa <= 7) badgeClass = 'bg-[#FDECEC] text-[#D64545] border-[#FAD2CF]'
-                      else if (sisa <= 30) badgeClass = 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]'
-
-                      return (
-                        <tr key={doc.id} className="hover:bg-[#F7F8FC] transition-colors">
-                          <td className="py-3 px-3">
-                            <KodeArsip kode={doc.kode_arsip} className="text-xs" />
-                            <p className="font-semibold text-[#1F2333] line-clamp-1 mt-0.5">{doc.judul}</p>
-                            <p className="text-xs text-[#6B7185]">
-                              No. Dok: <span className="font-mono">{doc.nomor_surat}</span>
-                            </p>
-                          </td>
-                          <td className="py-3 px-3">
-                            <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 text-xs text-[#4B5163]">
-                              {doc.kategori}
-                            </span>
-                            <p className="text-xs text-[#8A90A2] mt-0.5">{doc.jumlah_halaman} lembar</p>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-[#4B5163]">{doc.lokasi_saat_ini}</td>
-                          <td className="py-3 px-3">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}
-                            >
-                              <Clock className="h-3 w-3" />
-                              {sisa <= 0
-                                ? 'Kedaluwarsa'
-                                : `${sisa} hari (H-${sisa <= 7 ? 7 : sisa <= 30 ? 30 : 90})`}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-right">
-                            <Link
-                              href="/transfer-dokumen"
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#E37400] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#C96400] transition-all shadow-2xs"
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              <span>Pindahkan ke Inaktif</span>
-                            </Link>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
-        </div>
+        null
       )
       )}
 
@@ -5360,6 +5181,197 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           </div>
         </div>
       )}
+
+      {/* Modal Tugas Hari Ini (PIC Arsip Aktif) */}
+      {priorityModalOpen && (() => {
+        const retensiDocs = documents.filter((d) => {
+          if (d.status === 'aktif' && d.tanggal_kadaluarsa) {
+            const sisa = Math.ceil((new Date(d.tanggal_kadaluarsa).getTime() - Date.now()) / 86_400_000)
+            return sisa <= 90
+          }
+          return false
+        })
+        const peminjamanAktif = peminjamanList.filter((p) => {
+          const st = String(p.status || '').toLowerCase()
+          return st === 'dipinjam' || st === 'diajukan'
+        })
+        const belumLengkapDocs = documents.filter(
+          (d) => d.status === 'aktif' && (!d.nomor_ppl || !d.kode_arsip.includes('_'))
+        )
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-3xl rounded-2xl border border-[#E5E8F0] bg-white shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#ECEEF5] px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FEF7E0] text-[#B06000]">
+                    <AlertTriangle className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1F2333]">Tugas Hari Ini</h3>
+                    <p className="text-[11px] text-[#6B7185]">
+                      Ringkasan hal yang perlu ditindaklanjuti PIC Arsip Aktif.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPriorityModalOpen(false)}
+                  className="rounded-lg p-1.5 text-[#6B7185] hover:bg-[#F1F5F9] hover:text-[#1F2333] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Tab Switcher */}
+              <div className="flex flex-wrap gap-1.5 border-b border-[#ECEEF5] bg-[#FAFBFD] px-5 py-2.5">
+                {([
+                  { id: 'retensi', label: 'Mendekati Retensi (< 90 Hari)', count: retensiDocs.length },
+                  { id: 'peminjaman', label: 'Peminjaman Berjalan', count: peminjamanAktif.length },
+                  { id: 'lengkapi', label: 'Data Belum Lengkap', count: belumLengkapDocs.length },
+                ] as const).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTugasTab(t.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      tugasTab === t.id
+                        ? 'bg-[#0284C7] text-white'
+                        : 'bg-white border border-[#E5E8F0] text-[#4B5163] hover:bg-[#F1F5F9]'
+                    }`}
+                  >
+                    <span>{t.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                        tugasTab === t.id ? 'bg-white/20 text-white' : 'bg-[#F1F5F9] text-[#1F2333]'
+                      }`}
+                    >
+                      {t.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="max-h-[58vh] overflow-y-auto p-5">
+                {tugasTab === 'retensi' && (
+                  retensiDocs.length === 0 ? (
+                    <div className="rounded-xl border border-[#E5E8F0] bg-[#F8FAFC] p-6 text-center text-xs text-[#6B7185]">
+                      Tidak ada dokumen aktif yang mendekati retensi (&lt; 90 hari).
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-[#ECEEF5] rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
+                          <tr>
+                            <th className="px-3.5 py-2.5">Kode Arsip</th>
+                            <th className="px-3.5 py-2.5">Judul Dokumen</th>
+                            <th className="px-3.5 py-2.5">Kedaluwarsa</th>
+                            <th className="px-3.5 py-2.5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F2F7]">
+                          {retensiDocs.map((doc) => (
+                            <tr key={doc.id} className="hover:bg-[#F9FBFE]">
+                              <td className="px-3.5 py-2.5 font-mono font-semibold text-[#1F2333] whitespace-nowrap">{doc.kode_arsip}</td>
+                              <td className="px-3.5 py-2.5 text-[#1F2333] max-w-[240px] truncate">{doc.judul}</td>
+                              <td className="px-3.5 py-2.5 text-[#B06000] font-medium whitespace-nowrap">{doc.tanggal_kadaluarsa}</td>
+                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                <Link href="/transfer-dokumen" onClick={() => setPriorityModalOpen(false)} className="text-[#0284C7] font-semibold hover:underline">
+                                  Transfer
+                                </Link>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                )}
+
+                {tugasTab === 'peminjaman' && (
+                  peminjamanAktif.length === 0 ? (
+                    <div className="rounded-xl border border-[#E5E8F0] bg-[#F8FAFC] p-6 text-center text-xs text-[#6B7185]">
+                      Tidak ada peminjaman berjalan atau permintaan tertunda saat ini.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-[#ECEEF5] rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
+                          <tr>
+                            <th className="px-3.5 py-2.5">Dokumen</th>
+                            <th className="px-3.5 py-2.5">Peminjam</th>
+                            <th className="px-3.5 py-2.5">Status</th>
+                            <th className="px-3.5 py-2.5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F2F7]">
+                          {peminjamanAktif.map((p: any) => (
+                            <tr key={p.id} className="hover:bg-[#F9FBFE]">
+                              <td className="px-3.5 py-2.5 text-[#1F2333] max-w-[220px] truncate font-medium">
+                                {p.dokumen?.judul || p.dokumen?.kode_arsip || 'Dokumen Arsip'}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-[#4B5163] whitespace-nowrap">
+                                {p.peminjam?.nama_lengkap || p.peminjam?.email || 'Pegawai'}
+                              </td>
+                              <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8]">
+                                  {p.status}
+                                </span>
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                <Link href="/peminjaman/pengembalian" onClick={() => setPriorityModalOpen(false)} className="text-[#0284C7] font-semibold hover:underline">
+                                  Kelola
+                                </Link>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                )}
+
+                {tugasTab === 'lengkapi' && (
+                  belumLengkapDocs.length === 0 ? (
+                    <div className="rounded-xl border border-[#E5E8F0] bg-[#F8FAFC] p-6 text-center text-xs text-[#6B7185]">
+                      Semua dokumen aktif sudah memiliki Nomor Payment &amp; Doc Voucher lengkap.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-[#ECEEF5] rounded-xl">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
+                          <tr>
+                            <th className="px-3.5 py-2.5">Kode Arsip</th>
+                            <th className="px-3.5 py-2.5">Judul Dokumen</th>
+                            <th className="px-3.5 py-2.5">Catatan</th>
+                            <th className="px-3.5 py-2.5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F2F7]">
+                          {belumLengkapDocs.map((doc) => (
+                            <tr key={doc.id} className="hover:bg-[#F9FBFE]">
+                              <td className="px-3.5 py-2.5 font-mono font-semibold text-[#1F2333] whitespace-nowrap">{doc.kode_arsip}</td>
+                              <td className="px-3.5 py-2.5 text-[#1F2333] max-w-[220px] truncate">{doc.judul}</td>
+                              <td className="px-3.5 py-2.5 text-[#B06000] whitespace-nowrap">
+                                {!doc.nomor_ppl ? 'Tanpa No. Payment' : 'Mode Non-Payment'}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                <Link href={`/dokumen/${doc.id}`} onClick={() => setPriorityModalOpen(false)} className="text-[#0284C7] font-semibold hover:underline">
+                                  Lengkapi
+                                </Link>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* 5. Toast Notifikasi Aksi */}
       {actionToast && (
