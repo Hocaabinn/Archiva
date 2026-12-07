@@ -4470,13 +4470,6 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 Daftar berkas berstatus Aktif &amp; Inaktif yang dapat Anda telusuri secara digital dan unduh untuk kebutuhan kerja.
               </p>
             </div>
-            <Link
-              href="/dokumen"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E2] bg-[#F8FAFC] px-3.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#EEF7FD] hover:text-[#0284C7] hover:border-[#0284C7] transition-all self-start sm:self-auto"
-            >
-              <span>Buka Katalog Dokumen Lengkap</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
           </div>
 
           <div className="overflow-x-auto">
