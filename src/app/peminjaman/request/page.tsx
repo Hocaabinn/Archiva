@@ -217,18 +217,24 @@ export default function RequestPeminjamanPage() {
             </label>
             <textarea
               rows={3}
+              required
               value={keperluan}
               onChange={(e) => setKeperluan(e.target.value)}
               placeholder="Contoh: Keperluan audit internal Q4 atau verifikasi berkas kontrak..."
               className="w-full p-3 text-xs border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#0284C7]"
             />
+            {!keperluan.trim() && (
+              <p className="text-[11px] text-red-500">
+                Keperluan peminjaman wajib diisi sebelum mengirim pengajuan.
+              </p>
+            )}
           </div>
 
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={submitting || !selectedDocId}
-              className="inline-flex items-center gap-2 px-4 h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
+              disabled={submitting || !selectedDocId || !keperluan.trim()}
+              className="inline-flex items-center gap-2 px-4 h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               <span>{submitting ? 'Mengirim...' : 'Ajukan Peminjaman'}</span>
