@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
+import { playNotifSound } from '@/lib/notif-sound'
 import {
   ArrowLeft,
   FileText,
@@ -474,6 +475,9 @@ export default function UploadDokumenPage() {
       } catch (e) {
         // Abaikan
       }
+
+      // Bunyikan suara notifikasi saat upload berhasil
+      playNotifSound()
 
       setSuccessMsg(`Dokumen "${data.dokumen?.kode_arsip}" berhasil diunggah dengan status AKTIF. Mengalihkan...`)
       setTimeout(() => {

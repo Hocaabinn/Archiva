@@ -2,9 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Bell, CheckCheck, Inbox, Loader2, X } from 'lucide-react'
+import { Bell, CheckCheck, Inbox, Loader2, Play, Settings2, Volume2, VolumeX, X } from 'lucide-react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Notifikasi } from '@/types'
+import {
+  getNotifSoundSettings,
+  playNotifSound,
+  saveNotifSoundSettings,
+} from '@/lib/notif-sound'
 
 const BATAS = 20
 
@@ -64,9 +69,26 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
   const [unread, setUnread] = useState(0)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [showSoundSetting, setShowSoundSetting] = useState(false)
+  const [soundMuted, setSoundMuted] = useState(false)
+  const [soundVolume, setSoundVolume] = useState(0.6)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const prevUnreadRef = useRef<number>(0)
+  const initializedRef = useRef<boolean>(false)
 
-  const load = useCallback(async (uid: string) => {
+  useEffect(() => {
+    const s = getNotifSoundSettings()
+    setSoundMuted(s.muted)
+    setSoundVolume(s.volume)
+  }, [])
+
+  const updateSoundSetting = (nextMuted: boolean, nextVolume: number) => {
+    setSoundMuted(nextMuted)
+    setSoundVolume(nextVolume)
+    saveNotifSoundSettings({ muted: nextMuted, volume: nextVolume })
+  }
+
+  const load = useCallback(async (uid: string, shouldPlayIfIncreased = false) => {
     const [{ data }, { count }] = await Promise.all([
       supabase
         .from('notifikasi')
@@ -80,8 +102,14 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
         .eq('user_id', uid)
         .eq('dibaca', false),
     ])
+    const nextUnread = count ?? 0
+    if (shouldPlayIfIncreased && initializedRef.current && nextUnread > prevUnreadRef.current) {
+      playNotifSound()
+    }
+    prevUnreadRef.current = nextUnread
+    initializedRef.current = true
     setItems((data as Notifikasi[]) || [])
-    setUnread(count ?? 0)
+    setUnread(nextUnread)
     setLoading(false)
   }, [supabase])
 
@@ -104,15 +132,20 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'notifikasi', filter: `user_id=eq.${user.id}` },
-          () => load(user.id),
+          (payload) => {
+            if (payload.eventType === 'INSERT') {
+              playNotifSound()
+            }
+            load(user.id, false)
+          },
         )
         .subscribe()
 
       const interval = setInterval(() => {
-        if (document.visibilityState === 'visible') load(user.id)
+        if (document.visibilityState === 'visible') load(user.id, true)
       }, 30_000)
       const onVisible = () => {
-        if (document.visibilityState === 'visible') load(user.id)
+        if (document.visibilityState === 'visible') load(user.id, true)
       }
       document.addEventListener('visibilitychange', onVisible)
 
@@ -210,6 +243,18 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
               </button>
               <button
                 type="button"
+                onClick={() => setShowSoundSetting((s) => !s)}
+                title="Pengaturan Suara Notifikasi"
+                className={`rounded-md p-1.5 transition-colors ${
+                  showSoundSetting
+                    ? 'bg-[#EAF5FD] text-[#1E86C8]'
+                    : 'text-[#6B7185] hover:bg-[#F4F5FA] hover:text-[#1F2333]'
+                }`}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setOpen(false)}
                 className="rounded-md p-1 text-[#8A90A2] hover:bg-[#F4F5FA] sm:hidden"
                 aria-label="Tutup"
@@ -218,6 +263,51 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
               </button>
             </div>
           </div>
+
+          {showSoundSetting && (
+            <div className="border-b border-[#ECEEF5] bg-[#F8FBFE] px-4 py-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#1F2333]">Pengaturan Suara Notifikasi</span>
+                <button
+                  type="button"
+                  onClick={() => updateSoundSetting(!soundMuted, soundVolume)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    soundMuted
+                      ? 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F1F5F9]'
+                      : 'border-[#BAE6FD] bg-[#E0F2FE] text-[#0369A1] hover:bg-[#BAE6FD]/60'
+                  }`}
+                >
+                  {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {soundMuted ? 'Disembunyikan (Mute)' : 'Suara Aktif'}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span className="text-[11px] font-medium text-[#64748B] shrink-0">Volume</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  disabled={soundMuted}
+                  value={Math.round(soundVolume * 100)}
+                  onChange={(e) => updateSoundSetting(soundMuted, Number(e.target.value) / 100)}
+                  className="h-1.5 flex-1 cursor-pointer accent-[#0284C7] disabled:cursor-not-allowed disabled:opacity-40"
+                />
+                <span className="w-9 text-right font-mono text-[11px] font-semibold text-[#1F2333]">
+                  {soundMuted ? '0%' : `${Math.round(soundVolume * 100)}%`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => playNotifSound({ force: true, volumeOverride: soundMuted ? 0.4 : soundVolume })}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#BAE6FD] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors shrink-0"
+                >
+                  <Play className="h-3 w-3" />
+                  Test
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="max-h-[60vh] overflow-y-auto sm:max-h-[420px]">
             {loading ? (
