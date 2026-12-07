@@ -817,6 +817,11 @@ function PeminjamanContent() {
                   placeholder="Jelaskan kebutuhan operasional peminjaman dokumen ini..."
                   className={`${inputClass} resize-none`}
                 />
+                {!keperluan.trim() && (
+                  <p className="mt-1 text-[11px] text-[#D64545]">
+                    Keperluan peminjaman wajib diisi sebelum mengirim pengajuan.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col-reverse gap-2 border-t border-[#ECEEF5] pt-4 sm:flex-row sm:justify-end">
@@ -830,8 +835,8 @@ function PeminjamanContent() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingAjukan || inactiveDocs.length === 0}
-                  className="flex items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#2A92D6] disabled:opacity-50"
+                  disabled={submittingAjukan || inactiveDocs.length === 0 || !keperluan.trim()}
+                  className="flex items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#2A92D6] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submittingAjukan ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   Kirim Pengajuan
