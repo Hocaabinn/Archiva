@@ -350,57 +350,66 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 9.1 Simpan Relasi Multi-Boks (M9 — Blueprint 3.5 & dokumen_boks)
+    // 9.1 & 10. Simpan Relasi Multi-Boks dan Lampiran secara paralel agar upload lebih cepat
+    const postInsertTasks: Promise<unknown>[] = []
+
     if (allocatedBoks.detailAlokasi && allocatedBoks.detailAlokasi.length > 0) {
-      await simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi)
+      postInsertTasks.push(simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi))
     }
 
-    // 10. Simpan Lampiran (jika ada)
     for (const lamp of lampiranFiles) {
       if (lamp && typeof lamp !== 'string' && lamp.size > 0) {
-        try {
-          const lampCleanName = lamp.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-          const lampPath = `${user.id}/lampiran/${Date.now()}_${lampCleanName}`
-          const lampBuffer = Buffer.from(await lamp.arrayBuffer())
+        postInsertTasks.push(
+          (async () => {
+            try {
+              const lampCleanName = lamp.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+              const lampPath = `${user.id}/lampiran/${Date.now()}_${lampCleanName}`
+              const lampBuffer = Buffer.from(await lamp.arrayBuffer())
 
-          const { error: lampUploadError } = await adminClient.storage
-            .from('arsip-aktif')
-            .upload(lampPath, lampBuffer, {
-              contentType: lamp.type || 'application/octet-stream',
-              upsert: false,
-            })
+              const { error: lampUploadError } = await adminClient.storage
+                .from('arsip-aktif')
+                .upload(lampPath, lampBuffer, {
+                  contentType: lamp.type || 'application/octet-stream',
+                  upsert: false,
+                })
 
-          if (!lampUploadError) {
-            await adminClient.from('lampiran').insert({
-              dokumen_id: newDoc.id,
-              nama_file: lamp.name,
-              file_path: lampPath,
-              file_size: lamp.size,
-              mime_type: lamp.type || 'application/octet-stream',
-              diunggah_oleh: user.id,
-            })
-          }
-        } catch (lampErr) {
-          console.error('Gagal memproses lampiran:', lampErr)
-        }
+              if (!lampUploadError) {
+                await adminClient.from('lampiran').insert({
+                  dokumen_id: newDoc.id,
+                  nama_file: lamp.name,
+                  file_path: lampPath,
+                  file_size: lamp.size,
+                  mime_type: lamp.type || 'application/octet-stream',
+                  diunggah_oleh: user.id,
+                })
+              }
+            } catch (lampErr) {
+              console.error('Gagal memproses lampiran:', lampErr)
+            }
+          })()
+        )
       }
     }
 
-    // 11. Catat log aktivitas (aksi: 'entri')
-    const pengunggahNama = profile.nama_lengkap || profile.nama || user.email || 'PIC Arsip Aktif'
-    await catatLogAktivitas({
-      dokumen_id: newDoc.id,
-      user_id: user.id,
-      aksi: 'entri',
-      keterangan: `Entri dokumen arsip baru ${newDoc.kode_arsip} (${newDoc.judul}) oleh PIC Arsip Aktif ${pengunggahNama}`,
-    })
+    await Promise.all(postInsertTasks)
 
-    // 12. Kirim Notifikasi ke Atasan Arsip Aktif (informasi entri baru yang langsung aktif)
-    await kirimNotifikasiKePeran({
-      roles: ['atasan_aktif'],
-      judul: 'Dokumen Baru Aktif',
-      isi: `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah diunggah oleh PIC Arsip Aktif dengan status Aktif.`,
-      dokumenId: newDoc.id,
+    // 11 & 12. Catat log aktivitas dan kirim notifikasi secara non-blocking agar tidak menunda respons upload
+    const pengunggahNama = profile.nama_lengkap || profile.nama || user.email || 'PIC Arsip Aktif'
+    Promise.all([
+      catatLogAktivitas({
+        dokumen_id: newDoc.id,
+        user_id: user.id,
+        aksi: 'entri',
+        keterangan: `Entri dokumen arsip baru ${newDoc.kode_arsip} (${newDoc.judul}) oleh PIC Arsip Aktif ${pengunggahNama}`,
+      }),
+      kirimNotifikasiKePeran({
+        roles: ['atasan_aktif'],
+        judul: 'Dokumen Baru Aktif',
+        isi: `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah diunggah oleh PIC Arsip Aktif dengan status Aktif.`,
+        dokumenId: newDoc.id,
+      }),
+    ]).catch((bgErr) => {
+      console.error('Gagal menjalankan tugas pasca-upload (log/notifikasi):', bgErr)
     })
 
     return NextResponse.json({

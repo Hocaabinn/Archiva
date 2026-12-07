@@ -143,7 +143,7 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
 
       const interval = setInterval(() => {
         if (document.visibilityState === 'visible') load(user.id, true)
-      }, 30_000)
+      }, 10_000)
       const onVisible = () => {
         if (document.visibilityState === 'visible') load(user.id, true)
       }

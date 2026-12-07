@@ -482,7 +482,7 @@ export default function UploadDokumenPage() {
       setSuccessMsg(`Dokumen "${data.dokumen?.kode_arsip}" berhasil diunggah dengan status AKTIF. Mengalihkan...`)
       setTimeout(() => {
         router.push(`/dokumen/${data.dokumen.id}`)
-      }, 1400)
+      }, 500)
     } catch (err: unknown) {
       console.error('Error submit dokumen:', err)
       const msg = err instanceof Error ? err.message : 'Terjadi kesalahan sistem yang tidak terduga.'
