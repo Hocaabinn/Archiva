@@ -16,6 +16,8 @@ const csp = [
   "default-src 'self'",
   // Next.js memakai skrip inline; 'unsafe-eval' hanya untuk dev (HMR).
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // Pembuatan Excel besar di browser memakai web worker dari blob.
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${supabaseOrigin}`.trim(),
   "font-src 'self' data:",
@@ -40,6 +42,18 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Default 10 MB memotong unggahan. Berkas utama 25 MB + lampiran 25 MB + isian form.
+  experimental: { proxyClientMaxBodySize: "55mb" },
+  serverExternalPackages: ["pdfjs-dist", "tesseract.js", "@napi-rs/canvas"],
+  // Berkas OCR/PDF dibaca lewat path saat runtime, jadi harus ikut saat deploy.
+  outputFileTracingIncludes: {
+    "/api/dokumen/ekstrak-metadata": [
+      "./node_modules/@tesseract.js-data/eng/4.0.0_best_int/**",
+      "./node_modules/tesseract.js-core/**",
+      "./node_modules/pdfjs-dist/{wasm,standard_fonts}/**",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs",
+    ],
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
