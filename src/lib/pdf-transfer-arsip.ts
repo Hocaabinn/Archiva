@@ -200,7 +200,7 @@ export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferDa
   page.drawText('KODE ARSIP (SIG)', { x: 145, y: y - 12, size: 7, font: fontBold, color: navyColor })
   page.drawText('JUDUL / PERIHAL', { x: 280, y: y - 12, size: 7, font: fontBold, color: navyColor })
   page.drawText('HAL', { x: 415, y: y - 12, size: 7, font: fontBold, color: navyColor })
-  page.drawText('BOKS ASAL', { x: 445, y: y - 12, size: 7, font: fontBold, color: navyColor })
+  page.drawText('BOX ASAL', { x: 445, y: y - 12, size: 7, font: fontBold, color: navyColor })
   page.drawText('STATUS', { x: 500, y: y - 12, size: 7, font: fontBold, color: navyColor })
 
   y -= 18
@@ -244,7 +244,7 @@ export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferDa
 
   // 6. CATATAN KETENTUAN
   const catatanKetentuan =
-    'Catatan: Penyerahan berkas fisik ini wajib diverifikasi oleh PIC Arsip Inaktif melalui pemindaian QR fisik. Setelah dikonfirmasi diterima, berkas resmi beralih ke status Inaktif, dialokasikan ke Boks Inaktif kapasitas 500 lembar, dan dipindahkan ke Gudang Inaktif.'
+    'Catatan: Penyerahan berkas fisik ini wajib diverifikasi oleh PIC Arsip Inaktif melalui pemindaian QR fisik. Setelah dikonfirmasi diterima, berkas resmi beralih ke status Inaktif, dialokasikan ke Box Inaktif, dan dipindahkan ke Gudang Inaktif.'
   page.drawText(catatanKetentuan, {
     x: 50,
     y,
