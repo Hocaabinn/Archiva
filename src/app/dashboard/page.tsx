@@ -85,8 +85,6 @@ interface BoksItem {
   id: string
   nomor_boks: string
   status: string
-  jumlah_lembar_terisi: number
-  kapasitas_maks_lembar: number
   rak_id: string
 }
 
@@ -95,6 +93,7 @@ interface LokasiItem {
   nama: string
   tingkat: 'Gedung' | 'Ruangan' | 'Rak'
   parent_id: string | null
+  kapasitas_boks?: number
 }
 
 interface RakOccupancy {
@@ -292,7 +291,7 @@ function BannerArtSistem() {
 
 /**
  * Banner PIC Arsip Aktif: cerita berulang 5 detik.
- * PIC mengetik entri di laptop -> lembar dokumen terbang -> tutup boks terbuka, dokumen masuk ->
+ * PIC mengetik entri di laptop -> lembar dokumen terbang -> tutup box terbuka, dokumen masuk ->
  * tutup menutup -> label QR menyala + centang -> chip AKTIF muncul.
  */
 function BannerArtPic() {
@@ -314,7 +313,7 @@ function BannerArtPic() {
         <text x="276" y="163" fontSize="10" fontWeight="700" letterSpacing="1.4" fill="#047857" fontFamily="ui-monospace, monospace">AKTIF</text>
       </g>
 
-      {/* boks arsip */}
+      {/* box arsip */}
       <rect x="236" y="216" width="92" height="54" rx="6" fill="#FDE68A" />
       <rect x="262" y="226" width="40" height="36" rx="4" fill="#fff" />
       <g fill="#0C4A6E">
@@ -348,7 +347,7 @@ function BannerArtPic() {
         <circle className="adm-eye" cx="117" cy="126" r="2.1" fill="#0C4A6E" />
         <path d="M104 133 Q110 138 116 133" fill="none" stroke="#9A3412" strokeWidth="1.8" strokeLinecap="round" />
       </g>
-      {/* lembar dokumen yang terbang ke boks */}
+      {/* lembar dokumen yang terbang ke box */}
       <g className="pic-sheet">
         <rect x="100" y="156" width="22" height="28" rx="3" fill="#fff" />
         <rect x="104" y="162" width="14" height="3" rx="1.5" fill="#BAE6FD" />
@@ -464,7 +463,7 @@ function BannerArtAtasan({ antrean }: { antrean: number }) {
 
 /**
  * Banner PIC Arsip Inaktif: cerita berulang 6 detik.
- * Petugas gudang mendorong boks dengan troli -> boks naik ke slot rak yang kosong -> centang tersimpan.
+ * Petugas gudang mendorong box dengan troli -> box naik ke slot rak yang kosong -> centang tersimpan.
  */
 function BannerArtGudang({ masuk }: { masuk: number }) {
   const box = (x: number, y: number, fill = '#E0F2FE') => (
@@ -535,7 +534,7 @@ function BannerArtGudang({ masuk }: { masuk: number }) {
         </g>
       </g>
 
-      {/* boks yang dipindahkan dari troli ke rak */}
+      {/* box yang dipindahkan dari troli ke rak */}
       <g className="gdg-box">{box(140, 218, '#FDE68A')}</g>
 
       {/* tanda tersimpan */}
@@ -595,7 +594,7 @@ function BannerArtPengawas({ persen }: { persen: number }) {
         <text x="262" y="134" textAnchor="middle" fontSize="8" letterSpacing="1.4" fill="#0369A1" fontFamily="ui-monospace, monospace">TERISI</text>
       </g>
 
-      {/* tumpukan boks gudang */}
+      {/* tumpukan box gudang */}
       {[[226, 236], [270, 236], [314, 236], [248, 202], [292, 202]].map(([x, y], i) => (
         <g key={`${x}-${y}`}>
           <rect x={x} y={y + 6} width="40" height="28" rx="4" fill={i % 2 ? '#BAE6FD' : '#E0F2FE'} />
@@ -1004,8 +1003,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   const [pengembalianModal, setPengembalianModal] = useState<any | null>(null)
   const [isPengembalianSubmitting, setIsPengembalianSubmitting] = useState<boolean>(false)
 
-  // Toggle satuan metrik: berkas/lembar vs boks
-  const [unitMode, setUnitMode] = useState<'berkas' | 'boks'>('berkas')
+  // Toggle satuan metrik: berkas/lembar vs box
+  const [unitMode, setUnitMode] = useState<'berkas' | 'box'>('berkas')
 
   // Tab Tindakan Prioritas (Priority Action Table)
   const [priorityTab, setPriorityTab] = useState<'ditolak' | 'siap_transfer'>('ditolak')
@@ -1149,10 +1148,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         `)
         .eq('status', 'inaktif')
 
-      // 3. Ambil boks
+      // 3. Ambil box
       const { data: boksData, error: boksError } = await supabase
         .from('boks')
-        .select('id, nomor_boks, status, jumlah_lembar_terisi, kapasitas_maks_lembar, rak_id')
+        .select('id, nomor_boks, status, rak_id')
 
       if (boksError) console.error('Error boks:', boksError)
 
@@ -1336,7 +1335,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     }
   }, [supabase, loadData])
 
-  // Helper boks unik
+  // Helper box unik
   const countBoxesForDocs = useCallback(
     (docList: DocumentItem[]) => {
       const boksIds = new Set<string>()
@@ -1612,8 +1611,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       const gedung = ruangan?.parent_id ? lokasiMap.get(ruangan.parent_id) : undefined
 
       const boksDiRak = boksList.filter((b) => b.rak_id === rak.id)
-      const totalLembar = boksDiRak.reduce((sum, b) => sum + (b.jumlah_lembar_terisi || 0), 0)
-      const kapasitasMaks = boksDiRak.reduce((sum, b) => sum + (Number(b.kapasitas_maks_lembar) || 500), 0)
+      // Kapasitas dihitung dari jumlah box (bukan jumlah lembar)
+      const totalLembar = boksDiRak.length
+      const kapasitasMaks = Math.max(boksDiRak.length, Number(rak.kapasitas_boks) || 5)
       const persen = kapasitasMaks > 0 ? Math.min(100, Math.round((totalLembar / kapasitasMaks) * 100)) : 0
 
       return {
@@ -1644,13 +1644,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   }, [rakOccupancyList, isSuperadmin])
 
   // Hitung Okupansi Global (Fasilitas Fisik Seluruh Perusahaan untuk Superadmin)
-  const totalGlobalLembar = useMemo(
-    () => boksList.reduce((acc, b) => acc + (b.jumlah_lembar_terisi || 0), 0),
-    [boksList]
-  )
+  const totalGlobalLembar = useMemo(() => boksList.length, [boksList])
   const totalGlobalKapasitas = useMemo(
-    () => boksList.reduce((acc, b) => acc + (Number(b.kapasitas_maks_lembar) || 500), 0),
-    [boksList]
+    () => rakOccupancyList.reduce((acc, r) => acc + r.kapasitasMaksLembar, 0),
+    [rakOccupancyList]
   )
   const globalOccupancyPercent = useMemo(
     () =>
@@ -1736,7 +1733,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       subjudul = `Gedung A • Ruang Arsip ${userUnitName}`
     }
 
-    // 2. Filter rak dan boks milik unit
+    // 2. Filter rak dan box milik unit
     const unitRakIds = new Set<string>()
     if (matchRoom) {
       lokasiList.filter((l) => l.tingkat === 'Rak' && l.parent_id === matchRoom.id).forEach((r) => unitRakIds.add(r.id))
@@ -1744,7 +1741,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
     let boksUnit = boksList.filter((b) => unitRakIds.has(b.rak_id))
 
-    // Fallback bila boks belum ditautkan ke rak ruangan spesifik: kaitkan via boks_id pada dokumen unit
+    // Fallback bila box belum ditautkan ke rak ruangan spesifik: kaitkan via boks_id pada dokumen unit
     if (boksUnit.length === 0) {
       const docBoksIds = new Set<string>()
       documents.forEach((d) => {
@@ -1754,7 +1751,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       boksUnit = boksList.filter((b) => docBoksIds.has(b.id))
     }
 
-    // Fallback kedua bila boks masih kosong: filter seluruh boks aktif non-inaktif
+    // Fallback kedua bila box masih kosong: filter seluruh box aktif non-inaktif
     if (boksUnit.length === 0) {
       boksUnit = boksList.filter((b) => {
         const rak = lokasiList.find((l) => l.id === b.rak_id)
@@ -1764,20 +1761,17 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     }
 
     // 3. Hitung total lembar terisi dan kapasitas standar (500 lembar per boks)
-    let totalLembar = boksUnit.reduce((sum, b) => sum + (b.jumlah_lembar_terisi || 0), 0)
-    let totalKapasitas = boksUnit.reduce((sum, b) => sum + (Number(b.kapasitas_maks_lembar) || 500), 0)
-
-    // Jika boks belum tercatat lembar terisinya, gunakan akumulasi dari dokumen unit yang ada
-    if (totalLembar === 0) {
-      totalLembar = documents.reduce((sum, d) => sum + (d.jumlah_halaman || 1), 0)
-    }
-    if (totalKapasitas === 0) {
-      totalKapasitas = Math.max(2500, Math.ceil((totalLembar || 1) / 500) * 500)
-    }
+    // Kapasitas berdasarkan jumlah box (bukan lembar)
+    const totalLembar = boksUnit.length
+    const rakUnitIds = new Set(boksUnit.map((b) => b.rak_id))
+    let totalKapasitas = lokasiList
+      .filter((l) => l.tingkat === 'Rak' && rakUnitIds.has(l.id))
+      .reduce((sum, l) => sum + (Number(l.kapasitas_boks) || 5), 0)
+    totalKapasitas = Math.max(totalKapasitas, totalLembar)
 
     const persen = totalKapasitas > 0 ? Math.min(100, Math.round((totalLembar / totalKapasitas) * 100)) : 0
 
-    // 4. Hitung rincian boks aktif vs penuh
+    // 4. Hitung rincian box aktif vs penuh
     const boksAktif = boksUnit.filter((b) => (b.status || 'Aktif').toLowerCase() === 'aktif').length
     const boksPenuh = boksUnit.filter((b) => (b.status || '').toLowerCase() === 'penuh').length
 
@@ -1819,18 +1813,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
     const rackDetails = inaktifRacks.map((rk) => {
       const boksInRak = boksList.filter((b) => b.rak_id === rk.id)
-      let lembar = boksInRak.reduce((acc, b) => acc + (b.jumlah_lembar_terisi || 0), 0)
-      let kapasitas = boksInRak.reduce((acc, b) => acc + (Number(b.kapasitas_maks_lembar) || 500), 0)
-      if (kapasitas === 0) kapasitas = 500
-
-      // Fallback lembar dari dokumen inaktif jika belum tercatat di boks
-      if (lembar === 0 && rk.nama.includes('01')) {
-        lembar = Math.max(15, documents.filter((d) => d.status === 'inaktif').reduce((s, d) => s + (d.jumlah_halaman || 1), 0))
-      }
+      const lembar = boksInRak.length
+      const kapasitas = Math.max(lembar, Number(rk.kapasitas_boks) || 5)
 
       const persen = Math.min(100, Math.round((lembar / kapasitas) * 100))
-      const aktif = boksInRak.filter((b) => (b.status || 'Aktif').toLowerCase() === 'aktif').length || (persen < 100 ? 1 : 0)
-      const penuh = boksInRak.filter((b) => (b.status || '').toLowerCase() === 'penuh').length || (persen >= 100 ? 1 : 0)
+      const aktif = boksInRak.filter((b) => (b.status || 'Aktif').toLowerCase() === 'aktif').length
+      const penuh = boksInRak.filter((b) => (b.status || '').toLowerCase() === 'penuh').length
 
       totalLembarAll += lembar
       totalKapasitasAll += kapasitas
@@ -1840,7 +1828,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       return {
         id: rk.id,
         nama: rk.nama,
-        boksCount: boksInRak.length || 1,
+        boksCount: boksInRak.length,
         totalLembar: lembar,
         totalKapasitas: kapasitas,
         persen,
@@ -1849,32 +1837,46 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       }
     })
 
-    const aggKapasitas = totalKapasitasAll > 0 ? totalKapasitasAll : 1000
+    const aggKapasitas = Math.max(1, totalKapasitasAll)
     const aggPersen = Math.min(100, Math.round((totalLembarAll / aggKapasitas) * 100))
 
     return {
       subjudul: 'Gudang Inaktif • Ruang Arsip Inaktif',
-      totalLembar: totalLembarAll || 15,
+      totalLembar: totalLembarAll,
       totalKapasitas: aggKapasitas,
       persen: aggPersen,
-      boksAktif: boksAktifTotal || 1,
+      boksAktif: boksAktifTotal,
       boksPenuh: boksPenuhTotal,
-      racks: rackDetails.length > 0 ? rackDetails : [
-        {
-          id: 'rk-inaktif-01',
-          nama: 'Rak Inaktif 01',
-          boksCount: 1,
-          totalLembar: 15,
-          totalKapasitas: 500,
-          persen: 3,
-          boksAktif: 1,
-          boksPenuh: 0,
-        },
-      ],
+      racks: rackDetails,
     }
   }, [lokasiList, boksList, documents])
 
-  // Data Khusus Widget "Status Sirkulasi Peminjaman & Kapasitas Boks" untuk Atasan Arsip Inaktif
+  // Ringkasan kapasitas (satuan boks). Card lengkap hanya tampil bila ada yang >= 75%.
+  const kapasitasRingkas = useMemo(() => {
+    let terisi = 0
+    let kapasitas = 0
+    let persenTertinggi = 0
+    let label = 'Ruang Arsip'
+    if (isSuperadmin) {
+      terisi = totalGlobalLembar
+      kapasitas = totalGlobalKapasitas
+      persenTertinggi = rakOccupancyList.reduce((m, r) => Math.max(m, r.persenTerpakai), 0)
+      label = 'Seluruh Fasilitas'
+    } else if (isPicInaktif) {
+      terisi = okupansiGudangInaktif.totalLembar
+      kapasitas = okupansiGudangInaktif.totalKapasitas
+      persenTertinggi = okupansiGudangInaktif.racks.reduce((m, r) => Math.max(m, r.persen), 0)
+      label = 'Gudang Inaktif'
+    } else {
+      terisi = okupansiRuangUnit.totalLembar
+      kapasitas = okupansiRuangUnit.totalKapasitas
+      persenTertinggi = okupansiRuangUnit.persen
+      label = 'Ruang Simpan Aktif'
+    }
+    return { terisi, kapasitas, sisa: Math.max(0, kapasitas - terisi), label, perluPerhatian: persenTertinggi >= 75 }
+  }, [isSuperadmin, isPicInaktif, totalGlobalLembar, totalGlobalKapasitas, rakOccupancyList, okupansiGudangInaktif, okupansiRuangUnit])
+
+  // Data Khusus Widget "Status Sirkulasi Peminjaman & Kapasitas Box" untuk Atasan Arsip Inaktif
   const statusSirkulasiInaktif = useMemo(() => {
     const now = new Date()
     const pinjamAktif = peminjamanList.filter((p) => p.status === 'Dipinjam')
@@ -1908,7 +1910,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
     const totalPinjam = pinjamAktif.length
 
-    // Hitung status fisik boks di Gudang Inaktif
+    // Hitung status fisik box di Gudang Inaktif
     const boksInaktifList = boksList.filter((b) => {
       const rak = lokasiList.find((l) => l.id === b.rak_id)
       const ruangan = rak?.parent_id ? lokasiList.find((l) => l.id === rak.parent_id) : undefined
@@ -1940,7 +1942,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     }
   }, [peminjamanList, boksList, lokasiList, documents, inaktifDocuments])
 
-  // Tren Arsip Tahunan (Responsif terhadap Berkas vs Boks dan Peran PIC Inaktif)
+  // Tren Arsip Tahunan (Responsif terhadap Berkas vs Box dan Peran PIC Inaktif)
   const trenTahunanData = useMemo(() => {
     const yearsMap = new Map<number, { berkasMasuk: number; boksMasuk: Set<string>; inaktifBerkas: number }>()
     const currentYr = new Date().getFullYear()
@@ -2097,7 +2099,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               ]
             : isPicAktif
             ? [
-                { href: '#tindakan-prioritas', label: 'Tugas Hari Ini', icon: AlertTriangle, width: 'hover:w-[162px] focus-visible:w-[162px]', primary: false, onClick: () => setPriorityModalOpen(true) },
+                ...(displayedRakList.some((r) => r.persenTerpakai >= 100)
+                  ? [{ href: '#tindakan-prioritas', label: 'Tugas Hari Ini', icon: AlertTriangle, width: 'hover:w-[162px] focus-visible:w-[162px]', primary: false, onClick: () => setPriorityModalOpen(true) }]
+                  : []),
                 { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
                 { href: '/transfer-dokumen', label: 'Transfer Dokumen', icon: Send, width: 'hover:w-[182px] focus-visible:w-[182px]', primary: false },
                 { href: '/dokumen/upload', label: 'Entri Dokumen Baru', icon: Plus, width: 'hover:w-[196px] focus-visible:w-[196px]', primary: true },
@@ -2210,7 +2214,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         </div>
 
         <div className={`banner-actions flex flex-wrap items-center gap-3 border-t border-white/25 pt-5 [&_button]:!rounded-full [&>div]:!rounded-full ${isStaff ? 'hidden' : ''}`}>
-          {/* Switcher Satuan: Berkas/Lembar vs Satuan Boks Fisik (Hanya untuk Pengelola/Admin) */}
+          {/* Switcher Satuan: Berkas/Lembar vs Satuan Box Fisik (Hanya untuk Pengelola/Admin) */}
           {!isStaff && (
             <div className="flex items-center rounded-sm border border-[#FFFFFF]/25 bg-[#0369A1]/45 p-0.5">
               <button
@@ -2223,19 +2227,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
-                <span>{isSuperadmin || isAtasanAktif || isInaktifRole ? 'Berkas / Lembar' : 'Tampilkan Berkas / Lembar'}</span>
+                <span>Satuan Berkas</span>
               </button>
               <button
                 type="button"
-                onClick={() => setUnitMode('boks')}
+                onClick={() => setUnitMode('box')}
                 className={`flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  unitMode === 'boks'
+                  unitMode === 'box'
                     ? 'bg-[#FFFFFF] text-[#0369A1]'
                     : 'text-[#D6EEFB] hover:text-[#FFFFFF]'
                 }`}
               >
                 <Package className="h-3.5 w-3.5" />
-                <span>{isSuperadmin || isAtasanAktif || isInaktifRole ? 'Satuan Boks Fisik' : 'Tampilkan Satuan Boks'}</span>
+                <span>Satuan Box</span>
               </button>
             </div>
           )}
@@ -2252,7 +2256,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <Clock className="h-4 w-4 shrink-0 text-[#E37400]" />
               <p className="min-w-0 text-[13px] leading-snug">
                 <strong className="text-[#8C4600]">
-                  {totalMenunggu} berkas ({totalMenungguBoks} boks) menunggu persetujuan Anda.
+                  {totalMenunggu} berkas ({totalMenungguBoks} box) menunggu persetujuan Anda.
                 </strong>{' '}
                 <span>Setujui untuk mengaktifkan masa retensi 3 tahun.</span>
               </p>
@@ -2290,7 +2294,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
               <p className="min-w-0 text-[13px] leading-snug">
                 <strong className="text-[#991B1B]">Okupansi Record Center {okupansiGudangInaktif.persen}% (kritis).</strong>{' '}
-                <span>Rencanakan tambahan rak/boks.</span>
+                <span>Rencanakan tambahan rak/box.</span>
               </p>
             </div>
             <Link
@@ -2309,7 +2313,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <Clock className="h-4 w-4 shrink-0 text-[#0284C7]" />
               <p className="min-w-0 text-[13px] leading-snug">
                 <strong className="text-[#075985]">{totalTransferMenunggu} berkas transfer masuk menunggu verifikasi BAST.</strong>{' '}
-                <span>Cek fisik berkas lalu alokasikan ke rak/boks gudang.</span>
+                <span>Cek fisik berkas lalu alokasikan ke rak/box gudang.</span>
               </p>
             </div>
             <a
@@ -2345,7 +2349,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <AlarmClock className="h-4 w-4 shrink-0 text-[#E37400]" />
               <p className="min-w-0 text-[13px] leading-snug">
                 <strong className="text-[#8C4600]">
-                  {totalAkanKadaluarsa} berkas ({totalAkanKadaluarsaBoks} boks) mendekati / lewat masa aktif 3 tahun.
+                  {totalAkanKadaluarsa} berkas ({totalAkanKadaluarsaBoks} box) mendekati / lewat masa aktif 3 tahun.
                 </strong>{' '}
                 <span className="text-[#B06000]">Terbitkan BAST untuk diserahkan ke Gudang Inaktif.</span>
               </p>
@@ -2369,7 +2373,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="sky"
               label="Arsip Aktif Global"
               value={unitMode === 'berkas' ? String(totalAktif) : String(totalAktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Seluruh unit • retensi aktif 3 tahun"
               href="/dokumen?status=aktif"
               icon={FileCheck}
@@ -2378,7 +2382,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="pale"
               label="Arsip Inaktif"
               value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Record Center • siap dipinjam"
               href="/dokumen?status=inaktif"
               icon={Archive}
@@ -2389,7 +2393,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               value={`${globalOccupancyPercent}`}
               unit="%"
               percent={globalOccupancyPercent}
-              foot={`${totalGlobalLembar.toLocaleString('id-ID')} / ${totalGlobalKapasitas.toLocaleString('id-ID')} lembar • ${boksList.length} boks`}
+              foot={`${totalGlobalLembar.toLocaleString('id-ID')} / ${totalGlobalKapasitas.toLocaleString('id-ID')} box`}
               href="/master-data"
               icon={Warehouse}
             />
@@ -2409,7 +2413,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="sky"
               label="Butuh Persetujuan"
               value={unitMode === 'berkas' ? String(totalMenunggu) : String(totalMenungguBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot={totalMenunggu > 0 ? 'Menunggu tindakan Anda' : 'Antrean sudah selesai'}
               href="#antrean-persetujuan"
               icon={Stamp}
@@ -2418,7 +2422,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="pale"
               label="Arsip Aktif Unit"
               value={unitMode === 'berkas' ? String(totalAktif) : String(totalAktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot={`${userUnitName} • retensi aktif 3 tahun`}
               href="/dokumen?status=aktif"
               icon={FileCheck}
@@ -2427,7 +2431,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="deep"
               label="Akan Kedaluwarsa"
               value={unitMode === 'berkas' ? String(totalAkanKadaluarsa) : String(totalAkanKadaluarsaBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Kurang dari 90 hari"
               href="/dokumen?status=aktif"
               icon={AlarmClock}
@@ -2436,7 +2440,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="paper"
               label="Dokumen Dibatalkan"
               value={unitMode === 'berkas' ? String(totalDibatalkan) : String(totalDibatalkanBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Alasan pembatalan tercatat"
               href="/dokumen?status=dibatalkan"
               icon={AlertTriangle}
@@ -2448,7 +2452,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="sky"
               label="Total Arsip Inaktif"
               value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Akumulasi seluruh departemen"
               href="/dokumen?status=inaktif"
               icon={Archive}
@@ -2459,7 +2463,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               value={String(okupansiGudangInaktif.persen)}
               unit="%"
               percent={okupansiGudangInaktif.persen}
-              foot={`${okupansiGudangInaktif.totalLembar.toLocaleString('id-ID')} / ${okupansiGudangInaktif.totalKapasitas.toLocaleString('id-ID')} lembar • ${
+              foot={`${okupansiGudangInaktif.totalLembar.toLocaleString('id-ID')} / ${okupansiGudangInaktif.totalKapasitas.toLocaleString('id-ID')} box • ${
                 okupansiGudangInaktif.persen >= 90 ? 'mendekati penuh' : okupansiGudangInaktif.persen >= 75 ? 'waspada' : 'optimal'
               }`}
               href="/laporan"
@@ -2490,7 +2494,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="sky"
               label="Total Arsip Inaktif"
               value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Record Center • siap dipinjam"
               href="/dokumen?status=inaktif"
               icon={Archive}
@@ -2580,7 +2584,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="sky"
               label="Arsip Aktif Unit"
               value={unitMode === 'berkas' ? String(totalAktif) : String(totalAktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot={`${userUnitName} • retensi aktif 3 tahun`}
               href="/dokumen?status=aktif"
               icon={FileCheck}
@@ -2589,7 +2593,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="pale"
               label="Total Dokumen Unit"
               value={unitMode === 'berkas' ? String(documents.length) : String(totalAktifBoks + totalInaktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot={`${userUnitName} • langsung aktif saat unggah`}
               href="/dokumen"
               icon={FileText}
@@ -2598,7 +2602,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="deep"
               label="Akan Kedaluwarsa"
               value={unitMode === 'berkas' ? String(totalAkanKadaluarsa) : String(totalAkanKadaluarsaBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot={totalAkanKadaluarsa > 0 ? 'Kurang dari 90 hari • siap transfer Inaktif' : 'Kurang dari 90 hari • semua aman'}
               href="/transfer-dokumen"
               icon={AlarmClock}
@@ -2607,7 +2611,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               tone="paper"
               label="Gudang Inaktif"
               value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'boks'}
+              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
               foot="Record Center • referensi peminjaman"
               href="/peminjaman"
               icon={Archive}
@@ -2631,8 +2635,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         />
       )}
 
-      {/* Rekomendasi Penempatan & Detail Kapasitas Rak / Boks */}
-      {!isStaff && displayedRakList.length > 0 && (() => {
+      {/* Rekomendasi Penempatan & Detail Kapasitas Rak / Box */}
+      {displayedRakList.length > 0 && (() => {
         const sortedRak = [...displayedRakList].sort((a, b) => {
           const sisaA = Math.max(0, a.kapasitasMaksLembar - a.totalLembar)
           const sisaB = Math.max(0, b.kapasitasMaksLembar - b.totalLembar)
@@ -2662,7 +2666,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <span className="truncate">Rekomendasi Penempatan & Detail Kapasitas Rak</span>
                 </h3>
                 <p className="text-xs text-[#6B7185] mt-0.5">
-                  Daftar rak yang masih kosong atau siap diisi dokumen baru beserta status kapasitas boks per lokasi.
+                  Daftar rak yang masih kosong atau siap diisi dokumen baru beserta status kapasitas box per lokasi.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2757,7 +2761,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       return rakSiapPakai.slice(start, start + pageSize)
                     })().map((rak) => {
                       const boksDiRak = boksList.filter((b) => b.rak_id === rak.rakId)
-                      const boksKosong = boksDiRak.filter((b) => (b.jumlah_lembar_terisi || 0) === 0).length
+                      const boksKosong = boksDiRak.filter((b) => b.status === 'Aktif').length
                       const sisaLembar = Math.max(0, rak.kapasitasMaksLembar - rak.totalLembar)
                       const isKosong = rak.totalLembar === 0
 
@@ -2780,12 +2784,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                                   : 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
                               }`}
                             >
-                              {isKosong ? 'Kosong' : `Sisa ${sisaLembar.toLocaleString('id-ID')} lbr`}
+                              {isKosong ? 'Kosong' : `Sisa ${sisaLembar.toLocaleString('id-ID')} box`}
                             </span>
                           </div>
                           <div className="mt-2 flex items-center justify-between text-[11px] text-[#6B7185]">
                             <span>
-                              {rak.totalBoks} Boks ({boksKosong} kosong)
+                              {rak.totalBoks} Box ({boksKosong} kosong)
                             </span>
                             <span className="font-mono font-semibold text-[#1F2333]">
                               {rak.totalLembar.toLocaleString('id-ID')}/{rak.kapasitasMaksLembar.toLocaleString('id-ID')} ({rak.persenTerpakai}%)
@@ -2871,9 +2875,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                             </span>
                           </div>
                           <div className="mt-2 flex items-center justify-between text-[11px] text-[#6B7185]">
-                            <span>{rak.totalBoks} Boks</span>
+                            <span>{rak.totalBoks} Box</span>
                             <span className="font-mono font-semibold text-[#1F2333]">
-                              {rak.totalLembar.toLocaleString('id-ID')} / {rak.kapasitasMaksLembar.toLocaleString('id-ID')} lbr
+                              {rak.totalLembar.toLocaleString('id-ID')} / {rak.kapasitasMaksLembar.toLocaleString('id-ID')} box
                             </span>
                           </div>
                           <div className="mt-1.5 h-1.5 w-full rounded-full bg-white/80 overflow-hidden">
@@ -2914,14 +2918,14 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </h2>
               <p className="text-xs text-[#6B7185] mt-0.5">
                 {isPicInaktif
-                  ? `Volume arsip yang dialihkan ke gudang inaktif dan aktivitas peminjaman dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas/Lembar' : 'Satuan Boks'}).`
+                  ? `Volume arsip yang dialihkan ke gudang inaktif dan aktivitas peminjaman dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`
                   : isSuperadmin
-                  ? `Volume total arsip masuk dan beralih ke inaktif di seluruh perusahaan dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas/Lembar' : 'Satuan Boks'}).`
-                  : `Perkembangan arsip masuk unit ${userUnitName} dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas/Lembar' : 'Satuan Boks'}).`}
+                  ? `Volume total arsip masuk dan beralih ke inaktif di seluruh perusahaan dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`
+                  : `Perkembangan arsip masuk unit ${userUnitName} dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`}
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E86C8] bg-[#EEF7FD] px-3 py-1 rounded-lg">
-              Satuan: {unitMode === 'berkas' ? 'Berkas' : 'Boks'}
+              Satuan: {unitMode === 'berkas' ? 'Berkas' : 'Box'}
             </span>
           </div>
 
@@ -2940,7 +2944,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         style={{ height: `${heightPct}%` }}
                       >
                         <span className="absolute -top-7 text-xs font-bold text-[#1F2333] bg-white border border-[#D5D9E2] px-1.5 py-0.5 rounded shadow-xs opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-                          {val} {unitMode === 'berkas' ? 'berkas' : 'boks'}
+                          {val} {unitMode === 'berkas' ? 'berkas' : 'box'}
                         </span>
                       </div>
                       {/* Bar Inaktif / Peminjaman */}
@@ -2961,7 +2965,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-6 text-xs text-[#6B7185]">
               <span className="flex items-center gap-1.5 font-medium">
-                <span className="w-3 h-3 rounded-sm bg-[#3BA4E8]" /> {isInaktifRole ? 'Arsip Inaktif Tersimpan' : 'Arsip Masuk'} ({unitMode === 'berkas' ? 'Berkas' : 'Boks'})
+                <span className="w-3 h-3 rounded-sm bg-[#3BA4E8]" /> {isInaktifRole ? 'Arsip Inaktif Tersimpan' : 'Arsip Masuk'} ({unitMode === 'berkas' ? 'Berkas' : 'Box'})
               </span>
               <span className="flex items-center gap-1.5 font-medium">
                 <span className="w-3 h-3 rounded-sm bg-[#BFE2F8]" /> {isInaktifRole ? 'Peminjaman Inaktif' : 'Beralih ke Inaktif'}
@@ -2972,7 +2976,27 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
         {/* Donut Kategori ATAU Widget Okupansi (Atasan/PIC Aktif & Inaktif) */}
         <div className="xl:col-span-4 flex flex-col">
-          {isSuperadmin ? (
+          {(isSuperadmin || isAtasanAktif || isPicAktif || isPicInaktif) && !kapasitasRingkas.perluPerhatian ? (
+            /* Kapasitas normal: cukup 3 baris ringkas */
+            <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs px-4 py-3 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[#6B7185]">Kapasitas {kapasitasRingkas.label}</span>
+                <span className="inline-flex items-center gap-1 font-bold text-[#2F9E5B]">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Normal
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#6B7185]">Terisi</span>
+                <span className="font-mono font-semibold text-[#1F2333]">
+                  {kapasitasRingkas.terisi.toLocaleString('id-ID')} / {kapasitasRingkas.kapasitas.toLocaleString('id-ID')} box
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#6B7185]">Sisa</span>
+                <span className="font-mono font-semibold text-[#1F2333]">{kapasitasRingkas.sisa.toLocaleString('id-ID')} box</span>
+              </div>
+            </div>
+          ) : isSuperadmin ? (
             /* Widget: Monitoring Fasilitas & Rak Fisik (Khusus Superadmin) */
             <div className="h-full bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-5 flex flex-col justify-between space-y-4">
               <div className="space-y-4">
@@ -2983,8 +3007,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       <Warehouse className="h-5 w-5 text-[#3BA4E8] shrink-0" />
                       <span className="truncate">Monitoring Fasilitas &amp; Rak Fisik</span>
                     </h3>
-                    <p className="text-xs text-[#6B7185] mt-0.5 truncate" title="Persebaran kapasitas lembar dan boks per lokasi penyimpanan">
-                      Persebaran kapasitas lembar dan boks per lokasi penyimpanan
+                    <p className="text-xs text-[#6B7185] mt-0.5 truncate" title="Persebaran kapasitas (jumlah box) per lokasi penyimpanan">
+                      Persebaran kapasitas (jumlah box) per lokasi penyimpanan
                     </p>
                   </div>
                   <span className="shrink-0 text-[11px] font-bold text-[#2F9E5B] bg-[#E7F6EC] border border-[#A7F3D0] px-2.5 py-1 rounded-full flex items-center gap-1">
@@ -3014,7 +3038,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         <span>Gedung A • Ruang Arsip Aktif</span>
                       </span>
                       <span className="font-mono font-bold text-[#1E86C8]">
-                        {(fasilitasUtama.aktif.totalLembar || 12).toLocaleString('id-ID')} / {(fasilitasUtama.aktif.kapasitasMaks || 500).toLocaleString('id-ID')} lbr ({fasilitasUtama.aktif.totalLembar > 0 && fasilitasUtama.aktif.kapasitasMaks > 0 ? ((fasilitasUtama.aktif.totalLembar / fasilitasUtama.aktif.kapasitasMaks) * 100).toFixed(1) : '2.4'}%)
+                        {fasilitasUtama.aktif.totalLembar.toLocaleString('id-ID')} / {fasilitasUtama.aktif.kapasitasMaks.toLocaleString('id-ID')} box ({fasilitasUtama.aktif.totalLembar > 0 && fasilitasUtama.aktif.kapasitasMaks > 0 ? ((fasilitasUtama.aktif.totalLembar / fasilitasUtama.aktif.kapasitasMaks) * 100).toFixed(1) : '0'}%)
                       </span>
                     </div>
 
@@ -3026,8 +3050,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-[#6B7185]">
-                      <span>{fasilitasUtama.aktif.totalBoks || 1} Boks Aktif</span>
-                      <span>Kapasitas: Standar 500 lbr/boks</span>
+                      <span>{fasilitasUtama.aktif.totalBoks || 1} Box Aktif</span>
+                      <span>Kapasitas: jumlah box per rak</span>
                     </div>
                   </div>
 
@@ -3039,7 +3063,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         <span>Gedung Inaktif • Record Center</span>
                       </span>
                       <span className="font-mono font-bold text-[#0284C7]">
-                        {(fasilitasUtama.inaktif.totalLembar || 5).toLocaleString('id-ID')} / {(fasilitasUtama.inaktif.kapasitasMaks || 500).toLocaleString('id-ID')} lbr ({fasilitasUtama.inaktif.totalLembar > 0 && fasilitasUtama.inaktif.kapasitasMaks > 0 ? ((fasilitasUtama.inaktif.totalLembar / fasilitasUtama.inaktif.kapasitasMaks) * 100).toFixed(1) : '1.0'}%)
+                        {fasilitasUtama.inaktif.totalLembar.toLocaleString('id-ID')} / {fasilitasUtama.inaktif.kapasitasMaks.toLocaleString('id-ID')} box ({fasilitasUtama.inaktif.totalLembar > 0 && fasilitasUtama.inaktif.kapasitasMaks > 0 ? ((fasilitasUtama.inaktif.totalLembar / fasilitasUtama.inaktif.kapasitasMaks) * 100).toFixed(1) : '0'}%)
                       </span>
                     </div>
 
@@ -3051,8 +3075,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-[#6B7185]">
-                      <span>{fasilitasUtama.inaktif.totalBoks || 1} Boks Inaktif</span>
-                      <span>Kapasitas: Standar 500 lbr/boks</span>
+                      <span>{fasilitasUtama.inaktif.totalBoks || 1} Box Inaktif</span>
+                      <span>Kapasitas: jumlah box per rak</span>
                     </div>
                   </div>
                 </div>
@@ -3112,11 +3136,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 <div className="mt-4 space-y-3">
                   <div className="flex items-baseline justify-between">
                     <div>
-                      <span className="text-xs font-medium text-[#6B7185] block">Keterisian Lembar Fisik</span>
+                      <span className="text-xs font-medium text-[#6B7185] block">Keterisian Box</span>
                       <p className="text-xl font-bold tracking-tight text-[#1F2333] mt-0.5">
                         {okupansiRuangUnit.totalLembar.toLocaleString('id-ID')}{' '}
                         <span className="text-xs font-semibold text-[#8A90A2]">
-                          / {okupansiRuangUnit.totalKapasitas.toLocaleString('id-ID')} Lembar
+                          / {okupansiRuangUnit.totalKapasitas.toLocaleString('id-ID')} Box
                         </span>
                       </p>
                     </div>
@@ -3142,25 +3166,25 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       />
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#8A90A2]">
-                      <span>Standar 500 lembar per boks</span>
+                      <span>Kapasitas dihitung per jumlah box</span>
                       <span>
                         {okupansiRuangUnit.persen >= 90
                           ? 'Peringatan Ruang Hampir Penuh'
-                          : `Sisa: ${(okupansiRuangUnit.totalKapasitas - okupansiRuangUnit.totalLembar).toLocaleString('id-ID')} lbr`}
+                          : `Sisa: ${(okupansiRuangUnit.totalKapasitas - okupansiRuangUnit.totalLembar).toLocaleString('id-ID')} box`}
                       </span>
                     </div>
                   </div>
 
-                  {/* Rincian Boks: Status Aktif vs Boks Penuh */}
+                  {/* Rincian Box: Status Aktif vs Box Penuh */}
                   <div className="grid grid-cols-2 gap-3 pt-2">
                     <div className="rounded-xl border border-[#ECEEF5] bg-[#F8FAFC] p-3">
                       <div className="flex items-center gap-1.5 text-xs text-[#6B7185]">
                         <span className="h-2 w-2 rounded-full bg-[#2F9E5B]" />
-                        <span className="font-medium">Boks Aktif</span>
+                        <span className="font-medium">Box Aktif</span>
                       </div>
                       <p className="mt-1 text-lg font-bold text-[#1F2333]">
                         {okupansiRuangUnit.boksAktif}{' '}
-                        <span className="text-xs font-normal text-[#8A90A2]">Boks</span>
+                        <span className="text-xs font-normal text-[#8A90A2]">Box</span>
                       </p>
                       <span className="text-[10px] text-[#6B7185] block mt-0.5">Tersedia pengisian</span>
                     </div>
@@ -3168,13 +3192,13 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     <div className="rounded-xl border border-[#ECEEF5] bg-[#F8FAFC] p-3">
                       <div className="flex items-center gap-1.5 text-xs text-[#6B7185]">
                         <span className="h-2 w-2 rounded-full bg-[#B06000]" />
-                        <span className="font-medium">Boks Penuh</span>
+                        <span className="font-medium">Box Penuh</span>
                       </div>
                       <p className="mt-1 text-lg font-bold text-[#1F2333]">
                         {okupansiRuangUnit.boksPenuh}{' '}
-                        <span className="text-xs font-normal text-[#8A90A2]">Boks</span>
+                        <span className="text-xs font-normal text-[#8A90A2]">Box</span>
                       </p>
-                      <span className="text-[10px] text-[#6B7185] block mt-0.5">Kapasitas 500 lbr</span>
+                      <span className="text-[10px] text-[#6B7185] block mt-0.5">Box terisi</span>
                     </div>
                   </div>
                 </div>
@@ -3195,7 +3219,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </div>
             </div>
           ) : isAtasanInaktif ? (
-            /* Widget: Status Sirkulasi Peminjaman & Kapasitas Boks (Khusus Atasan Inaktif) */
+            /* Widget: Status Sirkulasi Peminjaman & Kapasitas Box (Khusus Atasan Inaktif) */
             <div className="h-full bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-5 flex flex-col justify-between space-y-4">
               <div>
                 {/* Header Panel */}
@@ -3328,35 +3352,35 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   </div>
                 </div>
 
-                {/* 3. Ringkasan Boks Inaktif di Gudang */}
+                {/* 3. Ringkasan Box Inaktif di Gudang */}
                 <div className="mt-4 pt-3 border-t border-[#ECEEF5] space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-[#1F2333]">
                     <span className="flex items-center gap-1.5 text-[#4B5163]">
                       <Warehouse className="h-3.5 w-3.5 text-[#3BA4E8]" />
-                      <span>Kapasitas Boks Gudang Inaktif</span>
+                      <span>Kapasitas Box Gudang Inaktif</span>
                     </span>
                     <span className="text-[11px] text-[#6B7185] font-mono">
-                      Std: 500 lbr/boks
+                      Satuan: box
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-lg border border-[#ECEEF5] bg-[#F8FAFC] p-2 text-center">
-                      <span className="text-[10px] text-[#64748B] block">Total Boks</span>
+                      <span className="text-[10px] text-[#64748B] block">Total Box</span>
                       <span className="text-sm font-bold text-[#1F2333] block mt-0.5 font-mono">
                         {statusSirkulasiInaktif.totalBoksTerisi}
                       </span>
                       <span className="text-[9px] text-[#8A90A2]">Terisi</span>
                     </div>
                     <div className="rounded-lg border border-[#ECEEF5] bg-[#F8FAFC] p-2 text-center">
-                      <span className="text-[10px] text-[#64748B] block">Boks Penuh</span>
+                      <span className="text-[10px] text-[#64748B] block">Box Penuh</span>
                       <span className="text-sm font-bold text-[#1F2333] block mt-0.5 font-mono">
                         {statusSirkulasiInaktif.boksPenuh}
                       </span>
-                      <span className="text-[9px] text-[#8A90A2]">500 lembar</span>
+                      <span className="text-[9px] text-[#8A90A2]">box</span>
                     </div>
                     <div className="rounded-lg border border-[#CEEAD6] bg-[#F4FBF6] p-2 text-center">
-                      <span className="text-[10px] text-[#137333] block">Boks Terbuka</span>
+                      <span className="text-[10px] text-[#137333] block">Box Terbuka</span>
                       <span className="text-sm font-bold text-[#2F9E5B] block mt-0.5 font-mono">
                         {statusSirkulasiInaktif.boksTerbuka}
                       </span>
@@ -3418,11 +3442,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 <div className="mt-4 space-y-3">
                   <div className="flex items-baseline justify-between">
                     <div>
-                      <span className="text-xs font-medium text-[#6B7185] block">Keterisian Lembar Gudang Sentral</span>
+                      <span className="text-xs font-medium text-[#6B7185] block">Keterisian Box Gudang Sentral</span>
                       <p className="text-xl font-bold tracking-tight text-[#1F2333] mt-0.5">
                         {okupansiGudangInaktif.totalLembar.toLocaleString('id-ID')}{' '}
                         <span className="text-xs font-semibold text-[#8A90A2]">
-                          / {okupansiGudangInaktif.totalKapasitas.toLocaleString('id-ID')} Lembar
+                          / {okupansiGudangInaktif.totalKapasitas.toLocaleString('id-ID')} Box
                         </span>
                       </p>
                     </div>
@@ -3447,25 +3471,25 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       />
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#8A90A2]">
-                      <span>Standar 500 lembar per boks</span>
+                      <span>Kapasitas dihitung per jumlah box</span>
                       <span>
                         {okupansiGudangInaktif.persen >= 90
                           ? 'Kapasitas maksimal terancam'
-                          : `Sisa: ${(okupansiGudangInaktif.totalKapasitas - okupansiGudangInaktif.totalLembar).toLocaleString('id-ID')} lbr`}
+                          : `Sisa: ${(okupansiGudangInaktif.totalKapasitas - okupansiGudangInaktif.totalLembar).toLocaleString('id-ID')} box`}
                       </span>
                     </div>
                   </div>
 
-                  {/* Rincian Boks: Status Aktif vs Boks Penuh */}
+                  {/* Rincian Box: Status Aktif vs Box Penuh */}
                   <div className="grid grid-cols-2 gap-3 pt-2">
                     <div className="rounded-xl border border-[#ECEEF5] bg-[#F8FAFC] p-3">
                       <div className="flex items-center gap-1.5 text-xs text-[#6B7185]">
                         <span className="h-2 w-2 rounded-full bg-[#2F9E5B]" />
-                        <span className="font-medium">Boks Inaktif Aktif</span>
+                        <span className="font-medium">Box Inaktif Aktif</span>
                       </div>
                       <p className="mt-1 text-lg font-bold text-[#1F2333]">
                         {okupansiGudangInaktif.boksAktif}{' '}
-                        <span className="text-xs font-normal text-[#8A90A2]">Boks</span>
+                        <span className="text-xs font-normal text-[#8A90A2]">Box</span>
                       </p>
                       <span className="text-[10px] text-[#6B7185] block mt-0.5">Tersedia pengisian</span>
                     </div>
@@ -3473,13 +3497,13 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     <div className="rounded-xl border border-[#ECEEF5] bg-[#F8FAFC] p-3">
                       <div className="flex items-center gap-1.5 text-xs text-[#6B7185]">
                         <span className="h-2 w-2 rounded-full bg-[#B06000]" />
-                        <span className="font-medium">Boks Penuh</span>
+                        <span className="font-medium">Box Penuh</span>
                       </div>
                       <p className="mt-1 text-lg font-bold text-[#1F2333]">
                         {okupansiGudangInaktif.boksPenuh}{' '}
-                        <span className="text-xs font-normal text-[#8A90A2]">Boks</span>
+                        <span className="text-xs font-normal text-[#8A90A2]">Box</span>
                       </p>
-                      <span className="text-[10px] text-[#6B7185] block mt-0.5">Kapasitas 500 lbr</span>
+                      <span className="text-[10px] text-[#6B7185] block mt-0.5">Box terisi</span>
                     </div>
                   </div>
 
@@ -3505,8 +3529,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-[#6B7185]">
-                          <span>{rk.boksCount} Boks Tersimpan</span>
-                          <span>{rk.totalLembar} / {rk.totalKapasitas} lbr</span>
+                          <span>{rk.boksCount} Box Tersimpan</span>
+                          <span>{rk.totalLembar} / {rk.totalKapasitas} box</span>
                         </div>
                         <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
                           <div
@@ -4912,21 +4936,21 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 className="w-full h-10 px-3 text-xs font-mono rounded-xl border border-[#CBD7E3] bg-white focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7]"
               />
               <p className="text-[11px] text-[#64748B]">
-                Pastikan kode fisik dokumen sesuai dengan data BAST sebelum dialokasikan ke boks inaktif.
+                Pastikan kode fisik dokumen sesuai dengan data BAST sebelum dialokasikan ke box inaktif.
               </p>
             </div>
 
-            {/* Informasi Alokasi Rak & Boks Inaktif */}
+            {/* Informasi Alokasi Rak & Box Inaktif */}
             <div className="p-3 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] text-xs space-y-1">
               <p className="font-bold text-[#0369A1] flex items-center gap-1.5">
                 <Warehouse className="h-4 w-4" />
                 <span>Alokasi Fasilitas Record Center Otomatis:</span>
               </p>
               <p className="text-[#0369A1] font-mono text-[11px]">
-                Gudang Inaktif &gt; Ruang Arsip Inaktif &gt; Rak Inaktif 01 (BOKS-INAKTIF-01)
+                Gudang Inaktif &gt; Ruang Arsip Inaktif &gt; Rak Inaktif 01 (BOX-INAKTIF-01)
               </p>
               <p className="text-[11px] text-[#0284C7]">
-                Kapasitas standar: 500 lembar per boks.
+                Kapasitas standar: 500 lembar per box.
               </p>
             </div>
 
