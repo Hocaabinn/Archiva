@@ -16,7 +16,7 @@ interface RouteParams {
  * - Aksi 'terima':
  *   1. Mencocokkan scan barcode/QR kode arsip
  *   2. Memindahkan berkas PDF dari bucket 'arsip-aktif' ke 'arsip-inaktif' (copy terverifikasi lalu hapus)
- *   3. Mengalokasikan boks inaktif (kapasitas 500 lembar di Rak Inaktif 01)
+ *   3. Mengalokasikan box inaktif (di Rak Inaktif 01)
  *   4. Mengubah status dokumen menjadi 'inaktif', bucket 'arsip-inaktif', pemegang PIC Arsip Inaktif, lokasi Gudang Inaktif
  *   5. Mengubah status serah_terima menjadi 'Diterima' dengan tanggal_terima sekarang
  *   6. Mencatat log_aktivitas 'pindah_inaktif'
@@ -171,7 +171,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           detailAlokasiInaktif = boksResult.detailAlokasi || []
         }
       } catch (boksErr) {
-        console.warn('Gagal alokasi boks inaktif otomatis:', boksErr)
+        console.warn('Gagal alokasi box inaktif otomatis:', boksErr)
       }
     }
 
@@ -225,7 +225,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       )
     }
 
-    // 3.1 Simpan Relasi Multi-Boks Inaktif (M9)
+    // 3.1 Simpan Relasi Multi-Box Inaktif (M9)
     if (detailAlokasiInaktif.length > 0) {
       await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
     }
@@ -244,7 +244,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'pindah_inaktif',
-      keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr}, dan dialokasikan ke wadah boks.`,
+      keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr}, dan dialokasikan ke wadah box.`,
     })
 
     // 6. Notifikasi ke pemilik dokumen, penyerah (PIC Aktif), dan PIC Inaktif
@@ -274,8 +274,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     })
 
     const boksLabel = detailAlokasiInaktif.length > 0
-      ? detailAlokasiInaktif.map((d) => `BOKS-${d.boks.nomor_boks} (${d.jumlah_lembar} lbr)`).join(', ')
-      : 'Boks Inaktif'
+      ? detailAlokasiInaktif.map((d) => `BOX-${d.boks.nomor_boks}`).join(', ')
+      : 'Box Inaktif'
 
     return NextResponse.json({
       success: true,

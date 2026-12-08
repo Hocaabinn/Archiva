@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 2. Ambil dokumen-dokumen yang dipilih beserta relasi boks (M9)
+    // 2. Ambil dokumen-dokumen yang dipilih beserta relasi box (M9)
     const { data: docs, error: docErr } = await admin
       .from('dokumen')
       .select(`
