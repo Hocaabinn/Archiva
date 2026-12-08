@@ -328,7 +328,7 @@ export function LokasiCascadeSelect({
             {/* 3. RAK */}
             <div>
               <span className="flex items-end h-7 text-[10px] font-mono text-[#64748B] mb-1 leading-tight">
-                3. TINGKAT RAK (WADAH BOKS)
+                3. TINGKAT RAK (WADAH BOX)
               </span>
               <select
                 required={required}
