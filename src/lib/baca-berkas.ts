@@ -1,0 +1,95 @@
+// Khusus server: ambil teks dari PDF, memakai OCR lokal untuk halaman hasil scan.
+// Dokumen tidak dikirim ke layanan luar; data bahasa OCR dibaca dari node_modules.
+import path from 'path'
+import { pathToFileURL } from 'url'
+
+const MAKS_HALAMAN = 15 // batas halaman yang dibaca isinya
+const LEBAR_OCR = 2000 // piksel
+const LEBAR_OCR_ULANG = 2600
+const MAKS_HALAMAN_ULANG = 6
+const YAKIN_MIN = 55 // di bawah ini halaman dicurigai terputar
+const modul = (...bagian: string[]) => path.join(process.cwd(), 'node_modules', ...bagian)
+
+/**
+ * Baca halaman satu per satu. Berhenti begitu `cukup(teks)` bernilai true,
+ * supaya OCR tidak memproses halaman yang tidak diperlukan.
+ * Halaman yang terbaca buruk dicoba diputar (scan menyamping / terbalik).
+ * Bila `wajib(teks)` masih false, halaman awal di-OCR ulang dengan resolusi lebih tinggi.
+ */
+export async function bacaTeksPdf(
+  buffer: ArrayBuffer,
+  cukup: (teks: string) => boolean,
+  wajib: (teks: string) => boolean
+): Promise<{ teks: string; jumlahHalaman: number }> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(
+    modul('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
+  ).href
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    wasmUrl: modul('pdfjs-dist/wasm') + '/',
+    standardFontDataUrl: modul('pdfjs-dist/standard_fonts') + '/',
+  })
+  let worker: import('tesseract.js').Worker | undefined
+  let teks = ''
+
+  try {
+    const pdf = await loadingTask.promise
+    const ocr = async (i: number, lebar: number, putar: number) => {
+      const page = await pdf.getPage(i)
+      const rotation = (page.rotate + putar) % 360
+      const dasar = page.getViewport({ scale: 1, rotation })
+      const viewport = page.getViewport({ scale: lebar / dasar.width, rotation })
+      const factory = pdf.canvasFactory as {
+        create(w: number, h: number): { canvas: HTMLCanvasElement & { toBuffer(tipe: string): Buffer } }
+      }
+      const { canvas } = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
+      await page.render({ canvas, viewport }).promise
+
+      if (!worker) {
+        const { createWorker } = await import('tesseract.js')
+        worker = await createWorker('eng', 1, {
+          langPath: modul('@tesseract.js-data/eng/4.0.0_best_int'),
+          cacheMethod: 'none',
+        })
+      }
+      const { data } = await worker.recognize(canvas.toBuffer('image/png'))
+      return { teks: data.text, yakin: data.confidence, putar }
+    }
+
+    // OCR dengan arah halaman sebelumnya; bila hasilnya buruk, coba arah lain
+    let arah = 0
+    const arahHalaman = new Map<number, number>()
+    const ocrTegak = async (i: number) => {
+      let terbaik = await ocr(i, LEBAR_OCR, arah)
+      for (const putar of [0, 90, 180, 270]) {
+        if (terbaik.yakin >= YAKIN_MIN) break
+        if (putar === arah) continue
+        const hasil = await ocr(i, LEBAR_OCR, putar)
+        if (hasil.yakin > terbaik.yakin) terbaik = hasil
+      }
+      if (terbaik.yakin >= YAKIN_MIN) arah = terbaik.putar
+      arahHalaman.set(i, terbaik.putar)
+      return terbaik.teks
+    }
+
+    // Putaran pertama: teks asli PDF, OCR hanya untuk halaman hasil scan
+    for (let i = 1; i <= Math.min(pdf.numPages, MAKS_HALAMAN) && !cukup(teks); i++) {
+      const content = await (await pdf.getPage(i)).getTextContent()
+      let isi = content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
+      if (isi.trim().length < 30) isi = await ocrTegak(i)
+      teks += isi + '\n'
+    }
+
+    // Putaran kedua: hanya bila data wajib belum ketemu (juga menangkap halaman yang
+    // punya sedikit teks tempelan sehingga tadi tidak di-OCR)
+    for (let i = 1; i <= Math.min(pdf.numPages, MAKS_HALAMAN_ULANG) && !wajib(teks); i++) {
+      teks += (await ocr(i, LEBAR_OCR_ULANG, arahHalaman.get(i) ?? arah)).teks + '\n'
+    }
+    return { teks, jumlahHalaman: pdf.numPages }
+  } finally {
+    await worker?.terminate()
+    await loadingTask.destroy()
+  }
+}
