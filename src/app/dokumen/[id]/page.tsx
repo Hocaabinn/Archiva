@@ -232,7 +232,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
       setEditDeskripsi(formatted.deskripsi || '')
       setEditLokasi(formatted.lokasi_saat_ini)
 
-      // Query Dokumen Boks (Multi-Boks M9)
+      // Query Dokumen Box (Multi-Box M9)
       try {
         const { data: dboksData } = await supabase
           .from('dokumen_boks')
@@ -255,7 +255,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
             return {
               id: b.id,
               boks_id: b.boks_id,
-              nomor_boks: b.boks?.nomor_boks || 'BOKS',
+              nomor_boks: b.boks?.nomor_boks || 'BOX',
               status_boks: b.boks?.status || 'Aktif',
               jumlah_lembar: b.jumlah_lembar || 0,
               urutan: b.urutan || 1,
@@ -577,13 +577,13 @@ export default function DetailDokumenPage({ params }: PageProps) {
     { icon: FileText, label: 'Lembar Fisik', value: `${doc.jumlah_halaman || 1} lembar` },
     {
       icon: Archive,
-      label: 'Alokasi Boks Fisik',
+      label: 'Alokasi Box Fisik',
       value:
         dokumenBoksList.length > 0 ? (
           <div className="flex flex-col gap-1.5 pt-0.5">
             {dokumenBoksList.map((b) => (
               <div key={b.id || b.boks_id} className="inline-flex items-center gap-2 text-xs">
-                <span className="font-mono font-bold text-[#1F2333]">BOKS-{b.nomor_boks}</span>
+                <span className="font-mono font-bold text-[#1F2333]">BOX-{b.nomor_boks}</span>
                 <span className="text-[#6B7185]">&mdash; {b.jumlah_lembar} lembar</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -928,12 +928,12 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 <div className="border-t border-[#ECEEF5] bg-[#F0F8FF] px-5 py-3.5 flex items-start gap-3">
                   <Archive className="h-5 w-5 text-[#1E86C8] shrink-0 mt-0.5" />
                   <div className="text-xs text-[#1F2333]">
-                    <span className="font-bold text-[#1E86C8]">Alokasi Multi-Boks (Aturan M9):</span>
+                    <span className="font-bold text-[#1E86C8]">Penempatan di Beberapa Box:</span>
                     <p className="mt-0.5 text-[#4B5163]">
-                      Dokumen bervolume tebal ({doc.jumlah_halaman} lembar) dipecah secara berurutan ke{' '}
-                      <strong>{dokumenBoksList.length} boks</strong> sesuai kapasitas maksimal standar (500 lembar per boks):{' '}
+                      Dokumen ini tercatat di{' '}
+                      <strong>{dokumenBoksList.length} box</strong>:{' '}
                       <span className="font-semibold text-[#1F2333]">
-                        {dokumenBoksList.map((b) => `BOKS-${b.nomor_boks} (${b.jumlah_lembar} lbr - ${b.status_boks})`).join(', ')}
+                        {dokumenBoksList.map((b) => `BOX-${b.nomor_boks} (${b.status_boks})`).join(', ')}
                       </span>.
                     </p>
                   </div>

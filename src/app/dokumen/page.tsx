@@ -1440,7 +1440,7 @@ function DaftarDokumenContent() {
                     <th className="px-4 py-3">Kategori</th>
                     <th className="px-3 py-3 text-center">Lembar</th>
                     <th className="px-4 py-3">Pengentri (PIC)</th>
-                    <th className="px-4 py-3">Lokasi &amp; Boks</th>
+                    <th className="px-4 py-3">Lokasi &amp; Box</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-5 py-3 text-right">Aksi</th>
                   </tr>
@@ -1514,7 +1514,7 @@ function DaftarDokumenContent() {
                             </span>
                             {doc.boks_nomor && (
                               <span className="inline-flex items-center px-1.5 py-0.2 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded">
-                                Boks {doc.boks_nomor}
+                                Box {doc.boks_nomor}
                               </span>
                             )}
                           </div>
@@ -1998,8 +1998,8 @@ function DaftarDokumenContent() {
                     <p className="text-xs text-[#1F2333]">{previewDoc.pemilik_nama || 'PIC Unit'}</p>
                   </div>
                   <div className="pt-1 border-t border-[#E2E8F0]/60">
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] block">Lokasi & Boks Fisik</span>
-                    <p className="text-xs text-[#1F2333]">{previewDoc.lokasi_saat_ini} {previewDoc.boks_nomor ? `(Boks ${previewDoc.boks_nomor})` : ''}</p>
+                    <span className="text-[10px] uppercase font-bold text-[#64748B] block">Lokasi & Box Fisik</span>
+                    <p className="text-xs text-[#1F2333]">{previewDoc.lokasi_saat_ini} {previewDoc.boks_nomor ? `(Box ${previewDoc.boks_nomor})` : ''}</p>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#E2E8F0]/60">
                     <div>
