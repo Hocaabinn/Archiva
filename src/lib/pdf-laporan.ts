@@ -78,7 +78,7 @@ export function exportLaporanToPDF(options: GenerateLaporanPdfOptions) {
   doc.text(`Dicetak Oleh    : ${options.userName} (${options.userRoleTitle})`, 115, 42)
   doc.text(`Waktu Cetak     : ${printDate} WIB`, 115, 47)
   doc.text(
-    `Total Terdata   : ${options.statistik.totalDokumen} Berkas (${options.statistik.totalBoks} Boks • ${options.statistik.totalTerisiLembar} Lembar)`,
+    `Total Terdata   : ${options.statistik.totalDokumen} Berkas (${options.statistik.totalBoks} Box)`,
     115,
     52
   )
@@ -99,15 +99,15 @@ export function exportLaporanToPDF(options: GenerateLaporanPdfOptions) {
     return
   }
 
-  // 4. TABEL GRUP PER BOKS
+  // 4. TABEL GRUP PER BOX
   options.boksGroups.forEach((boks, boksIdx) => {
-    // Cek apakah halaman sisa cukup untuk header grup boks
+    // Cek apakah halaman sisa cukup untuk header grup box
     if (startY > pageHeight - 40) {
       doc.addPage()
       startY = 20
     }
 
-    // Header Grup Boks
+    // Header Grup Box
     doc.setFillColor(240, 248, 255) // #F0F8FF Soft Sky
     doc.setDrawColor(186, 230, 253)
     doc.setLineWidth(0.4)
@@ -116,18 +116,18 @@ export function exportLaporanToPDF(options: GenerateLaporanPdfOptions) {
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(9)
     doc.setTextColor(3, 105, 161)
-    const boksLabel = `BOKS: ${boks.nomor_boks.toUpperCase()} (${boks.status_boks.toUpperCase()})`
+    const boksLabel = `BOX: ${boks.nomor_boks.toUpperCase()} (${boks.status_boks.toUpperCase()})`
     doc.text(boksLabel, 18, startY + 1.5)
 
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(8)
     doc.setTextColor(75, 85, 99)
-    const rakDesc = `Rak: ${boks.rak_nama} | Ruang: ${boks.ruangan_nama} | Kapasitas: ${boks.jumlah_lembar_terisi} / ${boks.kapasitas_maks_lembar} Lembar (${boks.persentase_terisi}%)`
+    const rakDesc = `Rak: ${boks.rak_nama} | Ruang: ${boks.ruangan_nama} | ${boks.dokumen_list.length} dokumen`
     doc.text(rakDesc, pageWidth - 18, startY + 1.5, { align: 'right' })
 
     startY += 8
 
-    // Tabel Dokumen di dalam Boks
+    // Tabel Dokumen di dalam Box
     const tableBody = boks.dokumen_list.map((docItem, idx) => {
       const tglFormatted = docItem.tanggal_dokumen
         ? new Date(docItem.tanggal_dokumen).toLocaleDateString('id-ID', {
@@ -203,7 +203,7 @@ export function exportLaporanToPDF(options: GenerateLaporanPdfOptions) {
       },
     })
 
-    // Update startY untuk grup boks berikutnya
+    // Update startY untuk grup box berikutnya
     const finalY = (doc as any).lastAutoTable.finalY
     startY = finalY + 8
   })
@@ -222,11 +222,8 @@ export function exportLaporanToCSV(options: GenerateLaporanPdfOptions) {
     'Gedung',
     'Ruangan',
     'Rak',
-    'Nomor Boks',
-    'Status Boks',
-    'Kapasitas Maksimal (Lbr)',
-    'Terisi (Lbr)',
-    'Persentase Boks (%)',
+    'Nomor Box',
+    'Status Box',
     'No. Payment',
     'Kode Arsip',
     'Judul Dokumen',
@@ -249,9 +246,6 @@ export function exportLaporanToCSV(options: GenerateLaporanPdfOptions) {
         `"${(boks.rak_nama || '').replace(/"/g, '""')}"`,
         `"${(boks.nomor_boks || '').replace(/"/g, '""')}"`,
         `"${boks.status_boks}"`,
-        String(boks.kapasitas_maks_lembar),
-        String(boks.jumlah_lembar_terisi),
-        `${boks.persentase_terisi}%`,
         `"${doc.nomor_payment || ''}"`,
         `"${doc.kode_arsip}"`,
         `"${(doc.judul || '').replace(/"/g, '""')}"`,
