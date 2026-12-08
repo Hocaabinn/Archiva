@@ -3723,7 +3723,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
                     <th className="py-2.5 px-3 font-semibold">Kode Arsip SIG</th>
                     <th className="py-2.5 px-3 font-semibold">Judul Dokumen</th>
-                    <th className="py-2.5 px-3 font-semibold">Pengentri (PIC)</th>
+                    <th className="py-2.5 px-3 font-semibold">PIC Arsip Aktif</th>
                     <th className="py-2.5 px-3 font-semibold text-center">Lembar</th>
                     <th className="py-2.5 px-3 font-semibold">Tanggal Masuk</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
@@ -4625,7 +4625,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 </div>
                 <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#BAE6FD]/60">
                   <span>No. Payment: <strong>{approvalModal.item.nomor_ppl || approvalModal.item.nomor_surat || '-'}</strong></span>
-                  <span>Pengentri: <strong>{approvalModal.item.pengentri_nama}</strong></span>
+                  <span>PIC Arsip Aktif: <strong>{approvalModal.item.pengentri_nama}</strong></span>
                   <span>Halaman: <strong>{approvalModal.item.jumlah_halaman} Lembar</strong></span>
                 </div>
               </div>
@@ -4704,7 +4704,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <div className="rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] p-3 text-[#991B1B] space-y-1">
                 <p className="font-semibold">{approvalModal.item.judul}</p>
                 <p className="text-[11px] text-[#B91C1C]">
-                  Kode: <span className="font-mono">{approvalModal.item.kode_arsip}</span> &bull; Pengentri: {approvalModal.item.pengentri_nama}
+                  Kode: <span className="font-mono">{approvalModal.item.kode_arsip}</span> &bull; PIC Arsip Aktif: {approvalModal.item.pengentri_nama}
                 </p>
               </div>
 
@@ -4777,7 +4777,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <p className="text-xs text-[#6B7185] mt-0.5 flex items-center gap-2">
                     <span>No. Payment: <strong className="font-mono text-[#0284C7]">{approvalModal.item.nomor_ppl || approvalModal.item.nomor_surat || '-'}</strong></span>
                     <span>&bull;</span>
-                    <span>Pengentri: <strong>{approvalModal.item.pengentri_nama}</strong></span>
+                    <span>PIC Arsip Aktif: <strong>{approvalModal.item.pengentri_nama}</strong></span>
                     <span>&bull;</span>
                     <span>Jumlah: <strong>{approvalModal.item.jumlah_halaman} Lembar</strong></span>
                   </p>
