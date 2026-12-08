@@ -22,12 +22,10 @@ export interface Lokasi {
 
 export type BoksStatus = 'Aktif' | 'Penuh';
 
-export interface Boks {
+export interface Box {
   id: string;
   nomor_boks: string; // 01, 02
   rak_id: string;
-  kapasitas_maks_lembar: number; // default 500
-  jumlah_lembar_terisi: number;
   qr_path?: string | null;
   status: BoksStatus;
   created_at: string;
@@ -64,7 +62,7 @@ export interface Dokumen {
   unit_id?: string | null;
   unit?: UnitOrganisasi;
   boks_id?: string | null;
-  boks?: Boks;
+  boks?: Box;
   deskripsi?: string;
   status: DokumenStatus;
   bucket: string; // 'arsip-aktif' | 'arsip-inaktif'
