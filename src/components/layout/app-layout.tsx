@@ -626,7 +626,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
             </div>
           </header>
 
-          <main className="p-4 sm:p-6 lg:p-8 flex-1">
+          <main className="p-3 sm:p-5 lg:p-8 flex-1 overflow-x-hidden">
           {diizinkan ? (
             children
           ) : (
