@@ -23,7 +23,6 @@ import {
   Download,
   Loader2,
   RefreshCw,
-  Inbox,
   Send,
   History,
   ShieldCheck,
@@ -95,7 +94,7 @@ export default function SerahTerimaPage() {
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<string>('staff')
-  const [activeTab, setActiveTab] = useState<'scan' | 'menunggu' | 'riwayat'>('scan')
+  const [activeTab, setActiveTab] = useState<'scan' | 'riwayat'>('riwayat')
 
   // Scanner & Search State
   const [scanCode, setScanCode] = useState('')
@@ -170,6 +169,11 @@ export default function SerahTerimaPage() {
     }
     initUser()
   }, [supabase])
+
+  // Datang dari detail dokumen (?kode=...): langsung ke tab pindai
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('kode')) setActiveTab('scan')
+  }, [])
 
   // Fokuskan input scanner USB otomatis saat tab Scan aktif
   useEffect(() => {
@@ -518,37 +522,6 @@ export default function SerahTerimaPage() {
         <div className="flex border-b border-[#CBD7E3]">
           <button
             type="button"
-            onClick={() => setActiveTab('scan')}
-            className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider transition-all ${
-              activeTab === 'scan'
-                ? 'border-[#1E3A5F] text-[#1E3A5F]'
-                : 'border-transparent text-[#64748B] hover:text-[#1E3A5F]'
-            }`}
-          >
-            <Scan className="h-4 w-4" />
-            <span>Pindai & Serahkan Dokumen</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('menunggu')}
-            className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider transition-all ${
-              activeTab === 'menunggu'
-                ? 'border-[#1E3A5F] text-[#1E3A5F]'
-                : 'border-transparent text-[#64748B] hover:text-[#1E3A5F]'
-            }`}
-          >
-            <Inbox className="h-4 w-4" />
-            <span>Menunggu Konfirmasi Saya</span>
-            {pendingTransfers.length > 0 && (
-              <span className="rounded-full bg-[#D64545] px-2 py-0.5 text-[10px] font-bold text-white">
-                {pendingTransfers.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab('riwayat')}
             className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider transition-all ${
               activeTab === 'riwayat'
@@ -558,6 +531,24 @@ export default function SerahTerimaPage() {
           >
             <History className="h-4 w-4" />
             <span>Riwayat Penyimpanan</span>
+            {pendingTransfers.length > 0 && (
+              <span className="rounded-full bg-[#D64545] px-2 py-0.5 text-[10px] font-bold text-white" title="Menunggu konfirmasi Anda">
+                {pendingTransfers.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('scan')}
+            className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider transition-all ${
+              activeTab === 'scan'
+                ? 'border-[#1E3A5F] text-[#1E3A5F]'
+                : 'border-transparent text-[#64748B] hover:text-[#1E3A5F]'
+            }`}
+          >
+            <Scan className="h-4 w-4" />
+            <span>Pindai & Serahkan Dokumen</span>
           </button>
         </div>
 
@@ -816,97 +807,7 @@ export default function SerahTerimaPage() {
         )}
 
         {/* ======================================================== */}
-        {/* TAB 2: MENUNGGU KONFIRMASI SAYA                         */}
-        {/* ======================================================== */}
-        {activeTab === 'menunggu' && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-[#CBD7E3] bg-white p-6 shadow-xs">
-              <div className="flex items-center justify-between border-b border-[#CBD7E3] pb-4 mb-5">
-                <div>
-                  <h2 className="text-base font-semibold text-[#111827]">
-                    Serah Terima Masuk (Menunggu Konfirmasi Anda)
-                  </h2>
-                  <p className="text-xs text-[#4B5E76]">
-                    Periksa fisik dokumen secara teliti sebelum mengonfirmasi terima. Pemegang resmi hanya berpindah setelah konfirmasi Anda.
-                  </p>
-                </div>
-                <span className="rounded-full bg-[#E8F5E9] px-3 py-1 text-xs font-semibold text-[#1F5C55]">
-                  {pendingTransfers.length} Dokumen Menunggu
-                </span>
-              </div>
-
-              {pendingTransfers.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[#CBD7E3] p-10 text-center text-xs text-[#64748B]">
-                  <CheckCircle2 className="mx-auto h-10 w-10 text-[#2F9E5B] mb-2" />
-                  <p className="font-medium text-sm text-[#111827]">Tidak Ada Serah Terima Tertunda</p>
-                  <p className="mt-0.5">Seluruh serah terima dokumen fisik yang ditujukan kepada Anda telah selesai diproses.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {pendingTransfers.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-[#CBD7E3] bg-[#F8FAFC] p-4.5 hover:bg-[#F0F5FA] transition-colors"
-                    >
-                      <div className="space-y-1.5 flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <KodeArsip kode={item.dokumen?.kode_arsip} className="font-mono text-xs font-bold text-[#1E3A5F]" />
-                          <span className="rounded bg-[#FFF4DE] px-2 py-0.5 text-[10px] font-semibold text-[#C98A1B]">
-                            Menunggu Konfirmasi
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-semibold text-[#111827]">
-                          {item.dokumen?.judul}
-                        </h4>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4B5E76]">
-                          <span>
-                            <strong>Dari:</strong> {item.penyerah?.nama_lengkap} ({item.dari_lokasi})
-                          </span>
-                          <span>
-                            <strong>Tujuan:</strong> {item.ke_lokasi}
-                          </span>
-                          <span>
-                            <strong>Diajukan:</strong> {new Date(item.tanggal_serah).toLocaleDateString('id-ID')}
-                          </span>
-                        </div>
-                        {item.keterangan && (
-                          <p className="text-[11px] italic text-[#64748B]">
-                            Catatan: &ldquo;{item.keterangan}&rdquo;
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Tombol Aksi Konfirmasi / Tolak */}
-                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRejectModalItem(item)
-                            setRejectReason('')
-                          }}
-                          className="rounded-lg border border-[#D64545] bg-white px-3 py-1.5 text-xs font-medium text-[#D64545] hover:bg-[#FDECEC] transition-colors cursor-pointer"
-                        >
-                          Tolak
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmModalItem(item)}
-                          className="rounded-lg bg-[#1E3A5F] hover:bg-[#162A45] px-3.5 py-1.5 text-xs font-medium text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Konfirmasi Terima</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ======================================================== */}
-        {/* TAB 3: RIWAYAT SERAH TERIMA                              */}
+        {/* TAB 2: RIWAYAT SERAH TERIMA                              */}
         {/* ======================================================== */}
         {activeTab === 'riwayat' && (
           <div className="rounded-xl border border-[#CBD7E3] bg-white p-6 shadow-xs space-y-4">
@@ -984,6 +885,27 @@ export default function SerahTerimaPage() {
                           >
                             {item.status_serah}
                           </span>
+                          {pendingTransfers.some((p) => p.id === item.id) && (
+                            <div className="mt-2 flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectModalItem(item)
+                                  setRejectReason('')
+                                }}
+                                className="rounded-lg border border-[#D64545] bg-white px-2.5 py-1 text-[11px] font-medium text-[#D64545] hover:bg-[#FDECEC] cursor-pointer"
+                              >
+                                Tolak
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmModalItem(item)}
+                                className="rounded-lg bg-[#1E3A5F] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#162A45] cursor-pointer"
+                              >
+                                Terima
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
