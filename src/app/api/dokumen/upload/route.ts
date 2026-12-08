@@ -75,6 +75,8 @@ export async function POST(request: NextRequest) {
     const kategoriId = (formData.get('kategori_id') as string || '').trim()
     const tanggalDokumenRaw = (formData.get('tanggal_dokumen') as string || '').trim()
     const jumlahHalamanRaw = (formData.get('jumlah_halaman') as string || '').trim()
+    const tahunDokumenInput = (formData.get('tahun_dokumen') as string || '').trim()
+    const docVoucherInput = (formData.get('doc_voucher') as string || '').trim()
     const nomorPplInput = (formData.get('nomor_ppl') as string || '').trim()
     const isNonPayment = formData.get('is_non_payment') === 'true'
     const nomorDokumenNonPayment = (formData.get('nomor_dokumen_non_payment') as string || '').trim()
@@ -94,6 +96,9 @@ export async function POST(request: NextRequest) {
     }
     if (!file || typeof file === 'string') {
       return NextResponse.json({ error: 'Berkas utama dokumen wajib diunggah.' }, { status: 400 })
+    }
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      return NextResponse.json({ error: 'Berkas utama dokumen harus berformat PDF.' }, { status: 400 })
     }
 
     // ATURAN KERAS BLUEPRINT 3.5 & R.03 M5:
@@ -151,7 +156,8 @@ export async function POST(request: NextRequest) {
 
     // Validasi Tanggal Dokumen
     const tanggalDokumen = tanggalDokumenRaw || new Date().toISOString().slice(0, 10)
-    const tahunDokumen = tanggalDokumen.slice(0, 4)
+    // Tahun dari formulir (hasil baca berkas / input manual), cadangan: tahun tanggal dokumen
+    const tahunDokumen = /^(19|20)\d{2}$/.test(tahunDokumenInput) ? tahunDokumenInput : tanggalDokumen.slice(0, 4)
 
     // Validasi Jumlah Halaman (Wajib R.03 - untuk kapasitas boks)
     const jumlahHalaman = parseInt(jumlahHalamanRaw, 10)
@@ -195,8 +201,11 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Dapatkan nomor doc voucher otomatis dari sistem
-      docVoucherFinal = await generateNextDocVoucher()
+      // Doc voucher dari formulir (hasil baca berkas / input manual); bila kosong diterbitkan sistem
+      if (docVoucherInput && !/^\d{10}$/.test(docVoucherInput)) {
+        return NextResponse.json({ error: 'Nomor doc voucher harus 10 digit angka.' }, { status: 400 })
+      }
+      docVoucherFinal = docVoucherInput || (await generateNextDocVoucher())
 
       // Susun kode arsip otomatis
       kodeArsipFinal = `${tahunDokumen}_${kodePerusahaan}_${nomorPplFinal}_${docVoucherFinal}`
@@ -206,6 +215,10 @@ export async function POST(request: NextRequest) {
     const kodeValidation = validateKodeArsipSIG(kodeArsipFinal)
     if (!kodeValidation.isValid) {
       return NextResponse.json({ error: kodeValidation.message }, { status: 400 })
+    }
+
+    if (lampiranFiles.some((l) => typeof l === 'string' || !/\.(pdf|jpe?g|png)$/i.test(l.name))) {
+      return NextResponse.json({ error: 'Lampiran harus berformat PDF, JPG, JPEG, atau PNG.' }, { status: 400 })
     }
 
     // Validasi ukuran lampiran (maks 25 MB sesuai Blueprint 6.5)
@@ -244,18 +257,10 @@ export async function POST(request: NextRequest) {
     const filePath = `${user.id}/${Date.now()}_${cleanFileName}`
     const fileBuffer = Buffer.from(await file.arrayBuffer())
 
-    // Tentukan mime type sesuai ekstensi jika file.type kosong
-    const fileExt = (file.name.split('.').pop() || '').toLowerCase()
-    let detectedMime = file.type || 'application/octet-stream'
-    if (fileExt === 'pdf') detectedMime = 'application/pdf'
-    else if (fileExt === 'xlsx') detectedMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    else if (fileExt === 'xls') detectedMime = 'application/vnd.ms-excel'
-    else if (fileExt === 'csv') detectedMime = 'text/csv'
-
     const { error: uploadError } = await adminClient.storage
       .from('arsip-aktif')
       .upload(filePath, fileBuffer, {
-        contentType: detectedMime,
+        contentType: 'application/pdf',
         upsert: false,
       })
 
@@ -325,7 +330,7 @@ export async function POST(request: NextRequest) {
         tanggal_kadaluarsa: expDateISO,
         bucket: 'arsip-aktif',
         file_path: filePath,
-        file_tipe: file.type || 'application/pdf',
+        file_tipe: 'application/pdf',
         ukuran_file: file.size,
         barcode_path: barcodeStoragePath,
         pemilik_id: user.id,
@@ -364,12 +369,17 @@ export async function POST(request: NextRequest) {
             try {
               const lampCleanName = lamp.name.replace(/[^a-zA-Z0-9._-]/g, '_')
               const lampPath = `${user.id}/lampiran/${Date.now()}_${lampCleanName}`
+              const lampMime = /\.png$/i.test(lamp.name)
+                ? 'image/png'
+                : /\.jpe?g$/i.test(lamp.name)
+                  ? 'image/jpeg'
+                  : 'application/pdf'
               const lampBuffer = Buffer.from(await lamp.arrayBuffer())
 
               const { error: lampUploadError } = await adminClient.storage
                 .from('arsip-aktif')
                 .upload(lampPath, lampBuffer, {
-                  contentType: lamp.type || 'application/octet-stream',
+                  contentType: lampMime,
                   upsert: false,
                 })
 
@@ -379,7 +389,7 @@ export async function POST(request: NextRequest) {
                   nama_file: lamp.name,
                   file_path: lampPath,
                   file_size: lamp.size,
-                  mime_type: lamp.type || 'application/octet-stream',
+                  mime_type: lampMime,
                   diunggah_oleh: user.id,
                 })
               }
