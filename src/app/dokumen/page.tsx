@@ -36,7 +36,6 @@ import {
   MapPin,
   FolderOpen,
   FileStack,
-  Hourglass,
   AlarmClock,
   ArrowRight,
 } from 'lucide-react'
@@ -1198,11 +1197,9 @@ function DaftarDokumenContent() {
         ) : (
           <>
             {/* Kartu ringkasan */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               {[
-                { label: 'Total Dokumen', value: counts.semua, icon: FileStack, color: 'text-[#1F2333]', bar: 'bg-[#3BA4E8]', iconBox: 'bg-[#EAF5FD] text-[#3BA4E8]' },
-                { label: 'Arsip Aktif', value: counts.aktif, icon: CheckCircle2, color: 'text-[#137333]', bar: 'bg-[#34A853]', iconBox: 'bg-[#E6F4EA] text-[#137333]' },
-                { label: 'Menunggu Persetujuan', value: counts.menunggu_persetujuan, icon: Hourglass, color: 'text-[#B06000]', bar: 'bg-[#FBBC04]', iconBox: 'bg-[#FEF7E0] text-[#B06000]' },
+                { label: 'Total Dokumen Arsip Aktif', value: counts.aktif, icon: FileStack, color: 'text-[#1F2333]', bar: 'bg-[#3BA4E8]', iconBox: 'bg-[#EAF5FD] text-[#3BA4E8]' },
                 { label: 'Akan Kadaluarsa', hint: '< 90 hari', value: counts.akan_kadaluarsa, icon: AlarmClock, color: 'text-[#D64545]', bar: 'bg-[#EA4335]', iconBox: 'bg-[#FDECEC] text-[#D64545]' },
               ].map((s: { label: string; hint?: string; value: number; icon: React.ComponentType<{ className?: string }>; color: string; bar: string; iconBox: string }) => {
                 const Icon = s.icon
