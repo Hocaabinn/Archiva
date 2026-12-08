@@ -405,7 +405,7 @@ export default function UploadDokumenPage() {
       return
     }
     if (!jumlahHalaman || Number(jumlahHalaman) <= 0) {
-      setErrorMsg('Jumlah halaman (lembar fisik) wajib diisi dengan angka minimal 1 untuk alokasi boks.')
+      setErrorMsg('Jumlah halaman (lembar fisik) wajib diisi dengan angka minimal 1 untuk alokasi box.')
       return
     }
 
@@ -893,7 +893,7 @@ export default function UploadDokumenPage() {
                   <span className="text-xs font-mono text-[#64748B] shrink-0 font-medium">lembar</span>
                 </div>
                 <p className="text-[10px] text-[#64748B] font-sans">
-                  Terisi otomatis saat unggah PDF, atau dapat diubah / disesuaikan manual (maks. 500 lembar per boks).
+                  Terisi otomatis saat unggah PDF, atau dapat diubah / disesuaikan manual.
                 </p>
               </div>
 
