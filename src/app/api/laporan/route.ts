@@ -22,8 +22,6 @@ export interface BoksLaporanGroup {
   boks_id: string
   nomor_boks: string
   status_boks: 'Aktif' | 'Penuh'
-  kapasitas_maks_lembar: number
-  jumlah_lembar_terisi: number
   persentase_terisi: number
   rak_id: string
   rak_nama: string
@@ -91,10 +89,10 @@ export async function GET(request: NextRequest) {
       targetRakIds = lokasiList.filter((l) => l.tingkat === 'Rak').map((l) => l.id)
     }
 
-    // 2. Ambil master boks yang berada di rak terpilih
+    // 2. Ambil master box yang berada di rak terpilih
     let boksQuery = admin
       .from('boks')
-      .select('id, nomor_boks, status, kapasitas_maks_lembar, jumlah_lembar_terisi, rak_id')
+      .select('id, nomor_boks, status, rak_id')
       .order('nomor_boks', { ascending: true })
 
     if (targetRakIds.length > 0) {
@@ -155,26 +153,20 @@ export async function GET(request: NextRequest) {
 
     const dipinjamDocIds = new Set((peminjamanAktif || []).map((p) => p.dokumen_id))
 
-    // 5. Kelompokkan dokumen ke dalam boks
+    // 5. Kelompokkan dokumen ke dalam box
     const boksGroupMap = new Map<string, BoksLaporanGroup>()
 
-    // Inisialisasi grup untuk setiap boks yang masuk filter rak
+    // Inisialisasi grup untuk setiap box yang masuk filter rak
     boksItems.forEach((b) => {
       const rak = lokasiMap.get(b.rak_id)
       const ruangan = rak?.parent_id ? lokasiMap.get(rak.parent_id) : undefined
       const gedung = ruangan?.parent_id ? lokasiMap.get(ruangan.parent_id) : undefined
 
-      const maxCap = Number(b.kapasitas_maks_lembar) || 500
-      const filled = Number(b.jumlah_lembar_terisi) || 0
-      const pct = Math.min(100, Math.round((filled / maxCap) * 100))
-
       boksGroupMap.set(b.id, {
         boks_id: b.id,
         nomor_boks: b.nomor_boks || 'Tanpa Nomor',
         status_boks: (b.status as any) || 'Aktif',
-        kapasitas_maks_lembar: maxCap,
-        jumlah_lembar_terisi: filled,
-        persentase_terisi: pct,
+        persentase_terisi: b.status === 'Penuh' ? 100 : 0,
         rak_id: b.rak_id,
         rak_nama: rak?.nama || 'Rak Tidak Diketahui',
         ruangan_nama: ruangan?.nama || 'Ruangan Arsip',
@@ -183,7 +175,7 @@ export async function GET(request: NextRequest) {
       })
     })
 
-    // Masukkan dokumen ke dalam boks-boks terkait
+    // Masukkan dokumen ke dalam box-box terkait
     let totalDokumenMatch = 0
     let totalLembarMatch = 0
 
@@ -215,7 +207,7 @@ export async function GET(request: NextRequest) {
         is_dipinjam: isDipinjam,
       }
 
-      // Cari boks dokumen (bisa lewat relasi dokumen_boks atau boks_id)
+      // Cari box dokumen (bisa lewat relasi dokumen_boks atau boks_id)
       const targetBoksIds = new Set<string>()
       if (doc.dokumen_boks && Array.isArray(doc.dokumen_boks) && doc.dokumen_boks.length > 0) {
         doc.dokumen_boks.forEach((db: any) => {
@@ -226,7 +218,7 @@ export async function GET(request: NextRequest) {
         targetBoksIds.add(doc.boks_id)
       }
 
-      // Masukkan ke grup boks yang sesuai
+      // Masukkan ke grup box yang sesuai
       let inserted = false
       targetBoksIds.forEach((bid) => {
         if (boksGroupMap.has(bid)) {
@@ -235,16 +227,14 @@ export async function GET(request: NextRequest) {
         }
       })
 
-      // Jika dokumen belum teralokasi ke boks yang ada di filter, namun filter rak/ruangan/gedung tidak ditentukan
+      // Jika dokumen belum teralokasi ke box yang ada di filter, namun filter rak/ruangan/gedung tidak ditentukan
       if (!inserted && !rakId && !ruanganId && !gedungId) {
         const unassignedKey = 'unassigned'
         if (!boksGroupMap.has(unassignedKey)) {
           boksGroupMap.set(unassignedKey, {
             boks_id: unassignedKey,
-            nomor_boks: 'Belum Masuk Boks',
+            nomor_boks: 'Belum Masuk Box',
             status_boks: 'Aktif',
-            kapasitas_maks_lembar: 500,
-            jumlah_lembar_terisi: 0,
             persentase_terisi: 0,
             rak_id: '',
             rak_nama: 'Belum Ditentukan',
@@ -263,16 +253,16 @@ export async function GET(request: NextRequest) {
       }
     })
 
-    // Saring boks: tampilkan boks yang terdaftar dalam filter rak terpilih
+    // Saring boks: tampilkan box yang terdaftar dalam filter rak terpilih
     const boksGroups = Array.from(boksGroupMap.values()).filter(
       (bg) => bg.dokumen_list.length > 0 || (rakId && bg.rak_id === rakId)
     )
 
     // Hitung total kapasitas & terisi
     const totalBoks = boksGroups.length
-    const totalKapasitas = boksGroups.reduce((acc, b) => acc + b.kapasitas_maks_lembar, 0)
-    const totalTerisi = boksGroups.reduce((acc, b) => acc + b.jumlah_lembar_terisi, 0)
-    const persentaseOkupansi = totalKapasitas > 0 ? Math.min(100, Math.round((totalTerisi / totalKapasitas) * 100)) : 0
+    const totalKapasitas = totalBoks
+    const totalTerisi = boksGroups.filter((b) => b.status_boks === 'Penuh').length
+    const persentaseOkupansi = totalBoks > 0 ? Math.min(100, Math.round((totalTerisi / totalBoks) * 100)) : 0
 
     return NextResponse.json({
       success: true,

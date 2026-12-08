@@ -248,7 +248,7 @@ async function runKadaluarsaCron(request: NextRequest) {
             }
           }
 
-          // 2.3 Alokasi Boks di Rak Inaktif 01 (M9 — Multi-Boks)
+          // 2.3 Alokasi Box di Rak Inaktif 01 (M9 — Multi-Box)
           let inaktifBoksId = doc.boks_id
           let detailAlokasiInaktif: any[] = []
           let lokasiInaktifStr = 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01'
@@ -260,7 +260,7 @@ async function runKadaluarsaCron(request: NextRequest) {
                 detailAlokasiInaktif = inaktifBoks.detailAlokasi || []
               }
             } catch (boksErr) {
-              console.warn(`Gagal alokasi boks inaktif untuk ${doc.kode_arsip}:`, boksErr)
+              console.warn(`Gagal alokasi box inaktif untuk ${doc.kode_arsip}:`, boksErr)
             }
           }
 
@@ -282,7 +282,7 @@ async function runKadaluarsaCron(request: NextRequest) {
             continue
           }
 
-          // 2.4.1 Simpan Relasi Multi-Boks Inaktif
+          // 2.4.1 Simpan Relasi Multi-Box Inaktif
           if (detailAlokasiInaktif.length > 0) {
             await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
           }
