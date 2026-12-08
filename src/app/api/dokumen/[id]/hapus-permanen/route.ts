@@ -85,30 +85,6 @@ export async function POST(
       }
     }
 
-    // 5. Sesuaikan kapasitas terisi boks jika ada
-    if (doc.boks_id && doc.jumlah_halaman) {
-      try {
-        const { data: currentBoks } = await admin
-          .from('boks')
-          .select('jumlah_lembar_terisi, status')
-          .eq('id', doc.boks_id)
-          .single()
-
-        if (currentBoks) {
-          const newFilled = Math.max(0, (currentBoks.jumlah_lembar_terisi || 0) - doc.jumlah_halaman)
-          await admin
-            .from('boks')
-            .update({
-              jumlah_lembar_terisi: newFilled,
-              status: 'Aktif',
-            })
-            .eq('id', doc.boks_id)
-        }
-      } catch (boksErr) {
-        console.warn('Gagal memperbarui kapasitas boks:', boksErr)
-      }
-    }
-
     const namaSuperadmin = profile?.nama_lengkap || profile?.email || 'Superadmin'
 
     // 6. Catat log_aktivitas audit hapus_permanen

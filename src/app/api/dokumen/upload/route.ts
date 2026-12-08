@@ -289,14 +289,14 @@ export async function POST(request: NextRequest) {
       console.warn('Peringatan: Gagal membuat/mengunggah gambar QR ke bucket barcode:', qrErr)
     }
 
-    // 8.5 Alokasi Boks Otomatis (Blueprint 3.5 & pseudo-code-kapasitas-boks.md)
+    // 8.5 Alokasi Box Otomatis (Blueprint 3.5 & pseudo-code-kapasitas-box.md)
     let allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>>
     try {
       allocatedBoks = await alokasiBoks(jumlahHalaman, rakLokasi.id)
     } catch (boksErr: any) {
       console.error('Error alokasi boks:', boksErr)
       return NextResponse.json(
-        { error: `Gagal mengalokasikan boks arsip: ${boksErr?.message || 'Kesalahan kapasitas boks'}` },
+        { error: `Gagal mengalokasikan box arsip: ${boksErr?.message || 'Kesalahan kapasitas box'}` },
         { status: 500 }
       )
     }
@@ -350,7 +350,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 9.1 & 10. Simpan Relasi Multi-Boks dan Lampiran secara paralel agar upload lebih cepat
+    // 9.1 & 10. Simpan Relasi Multi-Box dan Lampiran secara paralel agar upload lebih cepat
     const postInsertTasks: Promise<unknown>[] = []
 
     if (allocatedBoks.detailAlokasi && allocatedBoks.detailAlokasi.length > 0) {
@@ -414,7 +414,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif dan dialokasikan ke Boks ${allocatedBoks.nomor_boks}.`,
+      message: `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif dan dialokasikan ke Box ${allocatedBoks.nomor_boks}.`,
       dokumen: newDoc,
       boks: allocatedBoks,
     })
