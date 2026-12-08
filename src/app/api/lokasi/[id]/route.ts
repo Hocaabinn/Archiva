@@ -40,7 +40,7 @@ export async function PATCH(
     }
 
     const body = await req.json()
-    const { nama, kode, status, parent_id } = body
+    const { nama, kode, status, parent_id, kapasitas_boks } = body
     const admin = createAdminClient()
 
     // 1. Cek keberadaan lokasi
@@ -80,6 +80,13 @@ export async function PATCH(
       }
       dbPayload.status = status
       metaPayload.status = status
+    }
+
+    if (kapasitas_boks !== undefined) {
+      const cap = parseInt(String(kapasitas_boks), 10)
+      if (!Number.isNaN(cap) && cap >= 1) {
+        metaPayload.kapasitas_boks = cap
+      }
     }
 
     // Update parent jika ada perubahan induk (dan sesuaikan tingkat)
@@ -157,6 +164,9 @@ export async function PATCH(
       ...updatedRow,
       kode: updatedRow.kode || finalMeta.kode || currentMeta.kode || 'LOC',
       status: updatedRow.status || finalMeta.status || currentMeta.status || 'Aktif',
+      ...(finalMeta.kapasitas_boks || currentMeta.kapasitas_boks
+        ? { kapasitas_boks: finalMeta.kapasitas_boks || currentMeta.kapasitas_boks }
+        : {}),
     }
 
     return NextResponse.json({
@@ -236,7 +246,7 @@ export async function DELETE(
       )
     }
 
-    // 3. Cek apakah ada boks yang terikat pada rak_id ini (jika tingkat Rak)
+    // 3. Cek apakah ada box yang terikat pada rak_id ini (jika tingkat Rak)
     if (lok.tingkat === 'Rak') {
       const { data: boksItems, error: boksErr } = await admin
         .from('boks')
@@ -248,10 +258,10 @@ export async function DELETE(
       }
 
       if (boksItems && boksItems.length > 0) {
-        const boksNums = boksItems.map((b: any) => `Boks ${b.nomor_boks}`).join(', ')
+        const boksNums = boksItems.map((b: any) => `Box ${b.nomor_boks}`).join(', ')
         return NextResponse.json(
           {
-            error: `Penghapusan Ditolak: Rak "${lok.nama}" masih memuat ${boksItems.length} boks arsip (${boksNums}). Pindahkan boks ke rak lain terlebih dahulu, atau pilih opsi "Nonaktifkan".`,
+            error: `Penghapusan Ditolak: Rak "${lok.nama}" masih memuat ${boksItems.length} box arsip (${boksNums}). Pindahkan box ke rak lain terlebih dahulu, atau pilih opsi "Nonaktifkan".`,
           },
           { status: 400 }
         )
