@@ -249,7 +249,7 @@ function VerifikasiTransferContent() {
       showToast(
         'success',
         `Berkas ${acceptItem.dokumen.kode_arsip} Berhasil Diverifikasi!`,
-        `Status beralih ke Inaktif, file dipindahkan ke arsip-inaktif, boks dialokasikan di ${data.alokasiBoks?.nomorBoks || 'Boks Inaktif'}.`
+        `Status beralih ke Inaktif, file dipindahkan ke arsip-inaktif, box dialokasikan di ${data.alokasiBoks?.nomorBoks || 'Box Inaktif'}.`
       )
 
       setAcceptItem(null)
@@ -348,7 +348,7 @@ function VerifikasiTransferContent() {
               Verifikasi Dokumen Transfer Inaktif
             </h1>
             <p className="text-sm text-[#4B5163]">
-              Cocokkan fisik berkas yang diserahkan PIC Arsip Aktif dengan memindai Barcode/QR Kode Arsip SIG. Konfirmasi penerimaan untuk mengubah status menjadi Inaktif dan mengalokasikan boks inaktif otomatis.
+              Cocokkan fisik berkas yang diserahkan PIC Arsip Aktif dengan memindai Barcode/QR Kode Arsip SIG. Konfirmasi penerimaan untuk mengubah status menjadi Inaktif dan mengalokasikan box inaktif otomatis.
             </p>
           </div>
 
@@ -589,7 +589,7 @@ function VerifikasiTransferContent() {
                 <p>1. Status dokumen beralih menjadi <strong>Inaktif</strong>.</p>
                 <p>2. Berkas digital dipindahkan dari bucket <code>arsip-aktif</code> ke <code>arsip-inaktif</code>.</p>
                 <p>3. Lokasi fisik ditempatkan di <strong>Gudang Inaktif (Rak Inaktif 01)</strong>.</p>
-                <p>4. Alokasi nomor boks inaktif otomatis berkapasitas 500 lembar.</p>
+                <p>4. Alokasi nomor box inaktif otomatis.</p>
               </div>
 
               <div>
@@ -631,7 +631,7 @@ function VerifikasiTransferContent() {
                 ) : (
                   <>
                     <CheckCircle2 className="h-4 w-4" />
-                    Terima &amp; Alokasikan Boks
+                    Terima &amp; Alokasikan Box
                   </>
                 )}
               </button>
