@@ -570,7 +570,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
     'w-full rounded-lg border border-[#E3E6F0] bg-white px-3.5 py-2.5 text-sm text-[#1F2333] placeholder:text-[#A5ABBC] focus:border-[#3BA4E8] focus:outline-none focus:ring-2 focus:ring-[#3BA4E8]/15'
 
   const metaRows: { icon: React.ComponentType<{ className?: string }>; label: string; value: React.ReactNode }[] = [
-    { icon: User, label: 'Pengunggah (PIC Unit)', value: doc.pemilik_nama },
+    { icon: User, label: 'PIC Arsip Aktif', value: doc.pemilik_nama },
     { icon: User, label: 'Pemegang Saat Ini', value: doc.pemegang_nama },
     { icon: MapPin, label: 'Lokasi Fisik', value: doc.lokasi_saat_ini },
     { icon: Calendar, label: 'Tanggal Dokumen', value: formatTanggal(doc.tanggal_dokumen, 'long') },
@@ -1431,10 +1431,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
                       <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-[#BCE1F9] bg-[#F8FBFE] px-4 py-5 text-center transition-colors hover:border-[#3BA4E8] hover:bg-[#F3FAFF]">
                         <Upload className="h-5 w-5 text-[#3BA4E8]" />
                         <span className="text-sm font-medium text-[#1E86C8]">Pilih berkas pengganti</span>
-                        <span className="text-xs text-[#8A90A2]">PDF, XLSX, XLS, CSV, PNG, atau JPG</span>
+                        <span className="text-xs text-[#8A90A2]">Hanya PDF</span>
                         <input
                           type="file"
-                          accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg"
+                          accept=".pdf,application/pdf"
                           className="sr-only"
                           onChange={(e) => setEditFile(e.target.files?.[0] || null)}
                         />
