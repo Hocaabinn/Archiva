@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * PATCH /api/boks/[id]
- * Superadmin mengedit nomor boks atau kapasitas maksimal boks (Blueprint 3.5 & RENCANA-MIGRASI M5)
+ * Superadmin mengedit nomor box atau kapasitas maksimal box (Blueprint 3.5 & RENCANA-MIGRASI M5)
  */
 export async function PATCH(
   request: NextRequest,
@@ -31,38 +31,30 @@ export async function PATCH(
       .eq('id', user.id)
       .single()
 
-    // Hanya Superadmin yang boleh mengedit boks
+    // Hanya Superadmin yang boleh mengedit box
     if (profile?.role !== 'superadmin') {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak mengedit data Boks Arsip.' },
+        { error: 'Akses Ditolak: Hanya Superadmin yang berhak mengedit data Box Arsip.' },
         { status: 403 }
       )
     }
 
     const body = await request.json()
-    const { nomor_boks, kapasitas_maks_lembar, status } = body
+    const { nomor_boks, status } = body
 
     const updatePayload: Record<string, unknown> = {}
 
     if (nomor_boks !== undefined) {
       const cleanNomor = String(nomor_boks).trim()
       if (!cleanNomor) {
-        return NextResponse.json({ error: 'Nomor boks tidak boleh kosong.' }, { status: 400 })
+        return NextResponse.json({ error: 'Nomor box tidak boleh kosong.' }, { status: 400 })
       }
       updatePayload.nomor_boks = cleanNomor
     }
 
-    if (kapasitas_maks_lembar !== undefined) {
-      const cap = parseInt(kapasitas_maks_lembar, 10)
-      if (isNaN(cap) || cap <= 0) {
-        return NextResponse.json({ error: 'Kapasitas maksimal boks harus bilangan bulat positif.' }, { status: 400 })
-      }
-      updatePayload.kapasitas_maks_lembar = cap
-    }
-
     if (status !== undefined) {
       if (!['Aktif', 'Penuh'].includes(status)) {
-        return NextResponse.json({ error: 'Status boks harus Aktif atau Penuh.' }, { status: 400 })
+        return NextResponse.json({ error: 'Status box harus Aktif atau Penuh.' }, { status: 400 })
       }
       updatePayload.status = status
     }
@@ -73,7 +65,7 @@ export async function PATCH(
 
     const admin = createAdminClient()
 
-    // Update data boks
+    // Update data box
     const { data: updatedBoks, error: updateErr } = await admin
       .from('boks')
       .update(updatePayload)
@@ -82,10 +74,10 @@ export async function PATCH(
       .single()
 
     if (updateErr || !updatedBoks) {
-      return NextResponse.json({ error: updateErr?.message || 'Boks tidak ditemukan.' }, { status: 500 })
+      return NextResponse.json({ error: updateErr?.message || 'Box tidak ditemukan.' }, { status: 500 })
     }
 
-    // Jika nomor_boks diubah, terbitkan QR code baru untuk boks
+    // Jika nomor_boks diubah, terbitkan QR code baru untuk box
     if (nomor_boks !== undefined) {
       const newQrPath = await generateAndUploadBoksQR(updatedBoks.id, updatedBoks.nomor_boks)
       if (newQrPath) {
@@ -98,12 +90,12 @@ export async function PATCH(
     await admin.from('log_aktivitas').insert({
       user_id: user.id,
       aksi: 'edit_boks',
-      keterangan: `Superadmin mengubah boks id "${id}" -> ${JSON.stringify(updatePayload)}`,
+      keterangan: `Superadmin mengubah box id "${id}" -> ${JSON.stringify(updatePayload)}`,
     })
 
     return NextResponse.json({
       success: true,
-      message: 'Data boks berhasil diperbarui.',
+      message: 'Data box berhasil diperbarui.',
       data: updatedBoks,
     })
   } catch (err: unknown) {

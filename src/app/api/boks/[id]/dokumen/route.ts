@@ -10,7 +10,7 @@ interface Params {
 
 /**
  * GET /api/boks/[id]/dokumen
- * Mengambil daftar dokumen yang menempati boks ini beserta jumlah lembar dokumen di dalam boks (Aturan M9)
+ * Mengambil daftar dokumen yang menempati box ini beserta jumlah lembar dokumen di dalam box (Aturan M9)
  */
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
@@ -19,7 +19,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     const { id } = await params
     const admin = createAdminClient()
 
-    // 1. Ambil dari relasi multi-boks (dokumen_boks)
+    // 1. Ambil dari relasi multi-box (dokumen_boks)
     const { data: dboksList, error: errDboks } = await admin
       .from('dokumen_boks')
       .select(`
