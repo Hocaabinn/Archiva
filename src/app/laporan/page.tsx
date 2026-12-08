@@ -247,7 +247,7 @@ function LaporanContent() {
               Laporan Rekapitulasi Arsip per Lokasi
             </h1>
             <p className="text-sm text-[#4B5163]">
-              Pengelompokan berkas arsip per boks di dalam rak fisik terpilih, kapasitas lembar, serta ekspor resmi PDF dan Excel/CSV.
+              Pengelompokan berkas arsip per box di dalam rak fisik terpilih, jumlah dokumen, serta ekspor resmi PDF dan Excel/CSV.
             </p>
           </div>
 
@@ -457,8 +457,8 @@ function LaporanContent() {
         </div>
 
         <div className="rounded-xl border border-[#CBD7E3] bg-white p-3.5 shadow-2xs space-y-1">
-          <span className="text-[10px] uppercase font-bold text-[#6B7185]">Total Boks</span>
-          <p className="text-base font-bold text-[#1F2333] font-mono">{statistik.totalBoks} Boks</p>
+          <span className="text-[10px] uppercase font-bold text-[#6B7185]">Total Box</span>
+          <p className="text-base font-bold text-[#1F2333] font-mono">{statistik.totalBoks} Box</p>
         </div>
 
         <div className="rounded-xl border border-[#CBD7E3] bg-white p-3.5 shadow-2xs space-y-1">
@@ -471,31 +471,6 @@ function LaporanContent() {
           <p className="text-base font-bold text-[#1F2333] font-mono">{statistik.totalTerisiLembar} Lembar</p>
         </div>
 
-        <div className="rounded-xl border border-[#CBD7E3] bg-white p-3.5 shadow-2xs space-y-1">
-          <span className="text-[10px] uppercase font-bold text-[#6B7185]">Kapasitas Total</span>
-          <p className="text-base font-bold text-[#4B5163] font-mono">{statistik.totalKapasitasLembar} Lembar</p>
-        </div>
-
-        <div className="rounded-xl border border-[#CBD7E3] bg-white p-3.5 shadow-2xs space-y-1">
-          <span className="text-[10px] uppercase font-bold text-[#6B7185]">Okupansi Rak</span>
-          <div className="flex items-center gap-2">
-            <span
-              className={`text-sm font-bold font-mono ${
-                statistik.persentaseOkupansi >= 80 ? 'text-[#D64545]' : 'text-[#2F9E5B]'
-              }`}
-            >
-              {statistik.persentaseOkupansi}%
-            </span>
-            <div className="flex-1 h-1.5 bg-[#E5E7EB] rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full ${
-                  statistik.persentaseOkupansi >= 80 ? 'bg-[#D64545]' : 'bg-[#2F9E5B]'
-                }`}
-                style={{ width: `${statistik.persentaseOkupansi}%` }}
-              />
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* FEEDBACK ERROR JIKA TERJADI */}
@@ -506,7 +481,7 @@ function LaporanContent() {
         </div>
       )}
 
-      {/* TABEL DATA LAPORAN GROUPING PER BOKS */}
+      {/* TABEL DATA LAPORAN GROUPING PER BOX */}
       <div className="space-y-4">
         {loadingData ? (
           <div className="py-24 rounded-xl border border-[#ECEEF5] bg-white flex flex-col items-center justify-center gap-3 text-[#6B7185]">
@@ -523,15 +498,15 @@ function LaporanContent() {
           </div>
         ) : (
           filteredBoksGroups.map((boks) => {
-            const isFull = boks.status_boks === 'Penuh' || boks.persentase_terisi >= 100
-            const isNearFull = boks.persentase_terisi >= 80
+            const isFull = boks.status_boks === 'Penuh'
+            const isNearFull = false
 
             return (
               <div
                 key={boks.boks_id}
                 className="rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden transition-all"
               >
-                {/* Header Grup Boks Sesuai Spesifikasi */}
+                {/* Header Grup Box Sesuai Spesifikasi */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 bg-[#F0F5FA] border-b border-[#CBD7E3]">
                   <div className="flex items-center gap-3 flex-wrap">
                     <div className="flex items-center gap-2">
@@ -539,7 +514,7 @@ function LaporanContent() {
                         <Archive className="h-4 w-4" />
                       </span>
                       <span className="text-sm font-bold text-[#1E3A5F] uppercase font-mono tracking-wide">
-                        BOKS {boks.nomor_boks}
+                        BOX {boks.nomor_boks}
                       </span>
                     </div>
 
@@ -560,33 +535,14 @@ function LaporanContent() {
                     </span>
                   </div>
 
-                  {/* Progres Kapasitas Lembar Boks (Misal: 350 / 500 Lembar) */}
-                  <div className="flex items-center gap-3 self-end sm:self-auto">
-                    <div className="text-right">
-                      <span className="block text-xs font-bold text-[#1F2333] font-mono">
-                        {boks.jumlah_lembar_terisi} / {boks.kapasitas_maks_lembar} Lembar
-                      </span>
-                      <span className="block text-[10px] text-[#6B7185]">
-                        Okupansi Boks: {boks.persentase_terisi}%
-                      </span>
-                    </div>
-
-                    <div className="w-24 h-2 bg-[#D1D5DB] rounded-full overflow-hidden shrink-0">
-                      <div
-                        className={`h-full rounded-full ${
-                          isFull
-                            ? 'bg-[#D64545]'
-                            : isNearFull
-                            ? 'bg-[#F59E0B]'
-                            : 'bg-[#10B981]'
-                        }`}
-                        style={{ width: `${boks.persentase_terisi}%` }}
-                      />
-                    </div>
+                  <div className="text-right self-end sm:self-auto">
+                    <span className="block text-xs font-bold text-[#1F2333] font-mono">
+                      {boks.dokumen_list.length} dokumen
+                    </span>
                   </div>
                 </div>
 
-                {/* Tabel Berkas di dalam Boks */}
+                {/* Tabel Berkas di dalam Box */}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] uppercase border-b border-[#ECEEF5]">
@@ -605,7 +561,7 @@ function LaporanContent() {
                       {boks.dokumen_list.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="py-4 text-center text-[#8A90A2] italic">
-                            Belum ada dokumen yang teralokasi di boks ini.
+                            Belum ada dokumen yang teralokasi di box ini.
                           </td>
                         </tr>
                       ) : (
