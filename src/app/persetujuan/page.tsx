@@ -319,7 +319,7 @@ function VerifikasiContent() {
                   <span className="font-bold text-[#0284C7]">{modalAction.item.jumlah_halaman} lembar</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#0369A1] font-medium">PIC Pengentri:</span>
+                  <span className="text-[#0369A1] font-medium">PIC Arsip Aktif:</span>
                   <span className="text-[#0F172A] font-semibold">{modalAction.item.pengaju_nama}</span>
                 </div>
               </div>
@@ -525,7 +525,7 @@ function VerifikasiContent() {
                       {item.judul}
                     </h2>
                     <div className="text-xs text-[#64748B] flex items-center gap-3 flex-wrap">
-                      <span>Pengentri: <strong className="text-[#0F172A]">{item.pengaju_nama}</strong></span>
+                      <span>PIC Arsip Aktif: <strong className="text-[#0F172A]">{item.pengaju_nama}</strong></span>
                       {item.nomor_ppl && <span>No. Payment: <strong className="font-mono text-[#0284C7]">{item.nomor_ppl}</strong></span>}
                       {item.nomor_dokumen && <span>Doc Voucher: <strong className="font-mono text-[#0284C7]">{item.nomor_dokumen}</strong></span>}
                       <span>Lokasi: {item.lokasi_saat_ini}</span>
