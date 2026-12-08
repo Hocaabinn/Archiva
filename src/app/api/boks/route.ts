@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * GET /api/boks
- * Mengambil daftar seluruh Boks Arsip beserta info Rak dan Lokasinya
+ * Mengambil daftar seluruh Box Arsip beserta info Rak dan Lokasinya
  */
 export async function GET() {
   try {
@@ -16,7 +16,7 @@ export async function GET() {
     const { data: boksList, error } = await admin
       .from('boks')
       .select(`
-        id, nomor_boks, rak_id, kapasitas_maks_lembar, jumlah_lembar_terisi, qr_path, status, created_at,
+        id, nomor_boks, rak_id, qr_path, status, created_at,
         rak:rak_id ( id, nama, tingkat, parent_id )
       `)
       .order('nomor_boks', { ascending: true })
