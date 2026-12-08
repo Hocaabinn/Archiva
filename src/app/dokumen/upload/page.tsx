@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
 import { playNotifSound } from '@/lib/notif-sound'
+import type { ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
 import {
   ArrowLeft,
   FileText,
@@ -34,8 +35,6 @@ interface UnitInfo {
   kode_perusahaan: string
 }
 
-const FORM_STORAGE_KEY = 'archiva_form_upload_draft'
-
 export default function UploadDokumenPage() {
   const router = useRouter()
   const [currentUserRole, setCurrentUserRole] = useState<UserRole | null>(null)
@@ -48,14 +47,15 @@ export default function UploadDokumenPage() {
   const [judul, setJudul] = useState('')
   const [kategoriId, setKategoriId] = useState('')
   const [tanggalDokumen, setTanggalDokumen] = useState(() => new Date().toISOString().slice(0, 10))
-  const [tahunDokumenInput, setTahunDokumenInput] = useState(() => new Date().getFullYear().toString())
+  const [tahunDokumenInput, setTahunDokumenInput] = useState('')
   const [docVoucherInput, setDocVoucherInput] = useState('')
-  const [jumlahHalaman, setJumlahHalaman] = useState<number | ''>(1)
+  const [jumlahHalaman, setJumlahHalaman] = useState<number | ''>('')
 
   // Nomor Payment / PPL (1 field utama untuk SIG)
   const [nomorPpl, setNomorPpl] = useState('')
   const [isNonPayment, setIsNonPayment] = useState(false)
-  const [autoDetectStatus, setAutoDetectStatus] = useState<'idle' | 'found' | 'not_found'>('idle')
+  const [autoDetectStatus, setAutoDetectStatus] = useState<'idle' | 'reading' | 'found' | 'not_found'>('idle')
+  const [kodePerusahaanBerkas, setKodePerusahaanBerkas] = useState('')
   const [nomorDokumenNonPayment, setNomorDokumenNonPayment] = useState('')
 
   // Field Form Opsional
@@ -77,9 +77,14 @@ export default function UploadDokumenPage() {
   const [cameraError, setCameraError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const bacaKeRef = useRef(0)
+  const [formKey, setFormKey] = useState(0)
+  const [peringatanBerkas, setPeringatanBerkas] = useState('')
+  const [peringatanLampiran, setPeringatanLampiran] = useState('')
 
   // Hitung Token Kode Arsip Otomatis (R.03)
-  const tahunDokumen = tahunDokumenInput.trim() || (tanggalDokumen ? tanggalDokumen.slice(0, 4) : new Date().getFullYear().toString())
+  const tahunDokumen = tahunDokumenInput.trim()
+  const displayTahun = tahunDokumen || '____'
   const kodePerusahaan = unitInfo.kode_perusahaan || '2000'
   const displayPayment = nomorPpl.trim() ? nomorPpl.trim() : '__________'
   const displayDocVoucher = docVoucherInput.trim() ? docVoucherInput.trim() : '__________'
@@ -128,27 +133,6 @@ export default function UploadDokumenPage() {
           setKategoriId(katsRes.data[0].id)
         }
 
-        // Pulihkan draf formulir dari localStorage jika ada (mencegah data hilang saat refresh)
-        try {
-          const savedDraft = localStorage.getItem(FORM_STORAGE_KEY)
-          if (savedDraft) {
-            const parsed = JSON.parse(savedDraft)
-            if (parsed.judul) setJudul(parsed.judul)
-            if (parsed.kategoriId) setKategoriId(parsed.kategoriId)
-            if (parsed.tanggalDokumen) setTanggalDokumen(parsed.tanggalDokumen)
-            if (parsed.tahunDokumenInput) setTahunDokumenInput(parsed.tahunDokumenInput)
-            if (parsed.docVoucherInput) setDocVoucherInput(parsed.docVoucherInput)
-            if (parsed.jumlahHalaman !== undefined && parsed.jumlahHalaman !== '') setJumlahHalaman(parsed.jumlahHalaman)
-            if (parsed.nomorPpl) setNomorPpl(parsed.nomorPpl)
-            if (parsed.isNonPayment !== undefined) setIsNonPayment(parsed.isNonPayment)
-            if (parsed.nomorDokumenNonPayment) setNomorDokumenNonPayment(parsed.nomorDokumenNonPayment)
-            if (parsed.penandatangan) setPenandatangan(parsed.penandatangan)
-            if (parsed.deskripsi) setDeskripsi(parsed.deskripsi)
-            if (parsed.selectedLokasi) setSelectedLokasi(parsed.selectedLokasi)
-          }
-        } catch (e) {
-          console.warn('Gagal memulihkan draf form upload:', e)
-        }
       } catch (err) {
         console.error('Gagal inisialisasi form upload:', err)
         setErrorMsg('Gagal memuat parameter entri dokumen dari server.')
@@ -159,46 +143,6 @@ export default function UploadDokumenPage() {
 
     init()
   }, [router])
-
-  // Simpan otomatis isi formulir ke localStorage saat pengguna mengetik/mengubah field (Auto-save on edit)
-  useEffect(() => {
-    if (loadingInitial) return
-
-    const draftData = {
-      judul,
-      kategoriId,
-      tanggalDokumen,
-      tahunDokumenInput,
-      docVoucherInput,
-      jumlahHalaman,
-      nomorPpl,
-      isNonPayment,
-      nomorDokumenNonPayment,
-      penandatangan,
-      deskripsi,
-      selectedLokasi,
-    }
-
-    try {
-      localStorage.setItem(FORM_STORAGE_KEY, JSON.stringify(draftData))
-    } catch (e) {
-      console.warn('Gagal menyimpan draf formulir:', e)
-    }
-  }, [
-    loadingInitial,
-    judul,
-    kategoriId,
-    tanggalDokumen,
-    tahunDokumenInput,
-    docVoucherInput,
-    jumlahHalaman,
-    nomorPpl,
-    isNonPayment,
-    nomorDokumenNonPayment,
-    penandatangan,
-    deskripsi,
-    selectedLokasi,
-  ])
 
   // Camera Scanner Handler (MediaDevices getUserMedia)
   const startCamera = async () => {
@@ -260,89 +204,89 @@ export default function UploadDokumenPage() {
     return parts.length > 0 ? parts.join(' | ') : ''
   }
 
+  // Kembalikan seluruh isian ke kondisi awal (tombol Kosongkan dan setelah upload berhasil)
+  const resetForm = () => {
+    setJudul('')
+    setKategoriId(kategoriList[0]?.id || '')
+    setNomorPpl('')
+    setDocVoucherInput('')
+    setIsNonPayment(false)
+    setNomorDokumenNonPayment('')
+    setAutoDetectStatus('idle')
+    setKodePerusahaanBerkas('')
+    setJumlahHalaman('')
+    setTanggalDokumen(new Date().toISOString().slice(0, 10))
+    setTahunDokumenInput('')
+    setPenandatangan('')
+    setDeskripsi('')
+    setSelectedFile(null)
+    setLampiranFiles([])
+    setSelectedLokasi(null)
+    setErrorMsg(null)
+    setPeringatanBerkas('')
+    setPeringatanLampiran('')
+    bacaKeRef.current += 1 // abaikan hasil baca berkas yang masih berjalan
+    setFormKey((k) => k + 1) // pasang ulang form: pilihan lokasi dan input berkas ikut kosong
+  }
+
   // File Upload Handlers
   const processMainFile = async (file: File) => {
+    setPeringatanBerkas('')
     const fileNameLower = file.name.toLowerCase()
-    const allowedExtensions = ['.pdf', '.xlsx', '.xls', '.csv']
-    const isAllowedExt = allowedExtensions.some((ext) => fileNameLower.endsWith(ext))
-    const isAllowedMime =
-      file.type === 'application/pdf' ||
-      file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
-      file.type === 'application/vnd.ms-excel' ||
-      file.type === 'text/csv'
-
-    if (!isAllowedExt && !isAllowedMime) {
-      setErrorMsg('Berkas dokumen utama harus berformat PDF atau Excel (.xlsx, .xls, .csv).')
+    if (!fileNameLower.endsWith('.pdf')) {
+      setErrorMsg('Berkas dokumen utama harus berformat PDF.')
       return
     }
     if (file.size > 25 * 1024 * 1024) {
       setErrorMsg('Ukuran berkas utama melebihi batas maksimal 25 MB.')
       return
     }
+    // Ganti berkas: buang hasil bacaan berkas sebelumnya
+    if (selectedFile) {
+      setTahunDokumenInput('')
+      setNomorPpl('')
+      setDocVoucherInput('')
+      setJudul('')
+      setJumlahHalaman('')
+    }
+    setAutoDetectStatus('idle')
+    setKodePerusahaanBerkas('')
     setSelectedFile(file)
     setErrorMsg(null)
 
-    // Otomatis hitung jumlah halaman jika berkas PDF (bisa diubah manual oleh user)
-    if (fileNameLower.endsWith('.pdf')) {
-      try {
-        const arrayBuffer = await file.arrayBuffer()
-        const { PDFDocument } = await import('pdf-lib')
-        const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true })
-        const pagesCount = pdfDoc.getPageCount()
-        if (pagesCount > 0) {
-          setJumlahHalaman(pagesCount)
-        }
-      } catch (pdfErr) {
-        console.warn('Gagal membaca jumlah halaman PDF secara otomatis:', pdfErr)
-      }
-    } else {
-      // Untuk Excel/Spreadsheet default 1 lembar (dapat disesuaikan manual oleh PIC)
-      if (!jumlahHalaman || Number(jumlahHalaman) <= 0) {
-        setJumlahHalaman(1)
-      }
+    // Dari isi berkas dibaca: tahun, kode perusahaan, no. payment, doc voucher, judul, jumlah halaman.
+    // Field lain tetap diisi manual.
+    let extracted: ExtractedDocMetadata = {}
+    setAutoDetectStatus('reading')
+    const bacaKe = ++bacaKeRef.current
+    try {
+      const extractFd = new FormData()
+      extractFd.append('file', file)
+      const extractRes = await fetch('/api/dokumen/ekstrak-metadata', {
+        method: 'POST',
+        body: extractFd,
+      })
+      if (extractRes.ok) extracted = await extractRes.json()
+    } catch (err) {
+      console.warn('Gagal membaca isi berkas:', err)
     }
 
-    // Otomatis deteksi Nomor Payment (10 digit) & Doc Voucher (10 digit) dari nama file
-    const sigMatch = file.name.match(/(\d{4})_(\d{4})_(\d{10})_(\d{10})/)
-    const tenDigitMatches = file.name.match(/\d{10}/g) || []
-    if (sigMatch) {
+    // Formulir sudah dikosongkan atau berkas diganti saat masih membaca
+    if (bacaKe !== bacaKeRef.current) return
+
+    if (extracted.judul) setJudul(extracted.judul)
+    if (extracted.jumlahHalaman) setJumlahHalaman(extracted.jumlahHalaman)
+    if (extracted.tahun) setTahunDokumenInput(extracted.tahun)
+    if (extracted.nomorPpl) setNomorPpl(extracted.nomorPpl)
+    if (extracted.docVoucher) setDocVoucherInput(extracted.docVoucher)
+    // Kode perusahaan tetap dari Master Organisasi; hasil bacaan hanya untuk dicocokkan
+    setKodePerusahaanBerkas(extracted.kodePerusahaan || '')
+
+    if (extracted.nomorPpl || extracted.docVoucher) {
       setIsNonPayment(false)
-      setNomorPpl(sigMatch[3])
-      setDocVoucherInput(sigMatch[4])
-      setAutoDetectStatus('found')
-    } else if (tenDigitMatches.length >= 2 && tenDigitMatches[0] && tenDigitMatches[1]) {
-      setIsNonPayment(false)
-      setNomorPpl(tenDigitMatches[0])
-      setDocVoucherInput(tenDigitMatches[1])
       setAutoDetectStatus('found')
     } else {
-      setIsNonPayment(true)
-      if (!nomorDokumenNonPayment.trim()) {
-        const cleanDocNo = file.name
-          .replace(/\.[^/.]+$/, '')
-          .replace(/[^a-zA-Z0-9/_-]+/g, '-')
-          .replace(/^-+|-+$/g, '')
-          .toUpperCase()
-        setNomorDokumenNonPayment(cleanDocNo || `DOC-${Date.now()}`)
-      }
       setAutoDetectStatus('not_found')
-    }
-
-    // Otomatis isi judul dari nama berkas yang bersih setiap kali file diunggah
-    const cleanTitle = file.name
-      .replace(/\.[^/.]+$/, '')
-      .replace(/[_-]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .replace(/\b\w/g, (l) => l.toUpperCase())
-    const resolvedTitle = cleanTitle || file.name
-    setJudul(resolvedTitle)
-
-    // Otomatis buatkan deskripsi jika belum diisi manual
-    if (!deskripsi.trim()) {
-      const detectedPpl = sigMatch ? sigMatch[3] : (tenDigitMatches.length >= 2 && tenDigitMatches[0] ? tenDigitMatches[0] : nomorPpl)
-      const autoText = generateAutoDeskripsi(file, resolvedTitle, kategoriId, detectedPpl)
-      setDeskripsi(autoText)
     }
   }
 
@@ -353,38 +297,30 @@ export default function UploadDokumenPage() {
   }
 
   const handleLampiranChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      const allowedTypes = [
-        'application/pdf',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'image/jpeg',
-        'image/png',
-      ]
-      const newFiles: File[] = []
-      let totalSize = lampiranFiles.reduce((acc, f) => acc + f.size, 0)
+    const files = Array.from(e.target.files || [])
+    e.target.value = '' // supaya berkas yang sama bisa dipilih lagi
+    if (files.length === 0) return
 
-      for (let i = 0; i < e.target.files.length; i++) {
-        const file = e.target.files[i]
-        if (!allowedTypes.includes(file.type)) {
-          setErrorMsg(`Format berkas "${file.name}" tidak didukung. Lampiran harus PDF, XLSX, DOCX, JPG, atau PNG.`)
-          return
-        }
-        totalSize += file.size
-        if (totalSize > 25 * 1024 * 1024) {
-          setErrorMsg('Total seluruh berkas lampiran tidak boleh melebihi batas sistem 25 MB.')
-          return
-        }
-        newFiles.push(file)
-      }
-
-      setLampiranFiles((prev) => [...prev, ...newFiles])
-      setErrorMsg(null)
+    const salah = files.find((f) => !/\.(pdf|jpe?g|png)$/i.test(f.name))
+    if (salah) {
+      setPeringatanLampiran(`Berkas "${salah.name}" ditolak. Lampiran harus PDF, JPG, JPEG, atau PNG.`)
+      return
     }
+    const total = [...lampiranFiles, ...files].reduce((acc, f) => acc + f.size, 0)
+    if (total > 25 * 1024 * 1024) {
+      setPeringatanLampiran(
+        `Ditolak: total lampiran menjadi ${(total / (1024 * 1024)).toFixed(1)} MB, melebihi batas 25 MB.`
+      )
+      return
+    }
+
+    setLampiranFiles((prev) => [...prev, ...files])
+    setPeringatanLampiran('')
   }
 
   const removeLampiran = (index: number) => {
     setLampiranFiles((prev) => prev.filter((_, i) => i !== index))
+    setPeringatanLampiran('')
   }
 
   // Submit Handler
@@ -401,11 +337,16 @@ export default function UploadDokumenPage() {
       return
     }
     if (!selectedFile) {
-      setErrorMsg('Berkas utama dokumen wajib diunggah (format PDF atau Excel .xlsx/.xls).')
+      setErrorMsg('Berkas utama dokumen wajib diunggah (format PDF).')
       return
     }
     if (!jumlahHalaman || Number(jumlahHalaman) <= 0) {
       setErrorMsg('Jumlah halaman (lembar fisik) wajib diisi dengan angka minimal 1 untuk alokasi box.')
+      return
+    }
+
+    if (!/^\d{4}$/.test(tahunDokumen)) {
+      setErrorMsg('Tahun dokumen wajib diisi 4 digit.')
       return
     }
 
@@ -469,12 +410,7 @@ export default function UploadDokumenPage() {
         throw new Error(data.error || 'Terjadi kesalahan saat mendaftarkan dokumen.')
       }
 
-      // Hapus draf dari localStorage setelah dokumen berhasil didaftarkan
-      try {
-        localStorage.removeItem(FORM_STORAGE_KEY)
-      } catch (e) {
-        // Abaikan
-      }
+      resetForm()
 
       // Bunyikan suara notifikasi saat upload berhasil
       playNotifSound()
@@ -622,6 +558,8 @@ export default function UploadDokumenPage() {
           </div>
         )}
 
+        {/* Hanya kartu preview kode yang menempel di bawah topbar saat di-scroll (layar md ke atas) */}
+        <div className="md:sticky md:top-16 z-10 bg-[#F7F8FC] md:-my-3 md:py-3">
         {/* KARTU PREVIEW KODE ARSIP OTOMATIS (SIG) - BIRU LANGIT & PUTIH */}
         <div className="border border-[#BAE6FD] bg-linear-to-b from-[#F0F9FF] to-[#E0F2FE]/50 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#BAE6FD] pb-3">
@@ -657,7 +595,7 @@ export default function UploadDokumenPage() {
                   )
                 ) : (
                   <>
-                    <span className="text-[#0284C7]">{tahunDokumen}</span>
+                    <span className={tahunDokumen ? 'text-[#0284C7]' : 'text-[#E11D48] font-bold'}>{displayTahun}</span>
                     <span className="text-[#94A3B8]">_</span>
                     <span className="text-[#0369A1]">{kodePerusahaan}</span>
                     <span className="text-[#94A3B8]">_</span>
@@ -686,7 +624,7 @@ export default function UploadDokumenPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-[11px] font-mono">
               <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
                 <span className="text-[#64748B] block text-[10px]">1. Tahun Dokumen</span>
-                <span className="font-bold text-[#0284C7] text-xs">{tahunDokumen}</span>
+                <span className="font-bold text-[#0284C7] text-xs">{tahunDokumen || '(Wajib diisi)'}</span>
                 <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input Manual)</span>
               </div>
               <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
@@ -711,9 +649,11 @@ export default function UploadDokumenPage() {
             </div>
           )}
         </div>
+        </div>
 
         {/* FORMULIR PENDAFTARAN DOKUMEN - BERSIH PUTIH & BIRU LANGIT */}
         <form
+          key={formKey}
           onSubmit={handleSubmit}
           className="bg-white border border-[#BAE6FD] rounded-2xl p-6 sm:p-8 space-y-6 shadow-xs font-mono text-xs"
         >
@@ -739,10 +679,19 @@ export default function UploadDokumenPage() {
                   <Scan className="w-4 h-4 text-[#0284C7]" />
                   <span>Scan QR</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-1.5 border border-[#FCA5A5] bg-white hover:bg-[#FEF2F2] px-3.5 h-9 rounded-lg text-xs font-semibold text-[#991B1B] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Kosongkan</span>
+                </button>
               </div>
             </div>
             <p className="text-[11px] text-[#64748B] font-sans leading-relaxed">
-              Dokumen akan otomatis diverifikasi polanya, diterbitkan Doc Voucher oleh sistem, dan langsung berstatus Aktif untuk unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong>.
+              Dokumen akan otomatis diverifikasi polanya dan langsung berstatus Aktif untuk unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong>.
             </p>
           </div>
 
@@ -766,14 +715,31 @@ export default function UploadDokumenPage() {
               </label>
             </div>
 
+            {autoDetectStatus === 'reading' && (
+              <div className="px-3.5 py-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1] text-[11px] font-medium flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Membaca isi berkas... Berkas hasil scan bisa butuh sampai 1 menit.
+              </div>
+            )}
             {autoDetectStatus === 'found' && (
               <div className="px-3.5 py-2 rounded-lg border border-[#A7F3D0] bg-[#E7F6EC] text-[#2F9E5B] text-[11px] font-medium">
-                Nomor Payment / PPL &amp; Doc Voucher terdeteksi dan terisi otomatis dari file.
+                Isi berkas sudah dibaca. Periksa kembali isinya.
+                {!nomorPpl && (
+                  <span className="block text-[#B06000]">No. Payment tidak ditemukan di berkas ini. Isi manual.</span>
+                )}
+                {!docVoucherInput && (
+                  <span className="block text-[#B06000]">Doc Voucher tidak ditemukan di berkas ini. Isi manual.</span>
+                )}
+                {kodePerusahaanBerkas && kodePerusahaanBerkas !== kodePerusahaan && (
+                  <span className="block text-[#B06000]">
+                    Kode perusahaan di berkas ({kodePerusahaanBerkas}) berbeda dengan unit Anda ({kodePerusahaan}). Yang dipakai kode unit.
+                  </span>
+                )}
               </div>
             )}
             {autoDetectStatus === 'not_found' && (
               <div className="px-3.5 py-2 rounded-lg border border-[#FDE68A] bg-[#FEFCE8] text-[#B06000] text-[11px] font-medium">
-                Tidak ada Nomor Payment / Doc Voucher pada file ini — otomatis menggunakan mode Non-Payment agar dokumen tetap bisa diunggah.
+                Nomor Payment / Doc Voucher tidak terbaca dari berkas ini. Isi manual, atau centang Non-Payment untuk kontrak / sertifikat.
               </div>
             )}
 
@@ -893,7 +859,7 @@ export default function UploadDokumenPage() {
                   <span className="text-xs font-mono text-[#64748B] shrink-0 font-medium">lembar</span>
                 </div>
                 <p className="text-[10px] text-[#64748B] font-sans">
-                  Terisi otomatis saat unggah PDF, atau dapat diubah / disesuaikan manual.
+                  Terisi dari jumlah halaman PDF. Sesuaikan bila lembar fisiknya berbeda.
                 </p>
               </div>
 
@@ -991,25 +957,30 @@ export default function UploadDokumenPage() {
               </div>
             </div>
 
-            {/* UNGGAH BERKAS UTAMA (PDF / EXCEL) */}
+            {/* UNGGAH BERKAS UTAMA (PDF) */}
             <div className="space-y-2 pt-2 border-t border-[#E0F2FE]">
               <label className="block font-bold text-[#0F172A]">
-                BERKAS UTAMA DOKUMEN (PDF / EXCEL) <span className="text-red-500">*</span>
+                BERKAS UTAMA DOKUMEN (PDF) <span className="text-red-500">*</span>
               </label>
               <div
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault()
-                  if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                    processMainFile(e.dataTransfer.files[0])
+                  const files = e.dataTransfer.files
+                  if (files.length > 1) {
+                    setPeringatanBerkas(
+                      `Maksimal 1 berkas utama per dokumen. ${files.length} berkas yang Anda masukkan tidak diproses. Masukkan satu PDF saja; berkas pendukung diunggah di bagian Lampiran.`
+                    )
+                    return
                   }
+                  if (files[0]) processMainFile(files[0])
                 }}
                 className="border-2 border-dashed border-[#BAE6FD] hover:border-[#0284C7] rounded-xl p-5 text-center bg-[#F0F9FF]/40 hover:bg-[#F0F9FF] transition-all"
               >
                 <input
                   type="file"
                   id="main-file"
-                  accept=".pdf,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                  accept=".pdf,application/pdf"
                   onChange={handleMainFileChange}
                   className="hidden"
                 />
@@ -1026,13 +997,20 @@ export default function UploadDokumenPage() {
                     </div>
                   ) : (
                     <div className="text-xs font-mono text-[#64748B]">
-                      <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF / Excel</span> atau seret file ke area ini
-                      <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: PDF, XLSX, XLS, CSV (Maks. 25 MB)</span>
+                      <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF</span> atau seret file ke area ini
+                      <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 25 MB)</span>
                     </div>
                   )}
                 </label>
               </div>
             </div>
+
+            {peringatanBerkas && (
+              <div role="alert" className="flex items-start gap-2 px-3.5 py-2 rounded-lg border border-[#FDE68A] bg-[#FEFCE8] text-[#B06000] text-[11px] font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{peringatanBerkas}</span>
+              </div>
+            )}
 
             {/* UNGGAH LAMPIRAN TAMBAHAN */}
             <div className="space-y-2 pt-2">
@@ -1041,7 +1019,7 @@ export default function UploadDokumenPage() {
                   BERKAS LAMPIRAN TAMBAHAN (OPSIONAL)
                 </label>
                 <span className="text-[10px] text-[#64748B]">
-                  Maksimal total 25 MB (PDF, XLSX, DOCX, JPG, PNG)
+                  Maksimal total 25 MB (PDF, JPG, JPEG, PNG)
                 </span>
               </div>
 
@@ -1050,7 +1028,7 @@ export default function UploadDokumenPage() {
                   type="file"
                   id="lampiran-file"
                   multiple
-                  accept=".pdf,.xlsx,.docx,.jpg,.jpeg,.png"
+                  accept=".pdf,.jpg,.jpeg,.png"
                   onChange={handleLampiranChange}
                   className="hidden"
                 />
@@ -1061,6 +1039,13 @@ export default function UploadDokumenPage() {
                   <Paperclip className="w-3.5 h-3.5 text-[#0284C7]" />
                   <span>Tambah Berkas Lampiran</span>
                 </label>
+
+                {peringatanLampiran && (
+                  <div role="alert" className="flex items-start gap-2 px-3.5 py-2 rounded-lg border border-[#FDE68A] bg-[#FEFCE8] text-[#B06000] text-[11px] font-medium">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{peringatanLampiran}</span>
+                  </div>
+                )}
 
                 {lampiranFiles.length > 0 && (
                   <div className="space-y-1.5 pt-2">
@@ -1102,7 +1087,7 @@ export default function UploadDokumenPage() {
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || autoDetectStatus === 'reading'}
               className="inline-flex items-center gap-2 border border-[#0284C7] bg-[#0284C7] text-white hover:bg-[#0369A1] px-6 py-2.5 rounded-xl text-xs font-mono font-bold tracking-wider uppercase transition-colors disabled:opacity-50 shadow-sm shadow-[#0284C7]/20"
             >
               {isSubmitting ? (
