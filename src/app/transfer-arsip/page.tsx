@@ -58,7 +58,7 @@ function TransferArsipContent() {
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [filterTab, setFilterTab] = useState<'retensi' | 'semua'>('retensi')
+  const [filterTab, setFilterTab] = useState<'retensi' | 'semua'>('semua')
 
   // Modal Kirim Transfer
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
@@ -262,7 +262,9 @@ function TransferArsipContent() {
 
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || 'Gagal mengajukan transfer dokumen.')
+        setErrorMessage(data.error || 'Gagal mengajukan transfer dokumen.')
+        setIsSubmitModalOpen(false)
+        return
       }
 
       setSuccessResult({
