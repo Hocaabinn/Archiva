@@ -12,6 +12,7 @@ export interface LokasiItem {
   tingkat: 'Gedung' | 'Ruangan' | 'Rak'
   status: 'Aktif' | 'Nonaktif'
   parent_id: string | null
+  kapasitas_boks?: number
   created_at?: string
 }
 
@@ -33,6 +34,7 @@ export interface LokasiHierarchyGedung {
       nama: string
       tingkat: 'Rak'
       status: 'Aktif' | 'Nonaktif'
+      kapasitas_boks?: number
     }[]
   }[]
 }
@@ -72,6 +74,10 @@ export async function GET(req: NextRequest) {
       const resolvedKode = l.kode || meta.kode || generateFallbackCode(l)
       const resolvedStatus: 'Aktif' | 'Nonaktif' =
         (l.status as 'Aktif' | 'Nonaktif') || meta.status || 'Aktif'
+      const resolvedKapasitasBoks =
+        l.tingkat === 'Rak'
+          ? Math.max(1, Number(l.kapasitas_boks || meta.kapasitas_boks) || 5)
+          : undefined
 
       return {
         id: l.id,
@@ -80,6 +86,7 @@ export async function GET(req: NextRequest) {
         tingkat: l.tingkat,
         status: resolvedStatus,
         parent_id: l.parent_id,
+        kapasitas_boks: resolvedKapasitasBoks,
         created_at: l.created_at,
       }
     })
@@ -106,6 +113,7 @@ export async function GET(req: NextRequest) {
               nama: k.nama,
               tingkat: 'Rak' as const,
               status: k.status,
+              kapasitas_boks: k.kapasitas_boks,
             }))
 
           return {
@@ -170,7 +178,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const { kode, nama, parent_id, status } = body
+    const { kode, nama, parent_id, status, kapasitas_boks } = body
 
     if (!nama || !nama.trim()) {
       return NextResponse.json({ error: 'Nama lokasi wajib diisi.' }, { status: 400 })
@@ -277,14 +285,25 @@ export async function POST(req: NextRequest) {
 
       const row = fallbackIns[0]
       const finalKode = cleanKode || generateFallbackCode(row)
-      saveLokasiMetadata(row.id, { kode: finalKode, status: cleanStatus })
+      const capBoks = tingkat === 'Rak' ? Math.max(1, Number(kapasitas_boks) || 5) : undefined
+      saveLokasiMetadata(row.id, {
+        kode: finalKode,
+        status: cleanStatus,
+        ...(capBoks ? { kapasitas_boks: capBoks } : {}),
+      })
       created = {
         ...row,
         kode: finalKode,
         status: cleanStatus,
+        ...(capBoks ? { kapasitas_boks: capBoks } : {}),
       }
     } else {
       created = insData[0]
+      if (tingkat === 'Rak' && created?.id) {
+        const capBoks = Math.max(1, Number(kapasitas_boks) || 5)
+        saveLokasiMetadata(created.id, { kapasitas_boks: capBoks })
+        created = { ...created, kapasitas_boks: capBoks }
+      }
     }
 
     return NextResponse.json({
