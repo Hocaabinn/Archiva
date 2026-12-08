@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
 import { StampBadge } from '@/components/ui/stamp-badge'
+import { FilterKolom } from '@/components/documents/filter-kolom'
 import { DocumentQR } from '@/components/documents/qr-code'
 import GlassFolder, { FolderFile, ArtPreset, MiniGlassFolder } from '@/components/ui/glass-folder-cards'
 import { UserRole, DokumenStatus } from '@/types'
@@ -304,7 +305,7 @@ function DaftarDokumenContent() {
   const [supabase] = useState(() => createClient())
 
   // Data
-  const [documents, setDocuments] = useState<DocRow[]>([])
+  const [semuaDokumen, setDocuments] = useState<DocRow[]>([])
   const [kategoriList, setKategoriList] = useState<Kategori[]>(blueprintKategori)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -313,6 +314,13 @@ function DaftarDokumenContent() {
   const [userUnitId, setUserUnitId] = useState<string | null>(null)
   const [userUnitName, setUserUnitName] = useState<string>('')
   const role: UserRole = roleParam || profileRole
+  // Arsip inaktif dikelola di sisi Inaktif; superadmin tetap melihat (akses darurat).
+  // Peran lain meminjamnya lewat menu peminjaman.
+  const bolehLihatInaktif = role === 'pic_inaktif' || role === 'atasan_inaktif' || role === 'superadmin'
+  const documents = useMemo(
+    () => (bolehLihatInaktif ? semuaDokumen : semuaDokumen.filter((d) => d.status !== 'inaktif')),
+    [semuaDokumen, bolehLihatInaktif]
+  )
   const isAtasanAktif = role === 'atasan_aktif'
 
   // Baca cache dari localStorage setelah mount agar konsisten dengan SSR
@@ -333,7 +341,8 @@ function DaftarDokumenContent() {
   const [sortBy, setSortBy] = useState('terbaru')
   const [viewMode, setViewMode] = useState<'table' | 'folder' | 'grid'>('table')
   const [page, setPage] = useState(1)
-  const [exportOpen, setExportOpen] = useState(false)
+  const [filterPayment, setFilterPayment] = useState('')
+  const [filterJudul, setFilterJudul] = useState('')
 
   // Sinkronkan filter status bila URL parameter berubah
   useEffect(() => {
@@ -550,7 +559,13 @@ function DaftarDokumenContent() {
           matchTanggal = matchTanggal && doc.tanggal_dokumen <= endDateFilter
         }
 
-        return matchSearch && matchKategori && matchStatus && matchPemegang && matchLokasi && matchTanggal
+        // 7. Filter teks per kolom (ikon di judul kolom tabel)
+        const memuat = (nilai: string, cari: string) => (nilai || '').toLowerCase().includes(cari.trim().toLowerCase())
+        const matchKolom =
+          memuat(`${doc.nomor_ppl || ''} ${doc.nomor_dokumen || ''}`, filterPayment) &&
+          memuat(doc.judul, filterJudul)
+
+        return matchSearch && matchKategori && matchStatus && matchPemegang && matchLokasi && matchTanggal && matchKolom
       })
       .sort((a, b) => {
         // Saat mencari: urutkan berdasarkan kecocokan dulu, pilihan urutan jadi penentu seri
@@ -559,11 +574,13 @@ function DaftarDokumenContent() {
           if (selisih !== 0) return selisih
         }
         if (sortBy === 'terlama') return a.kode_arsip.localeCompare(b.kode_arsip)
+        if (sortBy === 'lembar_sedikit') return (a.jumlah_halaman || 1) - (b.jumlah_halaman || 1)
+        if (sortBy === 'lembar_banyak') return (b.jumlah_halaman || 1) - (a.jumlah_halaman || 1)
         if (sortBy === 'judul_az') return a.judul.localeCompare(b.judul)
         if (sortBy === 'kadaluarsa') return (sisaHari(a.tanggal_kadaluarsa) ?? 99999) - (sisaHari(b.tanggal_kadaluarsa) ?? 99999)
         return b.kode_arsip.localeCompare(a.kode_arsip)
       })
-  }, [documents, searchQuery, selectedStatus, selectedKategori, selectedPemegang, selectedLokasi, startDateFilter, endDateFilter, sortBy])
+  }, [documents, searchQuery, selectedStatus, selectedKategori, selectedPemegang, selectedLokasi, startDateFilter, endDateFilter, sortBy, filterPayment, filterJudul])
 
   const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
@@ -657,29 +674,6 @@ function DaftarDokumenContent() {
     ditolak: documents.filter((d) => d.status === 'ditolak').length,
     dibatalkan: documents.filter((d) => d.status === 'dibatalkan').length,
   }
-
-  const statusTabs = useMemo(() => {
-    if (isAtasanAktif) {
-      return [
-        { id: 'semua', label: 'Semua Status' },
-        { id: 'menunggu_persetujuan', label: 'Perlu Persetujuan' },
-        { id: 'aktif', label: 'Arsip Aktif' },
-        { id: 'akan_kadaluarsa', label: 'Mendekati Kedaluwarsa' },
-        { id: 'inaktif', label: 'Inaktif' },
-        { id: 'ditolak', label: 'Ditolak' },
-        { id: 'dibatalkan', label: 'Dibatalkan' },
-      ] as const
-    }
-    return [
-      { id: 'semua', label: 'Semua' },
-      { id: 'aktif', label: 'Aktif' },
-      { id: 'menunggu_persetujuan', label: 'Menunggu' },
-      { id: 'akan_kadaluarsa', label: 'Akan Kadaluarsa' },
-      { id: 'inaktif', label: 'Inaktif' },
-      { id: 'ditolak', label: 'Ditolak' },
-      { id: 'dibatalkan', label: 'Dibatalkan' },
-    ] as const
-  }, [isAtasanAktif])
 
   // ---------------- HANDLER AKSI KHUSUS ATASAN AKTIF ----------------
   const openPreview = async (doc: DocRow) => {
@@ -859,22 +853,102 @@ function DaftarDokumenContent() {
     }
   }
 
-  // ---------------- EKSPOR CSV ----------------
-  const exportCsv = () => {
-    const header = ['Kode Arsip', 'Nomor Dokumen', 'Judul', 'Kategori', 'Status', 'Lokasi', 'Tanggal Dokumen', 'Kedaluwarsa']
-    const rows = filteredDocs.map((d) => [
-      d.kode_arsip, d.nomor_dokumen, d.judul, d.kategori, statusPill[d.status].label,
-      d.lokasi_saat_ini, d.tanggal_dokumen, d.tanggal_kadaluarsa || '',
-    ])
-    const csv = [header, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `daftar-dokumen-${todayISO()}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-    setExportOpen(false)
+  // ---------------- EKSPOR EXCEL ----------------
+  // Mengikuti pencarian, filter, dan urutan yang sedang dipakai (semua halaman).
+  const exportExcel = async () => {
+    try {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+      const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
+        { judul: 'No.', lebar: 6, tengah: true },
+        { judul: 'Nomor Payment', lebar: 20 },
+        { judul: 'Kode Perusahaan SIG', lebar: 22, tengah: true },
+        { judul: 'Judul Dokumen', lebar: 50 },
+        { judul: 'Kategori', lebar: 16 },
+        { judul: 'Lembar', lebar: 10, tengah: true },
+        { judul: 'PIC Arsip Aktif', lebar: 24 },
+        { judul: 'Lokasi & Box', lebar: 44 },
+        { judul: 'Status', lebar: 14, tengah: true },
+      ]
+      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+      const kepala = kolom.map((k) => ({
+        ...garis,
+        type: String,
+        value: k.judul,
+        fontWeight: 'bold' as const,
+        backgroundColor: '#DBEAFE',
+        align: 'center' as const,
+        alignVertical: 'center' as const,
+      }))
+      const baris = filteredDocs.map((d, i) =>
+        [
+          i + 1,
+          // Nomor disimpan sebagai teks agar Excel tidak mengubahnya
+          [d.nomor_ppl || '-', d.nomor_dokumen && `Doc: ${d.nomor_dokumen}`].filter(Boolean).join('\n'),
+          d.kode_sig,
+          d.judul,
+          d.kategori,
+          d.jumlah_halaman || 1,
+          d.pemilik_nama || 'PIC Unit',
+          [d.lokasi_saat_ini, d.boks_nomor && `Box ${d.boks_nomor}`].filter(Boolean).join('\n'),
+          statusPill[d.status].label,
+        ].map((value, c) => {
+          const gaya = {
+            ...garis,
+            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
+            alignVertical: 'top' as const,
+          }
+          return typeof value === 'number'
+            ? { ...gaya, type: Number, value }
+            : { ...gaya, type: String, value }
+        })
+      )
+      await writeXlsxFile([kepala, ...baris], {
+        columns: kolom.map((k) => ({ width: k.lebar })),
+        sheet: 'Daftar Dokumen',
+        stickyRowsCount: 1,
+        orientation: 'landscape',
+      }).toFile(`daftar-dokumen-${todayISO()}.xlsx`)
+      showToast('success', `Berhasil diunduh: ${filteredDocs.length} dokumen (daftar-dokumen-${todayISO()}.xlsx).`)
+    } catch (err) {
+      console.error('Gagal membuat Excel:', err)
+      showToast('error', 'Gagal membuat berkas Excel.')
+    }
   }
+
+  const adaFilter = Boolean(
+    filterPayment || filterJudul || startDateFilter || endDateFilter ||
+    selectedStatus !== 'semua' || selectedKategori !== 'semua' || selectedPemegang !== 'semua' ||
+    selectedLokasi !== 'semua' || sortBy !== 'terbaru'
+  )
+  const resetFilter = () => {
+    setFilterPayment('')
+    setFilterJudul('')
+    setStartDateFilter('')
+    setEndDateFilter('')
+    setSelectedStatus('semua')
+    setSelectedKategori('semua')
+    setSelectedPemegang('semua')
+    setSelectedLokasi('semua')
+    setSortBy('terbaru')
+    setPage(1)
+  }
+
+  // Kontrol di dalam panel filter kolom
+  const kelasIsian = 'w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827]'
+  const ubah = (setter: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setter(e.target.value)
+    setPage(1)
+  }
+  const isianCari = (nilai: string, setter: (v: string) => void, contoh: string) => (
+    <input autoFocus type="text" value={nilai} onChange={ubah(setter)} placeholder={contoh} className={kelasIsian} />
+  )
+  const pilihan = (nilai: string, setter: (v: string) => void, opsi: [string, string][]) => (
+    <select value={nilai} onChange={ubah(setter)} className={`${kelasIsian} cursor-pointer`}>
+      {opsi.map(([v, label]) => (
+        <option key={v} value={v}>{label}</option>
+      ))}
+    </select>
+  )
 
   // ---------------- RENDER HELPERS ----------------
   const RetensiCell = ({ doc }: { doc: DocRow }) => {
@@ -1078,21 +1152,15 @@ function DaftarDokumenContent() {
             <p className="mt-1 text-sm text-[#4B5163]" suppressHydrationWarning>{roleHeader.subtitle}</p>
           </div>
           <div className="flex items-center gap-2.5">
-            {pagedDocs.length > 0 && (
+            {filteredDocs.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  pagedDocs.forEach((d, i) => {
-                    setTimeout(() => {
-                      window.open(`/api/dokumen/${d.id}/download`, '_blank', 'noopener,noreferrer')
-                    }, i * 250)
-                  })
-                }}
-                title="Unduh semua dokumen pada halaman ini"
+                onClick={exportExcel}
+                title="Unduh tabel sesuai filter sebagai Excel"
                 className="flex items-center gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2 text-sm font-semibold text-[#0284C7] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
               >
                 <Download className="h-4 w-4" />
-                <span>Download All</span>
+                <span>Download Tabel Recap</span>
               </button>
             )}
             {canUpload && (
@@ -1178,6 +1246,13 @@ function DaftarDokumenContent() {
                 )}
               </div>
               <div className="flex items-center gap-2.5">
+                {viewMode === 'table' && adaFilter && (
+                  <button type="button" onClick={resetFilter} className="whitespace-nowrap rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm font-medium text-[#4B5163] hover:bg-[#F7F8FC] cursor-pointer">
+                    Reset Filter
+                  </button>
+                )}
+                {viewMode !== 'table' && (
+                <>
                 {/* Filter Dropdown Status */}
                 <select
                   value={selectedStatus}
@@ -1191,7 +1266,7 @@ function DaftarDokumenContent() {
                   <option value="menunggu_persetujuan">{isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'}</option>
                   <option value="aktif">Arsip Aktif</option>
                   <option value="akan_kadaluarsa">Akan Kadaluarsa (&lt; 90 Hari)</option>
-                  <option value="inaktif">Inaktif</option>
+                  {bolehLihatInaktif && <option value="inaktif">Inaktif</option>}
                   <option value="ditolak">Ditolak</option>
                   <option value="dibatalkan">Dibatalkan</option>
                 </select>
@@ -1232,6 +1307,8 @@ function DaftarDokumenContent() {
                   <option value="kadaluarsa">Kedaluwarsa Terdekat</option>
                   <option value="judul_az">Judul A–Z</option>
                 </select>
+                </>
+                )}
                 <div className="flex shrink-0 rounded-lg bg-[#F4F5FA] p-1">
                   {(['table', 'folder', 'grid'] as const).map((mode) => {
                     const Icon = mode === 'table' ? List : mode === 'folder' ? FolderArchive : LayoutGrid
@@ -1253,7 +1330,7 @@ function DaftarDokumenContent() {
             </div>
 
             {/* Filter Lanjutan (Pemegang, Lokasi, dan Rentang Tanggal) - Blueprint 3.7 */}
-            {showFilterLanjutan && (
+            {showFilterLanjutan && viewMode !== 'table' && (
               <div className="grid gap-3 rounded-lg border border-[#E3E6F0] bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2 lg:grid-cols-4 animate-in fade-in duration-150">
                 <div>
                   <label className="block text-[11px] font-medium uppercase tracking-wider text-[#64748B] mb-1">
@@ -1324,50 +1401,10 @@ function DaftarDokumenContent() {
                 </div>
               </div>
             )}
-
-            <div className="flex gap-2 overflow-x-auto">
-              {statusTabs.map((tab) => {
-                const active = selectedStatus === tab.id
-                const isPendingTab = tab.id === 'menunggu_persetujuan'
-                const hasPending = counts.menunggu_persetujuan > 0
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStatus(tab.id)
-                      setPage(1)
-                    }}
-                    className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                      active
-                        ? isPendingTab && isAtasanAktif
-                          ? 'bg-[#B06000] text-white shadow-xs'
-                          : 'bg-[#3BA4E8] text-white'
-                        : isPendingTab && hasPending && isAtasanAktif
-                        ? 'border border-[#F59E0B]/50 bg-[#FFFBEB] text-[#B06000] hover:bg-[#FEF3C7]'
-                        : 'bg-[#F4F5FA] text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1E86C8]'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`rounded-md px-1.5 text-xs font-semibold ${
-                        active
-                          ? 'bg-white/25 text-white'
-                          : isPendingTab && hasPending && isAtasanAktif
-                          ? 'bg-[#B06000] text-white'
-                          : 'bg-white text-[#6B7185]'
-                      }`}
-                    >
-                      {counts[tab.id]}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
           </div>
 
           {/* Konten */}
-          {filteredDocs.length === 0 ? (
+          {filteredDocs.length === 0 && viewMode !== 'table' ? (
             <div className="flex flex-col items-center justify-center gap-2 py-20 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#EAF5FD] text-[#3BA4E8]">
                 <FolderOpen className="h-6 w-6" />
@@ -1433,19 +1470,76 @@ function DaftarDokumenContent() {
               <table className="w-full text-left text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-xs font-semibold text-[#4B5163]">
-                    <th className="w-12 px-3 py-3 text-center">No.</th>
-                    <th className="px-4 py-3">Nomor Payment</th>
-                    <th className="px-4 py-3">Kode Arsip SIG</th>
-                    <th className="px-4 py-3">Judul Dokumen</th>
-                    <th className="px-4 py-3">Kategori</th>
+                    <th className="w-12 px-3 py-3 text-center">
+                      <FilterKolom label="No." aktif={sortBy !== 'terbaru' || Boolean(startDateFilter || endDateFilter)}>
+                        <label className="block font-semibold">Urutkan</label>
+                        {pilihan(sortBy, setSortBy, [
+                          ['terbaru', 'Terbaru'], ['terlama', 'Terlama'], ['kadaluarsa', 'Kedaluwarsa Terdekat'],
+                          ['judul_az', 'Judul A–Z'], ['lembar_sedikit', 'Lembar Paling Sedikit'], ['lembar_banyak', 'Lembar Paling Banyak'],
+                        ])}
+                        <label className="block font-semibold">Tanggal dokumen dari</label>
+                        <input type="date" value={startDateFilter} onChange={ubah(setStartDateFilter)} className={kelasIsian} />
+                        <label className="block font-semibold">Sampai</label>
+                        <input type="date" value={endDateFilter} onChange={ubah(setEndDateFilter)} className={kelasIsian} />
+                      </FilterKolom>
+                    </th>
+                    <th className="px-4 py-3">
+                      <FilterKolom label="Nomor Payment" aktif={Boolean(filterPayment)}>
+                        {isianCari(filterPayment, setFilterPayment, 'No. payment / doc voucher')}
+                      </FilterKolom>
+                    </th>
+                    <th className="px-4 py-3">
+                      Kode Perusahaan SIG
+                    </th>
+                    <th className="px-4 py-3">
+                      <FilterKolom label="Judul Dokumen" aktif={Boolean(filterJudul)}>
+                        {isianCari(filterJudul, setFilterJudul, 'Cari judul')}
+                      </FilterKolom>
+                    </th>
+                    <th className="px-4 py-3">
+                      <FilterKolom label="Kategori" aktif={selectedKategori !== 'semua'}>
+                        {pilihan(selectedKategori, setSelectedKategori, [
+                          ['semua', 'Semua Kategori'], ...kategoriList.map((k): [string, string] => [k.nama, k.nama]),
+                        ])}
+                      </FilterKolom>
+                    </th>
                     <th className="px-3 py-3 text-center">Lembar</th>
-                    <th className="px-4 py-3">Pengentri (PIC)</th>
-                    <th className="px-4 py-3">Lokasi &amp; Box</th>
-                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">
+                      <FilterKolom label="PIC Arsip Aktif" aktif={selectedPemegang !== 'semua'}>
+                        <label className="block font-semibold">Pemegang dokumen saat ini</label>
+                        {pilihan(selectedPemegang, setSelectedPemegang, [
+                          ['semua', 'Semua Pemegang'], ...uniquePemegang.map((p): [string, string] => [String(p), String(p)]),
+                        ])}
+                      </FilterKolom>
+                    </th>
+                    <th className="px-4 py-3">
+                      <FilterKolom label="Lokasi & Box" aktif={selectedLokasi !== 'semua'}>
+                        {pilihan(selectedLokasi, setSelectedLokasi, [
+                          ['semua', 'Semua Lokasi'], ...uniqueLokasi.map((l): [string, string] => [String(l), String(l)]),
+                        ])}
+                      </FilterKolom>
+                    </th>
+                    <th className="px-4 py-3">
+                      <FilterKolom label="Status" aktif={selectedStatus !== 'semua'}>
+                        {pilihan(selectedStatus, setSelectedStatus, [
+                          ['semua', 'Semua Status'],
+                          ['menunggu_persetujuan', isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'],
+                          ['aktif', 'Arsip Aktif'], ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
+                          ...(bolehLihatInaktif ? [['inaktif', 'Inaktif'] as [string, string]] : []), ['ditolak', 'Ditolak'], ['dibatalkan', 'Dibatalkan'],
+                        ])}
+                      </FilterKolom>
+                    </th>
                     <th className="px-5 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F2F7]">
+                  {pagedDocs.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="px-4 py-16 text-center text-sm text-[#6B7185]">
+                        Belum ada dokumen yang cocok. Ubah kata kunci atau filter.
+                      </td>
+                    </tr>
+                  )}
                   {pagedDocs.map((doc, idx) => {
                     const rowNumber = (currentPage - 1) * PAGE_SIZE + idx + 1
                     return (
@@ -1994,7 +2088,7 @@ function DaftarDokumenContent() {
                     </div>
                   </div>
                   <div className="pt-1 border-t border-[#E2E8F0]/60">
-                    <span className="text-[10px] uppercase font-bold text-[#64748B] block">Pengentri (PIC Aktif)</span>
+                    <span className="text-[10px] uppercase font-bold text-[#64748B] block">PIC Arsip Aktif</span>
                     <p className="text-xs text-[#1F2333]">{previewDoc.pemilik_nama || 'PIC Unit'}</p>
                   </div>
                   <div className="pt-1 border-t border-[#E2E8F0]/60">
@@ -2142,7 +2236,7 @@ function DaftarDokumenContent() {
                 className="w-full rounded-lg border border-[#CBD7E3] p-2.5 text-xs text-[#111827] focus:outline-none focus:border-[#D64545] focus:ring-1 focus:ring-[#D64545]"
               />
               <p className="text-[11px] text-[#64748B] mt-1">
-                Catatan ini akan dikirimkan kepada PIC Pengentri dan dicatat ke dalam log aktivitas sistem.
+                Catatan ini akan dikirimkan kepada PIC Arsip Aktif dan dicatat ke dalam log aktivitas sistem.
               </p>
             </div>
           </div>
