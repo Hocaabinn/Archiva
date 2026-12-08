@@ -133,7 +133,7 @@ export default function PengaturanSistemPage() {
                 <div>
                   <h2 className="text-base font-bold text-[#1F2333]">Batas Ukuran Berkas Lampiran</h2>
                   <p className="text-xs text-[#6B7185] mt-0.5">
-                    Mengatur batas maksimal total ukuran berkas pendukung (PDF, XLSX, DOCX, JPG, PNG) per dokumen arsip.
+                    Mengatur batas maksimal total ukuran berkas pendukung (PDF, JPG, JPEG, PNG) per dokumen arsip.
                   </p>
                 </div>
               </div>
