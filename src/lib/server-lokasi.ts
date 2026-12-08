@@ -6,6 +6,7 @@ const LOKASI_META_PATH = path.join(process.cwd(), 'src/config/lokasi-metadata.js
 export interface LokasiMetaItem {
   kode?: string
   status?: 'Aktif' | 'Nonaktif'
+  kapasitas_boks?: number
 }
 
 export function getLokasiMetadataMap(): Record<string, LokasiMetaItem> {
