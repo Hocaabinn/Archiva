@@ -62,6 +62,7 @@ export interface LokasiItem {
   tingkat: 'Gedung' | 'Ruangan' | 'Rak'
   status?: 'Aktif' | 'Nonaktif'
   parent_id: string | null
+  kapasitas_boks?: number
   created_at?: string
 }
 
@@ -83,6 +84,7 @@ export interface LokasiHierarchy {
       nama: string
       tingkat: 'Rak'
       status?: 'Aktif' | 'Nonaktif'
+      kapasitas_boks?: number
     }[]
   }[]
 }
@@ -91,8 +93,6 @@ interface BoksItem {
   id: string
   nomor_boks: string
   rak_id: string
-  kapasitas_maks_lembar: number
-  jumlah_lembar_terisi: number
   qr_path: string | null
   status: 'Aktif' | 'Penuh'
   rak?: {
@@ -107,7 +107,7 @@ export interface OccupancyInfo {
   totalKapasitas: number
   totalTerisi: number
   persentase: number
-  sisaLembar: number
+  sisaBoks: number
   countBoks: number
   status: 'kosong' | 'tersedia' | 'hampir_penuh' | 'penuh'
   badgeLabel: string
@@ -117,21 +117,7 @@ export interface OccupancyInfo {
   dotColor: string
 }
 
-export interface RecommendationItem {
-  rakId: string
-  rakKode: string
-  rakNama: string
-  ruanganNama: string
-  ruanganId: string
-  gedungId: string
-  gedungNama: string
-  sisaLembar: number
-  persentase: number
-  countBoks: number
-  status: 'kosong' | 'tersedia' | 'hampir_penuh' | 'penuh'
-}
-
-type TabType = 'lokasi' | 'organisasi' | 'kategori' | 'boks'
+type TabType = 'lokasi' | 'organisasi' | 'kategori' | 'box'
 
 export default function MasterDataPage() {
   const router = useRouter()
@@ -155,10 +141,9 @@ export default function MasterDataPage() {
   const [rawLokasi, setRawLokasi] = useState<LokasiItem[]>([])
   const [boksList, setBoksList] = useState<BoksItem[]>([])
 
-  // Modal State Boks Edit
+  // Modal State Box Edit
   const [editingBoks, setEditingBoks] = useState<BoksItem | null>(null)
   const [editNomorBoks, setEditNomorBoks] = useState('')
-  const [editKapasitasBoks, setEditKapasitasBoks] = useState<number>(500)
   const [editStatusBoks, setEditStatusBoks] = useState<'Aktif' | 'Penuh'>('Aktif')
   const [savingBoks, setSavingBoks] = useState(false)
 
@@ -250,10 +235,10 @@ export default function MasterDataPage() {
   const [namaOrgBaru, setNamaOrgBaru] = useState('')
   const [savingOrg, setSavingOrg] = useState(false)
 
-  // Modal QR Boks
+  // Modal QR Box
   const [qrModalBoks, setQrModalBoks] = useState<BoksItem | null>(null)
 
-  // Modal Detail Dokumen di Boks (M9)
+  // Modal Detail Dokumen di Box (M9)
   const [detailBoks, setDetailBoks] = useState<BoksItem | null>(null)
   const [detailDocs, setDetailDocs] = useState<any[]>([])
   const [loadingDetailDocs, setLoadingDetailDocs] = useState(false)
@@ -340,7 +325,7 @@ export default function MasterDataPage() {
         setRawLokasi(jsonLokasi.allRaw || jsonLokasi.raw || [])
       }
 
-      // 3. Fetch Boks
+      // 3. Fetch Box
       const resBoks = await fetch('/api/boks')
       const jsonBoks = await resBoks.json()
       if (resBoks.ok) {
@@ -364,7 +349,7 @@ export default function MasterDataPage() {
     }
   }, [userRole, loadData])
 
-  // Real-time Supabase Listener untuk Boks & Dokumen & Lokasi (Silent Background Sync)
+  // Real-time Supabase Listener untuk Box & Dokumen & Lokasi (Silent Background Sync)
   useEffect(() => {
     if (userRole !== 'superadmin') return
 
@@ -397,23 +382,16 @@ export default function MasterDataPage() {
     const ruangans = rawLokasi.filter((l) => l.tingkat === 'Ruangan')
     const gedungs = rawLokasi.filter((l) => l.tingkat === 'Gedung')
 
-    // 1. Hitung per Rak
+    // 1. Hitung per Rak (berdasarkan Jumlah Box, bukan jumlah lembar)
     raks.forEach((rak) => {
       const boksInRak = boksList.filter((b) => b.rak_id === rak.id)
       const countBoks = boksInRak.length
-      const customMaksBoks = rakKapasitasBoksMap[rak.id]
-      // Kapasitas rak = jumlah boks maksimal * 500 lembar (atau mengikuti boks terdaftar)
-      const totalKapasitas =
-        customMaksBoks && customMaksBoks > 0
-          ? customMaksBoks * 500
-          : countBoks > 0
-          ? boksInRak.reduce((acc, b) => acc + (b.kapasitas_maks_lembar || 500), 0)
-          : 500
-      const totalTerisi = boksInRak.reduce((acc, b) => acc + (b.jumlah_lembar_terisi || 0), 0)
+      const customMaksBoks = rak.kapasitas_boks || rakKapasitasBoksMap[rak.id] || 5
+      const totalKapasitas = Math.max(countBoks, customMaksBoks)
+      const totalTerisi = countBoks
       const persentase = Math.min(100, Math.round((totalTerisi / Math.max(1, totalKapasitas)) * 100))
-      const sisaLembar = Math.max(0, totalKapasitas - totalTerisi)
+      const sisaBoks = Math.max(0, totalKapasitas - totalTerisi)
 
-      const allBoksFull = countBoks > 0 && boksInRak.every((b) => b.status === 'Penuh')
       let status: 'kosong' | 'tersedia' | 'hampir_penuh' | 'penuh' = 'tersedia'
       let badgeLabel = ''
       let badgeColor = ''
@@ -421,14 +399,14 @@ export default function MasterDataPage() {
       let badgeBorder = ''
       let dotColor = ''
 
-      if (persentase >= 100 || allBoksFull || (countBoks > 0 && sisaLembar === 0)) {
+      if (persentase >= 100 || sisaBoks === 0) {
         status = 'penuh'
         badgeLabel = 'Penuh'
         badgeColor = 'text-[#DC2626]'
         badgeBg = 'bg-[#FEF2F2]'
         badgeBorder = 'border-[#FECACA]'
         dotColor = 'bg-[#EF4444]'
-      } else if (persentase >= 80 || (countBoks > 0 && sisaLembar <= 50)) {
+      } else if (persentase >= 80 || (totalKapasitas >= 3 && sisaBoks <= 1)) {
         status = 'hampir_penuh'
         badgeLabel = `Hampir Penuh (${persentase}%)`
         badgeColor = 'text-[#D97706]'
@@ -437,14 +415,14 @@ export default function MasterDataPage() {
         dotColor = 'bg-[#F59E0B]'
       } else if (countBoks === 0 || persentase < 50) {
         status = 'kosong'
-        badgeLabel = countBoks === 0 ? 'Kosong (Rekomendasi)' : `Kosong (Sisa ${sisaLembar} lbr)`
+        badgeLabel = countBoks === 0 ? 'Kosong' : `Sisa ${sisaBoks} box`
         badgeColor = 'text-[#059669]'
         badgeBg = 'bg-[#ECFDF5]'
         badgeBorder = 'border-[#A7F3D0]'
         dotColor = 'bg-[#10B981]'
       } else {
         status = 'tersedia'
-        badgeLabel = `Tersedia (${persentase}%)`
+        badgeLabel = `Tersedia (Sisa ${sisaBoks} box)`
         badgeColor = 'text-[#0284C7]'
         badgeBg = 'bg-[#F0F9FF]'
         badgeBorder = 'border-[#BAE6FD]'
@@ -455,7 +433,7 @@ export default function MasterDataPage() {
         totalKapasitas,
         totalTerisi,
         persentase,
-        sisaLembar,
+        sisaBoks,
         countBoks,
         status,
         badgeLabel,
@@ -466,7 +444,7 @@ export default function MasterDataPage() {
       })
     })
 
-    // 2. Agregasi per Ruangan
+    // 2. Agregasi per Ruangan (satuan Box)
     ruangans.forEach((ruangan) => {
       const childRaks = raks.filter((k) => k.parent_id === ruangan.id)
       let totalKapasitas = 0
@@ -484,7 +462,7 @@ export default function MasterDataPage() {
 
       const persentase =
         totalKapasitas > 0 ? Math.min(100, Math.round((totalTerisi / totalKapasitas) * 100)) : 0
-      const sisaLembar = Math.max(0, totalKapasitas - totalTerisi)
+      const sisaBoks = Math.max(0, totalKapasitas - totalTerisi)
 
       let status: 'kosong' | 'tersedia' | 'hampir_penuh' | 'penuh' = 'tersedia'
       let badgeLabel = ''
@@ -527,7 +505,7 @@ export default function MasterDataPage() {
         totalKapasitas,
         totalTerisi,
         persentase,
-        sisaLembar,
+        sisaBoks,
         countBoks: totalBoks,
         status,
         badgeLabel,
@@ -538,7 +516,7 @@ export default function MasterDataPage() {
       })
     })
 
-    // 3. Agregasi per Gedung
+    // 3. Agregasi per Gedung (satuan Box)
     gedungs.forEach((gedung) => {
       const childRuangans = ruangans.filter((r) => r.parent_id === gedung.id)
       let totalKapasitas = 0
@@ -556,7 +534,7 @@ export default function MasterDataPage() {
 
       const persentase =
         totalKapasitas > 0 ? Math.min(100, Math.round((totalTerisi / totalKapasitas) * 100)) : 0
-      const sisaLembar = Math.max(0, totalKapasitas - totalTerisi)
+      const sisaBoks = Math.max(0, totalKapasitas - totalTerisi)
 
       let status: 'kosong' | 'tersedia' | 'hampir_penuh' | 'penuh' = 'tersedia'
       let badgeLabel = ''
@@ -599,7 +577,7 @@ export default function MasterDataPage() {
         totalKapasitas,
         totalTerisi,
         persentase,
-        sisaLembar,
+        sisaBoks,
         countBoks: totalBoks,
         status,
         badgeLabel,
@@ -611,146 +589,7 @@ export default function MasterDataPage() {
     })
 
     return map
-  }, [rawLokasi, boksList])
-
-  // Daftar Rekomendasi Rak Kosong & Peringatan Hampir Penuh
-  const recommendations = useMemo(() => {
-    const raks = rawLokasi.filter((l) => l.tingkat === 'Rak')
-    const ruangans = rawLokasi.filter((l) => l.tingkat === 'Ruangan')
-    const gedungs = rawLokasi.filter((l) => l.tingkat === 'Gedung')
-
-    const list: RecommendationItem[] = []
-
-    raks.forEach((rak) => {
-      const occ = occupancyMap.get(rak.id)
-      if (!occ) return
-      const ruangan = ruangans.find((r) => r.id === rak.parent_id)
-      const gedung = gedungs.find((g) => g.id === ruangan?.parent_id)
-
-      list.push({
-        rakId: rak.id,
-        rakKode: rak.kode || '',
-        rakNama: rak.nama,
-        ruanganNama: ruangan?.nama || 'Ruangan',
-        ruanganId: ruangan?.id || '',
-        gedungId: gedung?.id || '',
-        gedungNama: gedung?.nama || 'Gedung',
-        sisaLembar: occ.sisaLembar,
-        persentase: occ.persentase,
-        countBoks: occ.countBoks,
-        status: occ.status,
-      })
-    })
-
-    // 1. Rak kosong / rekomendasi utama: sort sisa lembar terbanyak, persentase terendah
-    const emptyRecommendations = list
-      .filter((item) => item.status === 'kosong' || item.status === 'tersedia')
-      .sort((a, b) => b.sisaLembar - a.sisaLembar || a.persentase - b.persentase)
-      .slice(0, 4)
-
-    // 2. Rak hampir penuh atau penuh (peringatan)
-    const warningList = list
-      .filter((item) => item.status === 'hampir_penuh' || item.status === 'penuh')
-      .sort((a, b) => b.persentase - a.persentase)
-
-    // 3. Statistik global
-    const totalRaks = raks.length
-    const totalKosong = list.filter((item) => item.status === 'kosong').length
-    const totalTersedia = list.filter((item) => item.status === 'tersedia').length
-    const totalHampirPenuh = list.filter((item) => item.status === 'hampir_penuh').length
-    const totalPenuh = list.filter((item) => item.status === 'penuh').length
-
-    return {
-      emptyRecommendations,
-      warningList,
-      stats: {
-        totalRaks,
-        totalKosong,
-        totalTersedia,
-        totalHampirPenuh,
-        totalPenuh,
-      },
-    }
-  }, [rawLokasi, occupancyMap])
-
-  // Aksi Klik Card Rekomendasi: Langsung Filter & Sorot Rak di Diagram (Otomatis Scroll ke Bawah & Geser ke Kanan)
-  const handleFocusRak = (item: RecommendationItem) => {
-    if (lokasiViewMode !== 'diagram') {
-      setLokasiViewMode('diagram')
-    }
-    setSelectedGedungFilter(item.gedungId || 'all')
-    setHighlightedRakId(item.rakId)
-
-    // Buka node parent gedung & ruangan jika sedang tertutup (collapsed)
-    setCollapsedDiagramNodes((prev) => {
-      const next = new Set(prev)
-      if (item.gedungId) next.delete(item.gedungId)
-      if (item.ruanganId) next.delete(item.ruanganId)
-      return next
-    })
-    setCollapsedNodes((prev) => {
-      const next = new Set(prev)
-      if (item.gedungId) next.delete(item.gedungId)
-      if (item.ruanganId) next.delete(item.ruanganId)
-      return next
-    })
-
-    // Pengarah scroll otomatis langsung ke rak tanpa repot scroll manual
-    const scrollToTarget = () => {
-      const targetEl =
-        document.getElementById(`rak-node-${item.rakId}`) ||
-        document.getElementById(`rak-table-row-${item.rakId}`)
-
-      if (!targetEl) return false
-
-      // 1. Scroll halaman (vertikal) agar kontainer diagram dan elemen langsung berada di tengah layar
-      targetEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'center',
-      })
-
-      // 2. Geser horizontal kanvas diagram secara presisi ke posisi rak
-      const container = document.getElementById('diagram-canvas-container')
-      if (container) {
-        const containerRect = container.getBoundingClientRect()
-        const targetRect = targetEl.getBoundingClientRect()
-        const deltaX =
-          targetRect.left -
-          containerRect.left -
-          containerRect.width / 2 +
-          targetRect.width / 2
-        const deltaY =
-          targetRect.top -
-          containerRect.top -
-          containerRect.height / 2 +
-          targetRect.height / 2
-
-        container.scrollBy({
-          left: deltaX,
-          top: deltaY,
-          behavior: 'smooth',
-        })
-      }
-
-      return true
-    }
-
-    // Jalankan segera setelah DOM diperbarui oleh React
-    requestAnimationFrame(() => {
-      if (!scrollToTarget()) {
-        setTimeout(() => {
-          if (!scrollToTarget()) {
-            setTimeout(scrollToTarget, 120)
-          }
-        }, 60)
-      }
-    })
-
-    setTimeout(() => {
-      setHighlightedRakId(null)
-    }, 4500)
-  }
+  }, [rawLokasi, boksList, rakKapasitasBoksMap])
 
   // Flat Tree Items untuk Tabel Hierarki Master Lokasi
   interface TreeRowItem {
@@ -934,11 +773,12 @@ export default function MasterDataPage() {
 
   // Handler Buka Form Ubah Lokasi
   const handleOpenEditLokasi = (item: TreeRowItem) => {
+    const rawItem = rawLokasi.find((l) => l.id === item.id)
     setEditingLokasiId(item.id)
     setFormLokasiKode(item.kode || '')
     setFormLokasiNama(item.nama)
     setFormLokasiInduk(item.parent_id || 'root')
-    setFormRakKapasitasBoks(rakKapasitasBoksMap[item.id] || 5)
+    setFormRakKapasitasBoks(rawItem?.kapasitas_boks || rakKapasitasBoksMap[item.id] || 5)
     setIsLokasiFormOpen(true)
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -966,6 +806,7 @@ export default function MasterDataPage() {
             kode: formLokasiKode.trim() || undefined,
             nama: formLokasiNama.trim(),
             parent_id: parentId,
+            ...(calculatedTingkat === 'Rak' ? { kapasitas_boks: Math.max(1, formRakKapasitasBoks) } : {}),
           }),
         })
         const json = await res.json()
@@ -986,6 +827,7 @@ export default function MasterDataPage() {
             nama: formLokasiNama.trim(),
             parent_id: parentId,
             status: 'Aktif',
+            ...(calculatedTingkat === 'Rak' ? { kapasitas_boks: Math.max(1, formRakKapasitasBoks) } : {}),
           }),
         })
         const json = await res.json()
@@ -1050,7 +892,7 @@ export default function MasterDataPage() {
     }
   }
 
-  // Handle Edit Boks
+  // Handle Edit Box
   const handleSaveBoks = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!editingBoks) return
@@ -1062,14 +904,13 @@ export default function MasterDataPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nomor_boks: editNomorBoks.trim(),
-          kapasitas_maks_lembar: editKapasitasBoks,
           status: editStatusBoks,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memperbarui data boks.')
 
-      showToast('success', `Boks ${editNomorBoks} berhasil diperbarui.`)
+      showToast('success', `Box ${editNomorBoks} berhasil diperbarui.`)
       setEditingBoks(null)
       await loadData()
     } catch (err: any) {
@@ -1197,15 +1038,15 @@ export default function MasterDataPage() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('boks')}
+            onClick={() => setActiveTab('box')}
             className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'boks'
+              activeTab === 'box'
                 ? 'border-[#0284C7] text-[#0284C7]'
                 : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
             }`}
           >
             <Archive className="h-3.5 w-3.5 text-[#0284C7]" />
-            Master Boks ({boksList.length})
+            Master Box ({boksList.length})
           </button>
           <button
             type="button"
@@ -1328,11 +1169,11 @@ export default function MasterDataPage() {
                           </p>
                         </div>
 
-                        {/* 4. Kapasitas Maksimal Boks (Khusus tingkat Rak) */}
+                        {/* 4. Kapasitas Maksimal Box (Khusus tingkat Rak) */}
                         {calculatedTingkat === 'Rak' && (
                           <div>
                             <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                              Kapasitas Maksimal Boks (Rak Pendek / Panjang)
+                              Kapasitas Maksimal Box (Rak Pendek / Panjang)
                             </label>
                             <div className="flex items-center gap-3">
                               <input
@@ -1343,18 +1184,15 @@ export default function MasterDataPage() {
                                 onChange={(e) => setFormRakKapasitasBoks(Math.max(1, parseInt(e.target.value || '1', 10)))}
                                 className="w-28 h-10 px-3.5 text-xs font-mono bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
                               />
-                              <span className="text-xs text-[#0369A1] font-medium">
-                                boks &times; 500 lembar ={' '}
-                                <strong className="font-mono">
-                                  {(Math.max(1, formRakKapasitasBoks) * 500).toLocaleString('id-ID')} lembar
-                                </strong>
-                              </span>
+                                <span className="text-xs text-[#0369A1] font-medium">
+                                  <strong className="font-mono">{Math.max(1, formRakKapasitasBoks)} Box</strong> maksimal di rak ini
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#64748B] mt-1">
+                                Kapasitas rak dihitung berdasarkan jumlah box (mis. rak pendek 3 box, standar 5 box, rak panjang 8 box).
+                              </p>
                             </div>
-                            <p className="text-[11px] text-[#64748B] mt-1">
-                              Sesuaikan jumlah boks yang muat di rak ini (mis. rak pendek 3 boks, rak panjang 8 boks).
-                            </p>
-                          </div>
-                        )}
+                          )}
 
                         {/* Tombol Batal & Simpan */}
                         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E0F2FE]">
@@ -1380,220 +1218,6 @@ export default function MasterDataPage() {
                       </form>
                     </div>
                   )}
-
-                  {/* ========================================================================= */}
-                  {/* REKOMENDASI PENEMPATAN DOKUMEN (STATUS KAPASITAS & ALOKASI RAK)           */}
-                  {/* ========================================================================= */}
-                  <div className="rounded-lg border border-[#CBD7E3] bg-white p-4 sm:p-5 shadow-2xs space-y-4">
-                    {/* Header Rekomendasi Kedinasan */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#ECEEF5] pb-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2 bg-[#F0F5FA] text-[#1E3A5F] border border-[#CBD7E3] rounded-md shrink-0">
-                          <Archive className="h-4 w-4" />
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-bold text-[#111827]">
-                            Rekomendasi Penempatan Dokumen
-                          </h3>
-                          <p className="text-[11px] text-[#4B5E76] mt-0.5">
-                            Panduan alokasi rak untuk pengarsipan berkas baru dan pemantauan kapasitas penyimpanan fisik.
-                            {lastRealtimeUpdate && (
-                              <span className="ml-1.5 text-[#6B7185] font-mono text-[10px]">
-                                • Pembaruan: {lastRealtimeUpdate.toLocaleTimeString('id-ID')}
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Ringkasan Status / Cap Indikator */}
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <div className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-[#CBD7E3] bg-[#F7F8FC] text-[#111827]">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#4B5E76]">Rak Siap Diisi:</span>
-                          <span className="font-mono font-bold text-[#137333]">{recommendations.stats.totalKosong}</span>
-                        </div>
-                        {recommendations.stats.totalHampirPenuh > 0 && (
-                          <div className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-[#FEEFC3] bg-[#FEF7E0] text-[#B06000]">
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Hampir Penuh:</span>
-                            <span className="font-mono font-bold">{recommendations.stats.totalHampirPenuh}</span>
-                          </div>
-                        )}
-                        {recommendations.stats.totalPenuh > 0 && (
-                          <div className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]">
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Penuh:</span>
-                            <span className="font-mono font-bold">{recommendations.stats.totalPenuh}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Grid 2 Kolom: Rekomendasi Rak Kosong vs Pengawasan Hampir Penuh */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {/* Kolom 1: Rekomendasi Rak Kosong (Paling Siap Diisi Dokumen Baru) */}
-                      <div className="rounded-lg border border-[#CBD7E3] bg-white overflow-hidden flex flex-col">
-                        {/* Sub-header Kolom 1 */}
-                        <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#F7F8FC] border-b border-[#ECEEF5]">
-                          <div className="flex items-center gap-2 text-xs font-bold text-[#111827]">
-                            <CheckCircle2 className="h-4 w-4 text-[#137333]" />
-                            <span>Lokasi Rak Paling Kosong (Siap Diisi)</span>
-                          </div>
-                          <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]">
-                            Siap Alokasi
-                          </span>
-                        </div>
-
-                        {/* Daftar Item Rak Kosong */}
-                        <div className="divide-y divide-[#ECEEF5] flex-1">
-                          {recommendations.emptyRecommendations.length === 0 ? (
-                            <div className="p-4 text-center">
-                              <p className="text-xs text-[#6B7185] italic">
-                                Belum ada data rak yang terdaftar.
-                              </p>
-                            </div>
-                          ) : (
-                            recommendations.emptyRecommendations.map((item) => (
-                              <div
-                                key={item.rakId}
-                                onClick={() => handleFocusRak(item)}
-                                className="group flex items-center justify-between gap-3 p-3 hover:bg-[#F0F5FA]/80 cursor-pointer transition-colors"
-                                title="Klik untuk menyorot lokasi ini pada diagram"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-xs font-bold text-[#111827] group-hover:text-[#1E3A5F] transition-colors">
-                                      {item.rakNama}
-                                    </span>
-                                    <span className="text-[10px] font-mono text-[#4B5E76] bg-[#F0F5FA] border border-[#CBD7E3] px-1.5 py-0.5 rounded font-semibold">
-                                      {item.rakKode}
-                                    </span>
-                                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded border border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]">
-                                      {item.countBoks === 0 ? 'Kapasitas 100% (500 lbr)' : `Sisa ${item.sisaLembar} lbr`}
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-[#4B5E76] mt-1 flex items-center gap-1">
-                                    <span>{item.gedungNama}</span>
-                                    <span className="text-[#8C95A6]">›</span>
-                                    <span>{item.ruanganNama}</span>
-                                  </p>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    handleFocusRak(item)
-                                  }}
-                                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A5F] group-hover:text-white bg-[#F0F5FA] group-hover:bg-[#1E3A5F] border border-[#CBD7E3] rounded transition-colors"
-                                >
-                                  <span>Sorot</span>
-                                  <ArrowUpRight className="h-3 w-3" />
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Kolom 2: Pengawasan Lokasi Hampir Penuh (Peringatan Kapasitas) */}
-                      <div className="rounded-lg border border-[#CBD7E3] bg-white overflow-hidden flex flex-col">
-                        {/* Sub-header Kolom 2 */}
-                        <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#F7F8FC] border-b border-[#ECEEF5]">
-                          <div className="flex items-center gap-2 text-xs font-bold text-[#111827]">
-                            <AlertTriangle className="h-4 w-4 text-[#B06000]" />
-                            <span>Pengawasan Kapasitas (Hampir Penuh &amp; Penuh)</span>
-                          </div>
-                          <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border border-[#FEEFC3] bg-[#FEF7E0] text-[#B06000]">
-                            {recommendations.warningList.length} Lokasi Perhatian
-                          </span>
-                        </div>
-
-                        {/* Daftar Item Peringatan Kapasitas */}
-                        <div className="divide-y divide-[#ECEEF5] flex-1">
-                          {recommendations.warningList.length === 0 ? (
-                            <div className="flex items-center gap-3 p-4 bg-[#F7F8FC]/50">
-                              <div className="p-1.5 rounded-full bg-[#E6F4EA] text-[#137333] shrink-0">
-                                <Check className="h-4 w-4" />
-                              </div>
-                              <div>
-                                <p className="text-xs font-semibold text-[#111827]">
-                                  Kapasitas Seluruh Lokasi Normal
-                                </p>
-                                <p className="text-[11px] text-[#4B5E76] mt-0.5">
-                                  Tidak ada rak yang melampaui ambang batas &ge;80% atau berstatus penuh saat ini.
-                                </p>
-                              </div>
-                            </div>
-                          ) : (
-                            recommendations.warningList.map((item) => (
-                              <div
-                                key={item.rakId}
-                                onClick={() => handleFocusRak(item)}
-                                className="group flex items-center justify-between gap-3 p-3 hover:bg-[#F0F5FA]/80 cursor-pointer transition-colors"
-                                title="Klik untuk menyorot lokasi ini pada diagram"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-xs font-bold text-[#111827] group-hover:text-[#B06000] transition-colors">
-                                      {item.rakNama}
-                                    </span>
-                                    <span className="text-[10px] font-mono text-[#4B5E76] bg-[#F0F5FA] border border-[#CBD7E3] px-1.5 py-0.5 rounded font-semibold">
-                                      {item.rakKode}
-                                    </span>
-                                    <span
-                                      className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
-                                        item.status === 'penuh'
-                                          ? 'border-[#FECDCA] bg-[#FEF3F2] text-[#B42318]'
-                                          : 'border-[#FEEFC3] bg-[#FEF7E0] text-[#B06000]'
-                                      }`}
-                                    >
-                                      {item.status === 'penuh' ? 'Penuh (100%)' : `Hampir Penuh (${item.persentase}%)`}
-                                    </span>
-                                  </div>
-
-                                  {/* Meter Bar Kapasitas Ramping */}
-                                  <div className="mt-1.5 flex items-center gap-2 max-w-[260px]">
-                                    <div className="flex-1 bg-[#ECEEF5] rounded-full h-1.5 overflow-hidden">
-                                      <div
-                                        className={`h-full rounded-full ${
-                                          item.status === 'penuh' ? 'bg-[#B42318]' : 'bg-[#B06000]'
-                                        }`}
-                                        style={{ width: `${Math.min(100, item.persentase)}%` }}
-                                      />
-                                    </div>
-                                    <span className="text-[10px] font-mono text-[#4B5E76] shrink-0">
-                                      Sisa {item.sisaLembar} lbr
-                                    </span>
-                                  </div>
-
-                                  <p className="text-[11px] text-[#4B5E76] mt-1 flex items-center gap-1">
-                                    <span>{item.gedungNama}</span>
-                                    <span className="text-[#8C95A6]">›</span>
-                                    <span>{item.ruanganNama}</span>
-                                  </p>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    handleFocusRak(item)
-                                  }}
-                                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold border rounded transition-colors ${
-                                    item.status === 'penuh'
-                                      ? 'text-[#B42318] group-hover:text-white bg-[#FEF3F2] group-hover:bg-[#B42318] border-[#FECDCA]'
-                                      : 'text-[#B06000] group-hover:text-white bg-[#FEF7E0] group-hover:bg-[#B06000] border-[#FEEFC3]'
-                                  }`}
-                                >
-                                  <span>Sorot</span>
-                                  <ArrowUpRight className="h-3 w-3" />
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
 
                   {/* Tabel Hierarki Master Lokasi (Pola Referensi Gambar dengan Dropdown Collapsible) */}
                   <div className="overflow-x-auto rounded-xl border border-[#BAE6FD]">
@@ -1889,7 +1513,7 @@ export default function MasterDataPage() {
                                             return (
                                               <span
                                                 className="text-[9px] bg-black/25 text-white px-2 py-0.2 rounded-full font-mono font-medium shrink-0"
-                                                title={`Total Okupansi Gedung: ${gOcc.totalTerisi}/${gOcc.totalKapasitas} lbr (${gOcc.persentase}%) • Sisa ${gOcc.sisaLembar} lbr`}
+                                                title={`Total Okupansi Gedung: ${gOcc.totalTerisi}/${gOcc.totalKapasitas} box (${gOcc.persentase}%) • Sisa ${gOcc.sisaBoks} box`}
                                               >
                                                 {gOcc.persentase}% terisi
                                               </span>
@@ -1994,7 +1618,7 @@ export default function MasterDataPage() {
                                                         return (
                                                           <span
                                                             className="text-[8.5px] bg-black/25 text-white px-1.5 py-0.2 rounded-full font-mono font-medium shrink-0"
-                                                            title={`Okupansi Ruangan: ${rOcc.totalTerisi}/${rOcc.totalKapasitas} lbr (${rOcc.persentase}%) • Sisa ${rOcc.sisaLembar} lbr`}
+                                                            title={`Okupansi Ruangan: ${rOcc.totalTerisi}/${rOcc.totalKapasitas} box (${rOcc.persentase}%) • Sisa ${rOcc.sisaBoks} box`}
                                                           >
                                                             {rOcc.persentase}% terisi
                                                           </span>
@@ -2114,37 +1738,6 @@ export default function MasterDataPage() {
                                                               <span className="text-[9px] font-mono text-[#64748B] bg-white border border-[#BAE6FD] px-1.5 py-0.2 rounded font-semibold shrink-0">
                                                                 {rak.kode}
                                                              </span>
-
-                                                              {/* Pill Rekomendasi / Keterisian Real-time */}
-                                                              {occ && (
-                                                                <span
-                                                                  className={`text-[9px] px-1.5 py-0.2 rounded-full font-semibold shrink-0 flex items-center gap-1 ${
-                                                                    occ.badgeBg
-                                                                  } ${occ.badgeColor} border ${occ.badgeBorder}`}
-                                                                  title={`Kapasitas: ${occ.totalTerisi}/${occ.totalKapasitas} lbr, sisa ${occ.sisaLembar} lbr (${occ.countBoks} boks terdaftar)`}
-                                                                >
-                                                                  {occ.status === 'kosong' ? (
-                                                                    <>
-                                                                      <Check className="h-2.5 w-2.5 shrink-0" />
-                                                                      <span>
-                                                                        {occ.countBoks === 0 ? 'Kosong' : `Sisa ${occ.sisaLembar} lbr`}
-                                                                      </span>
-                                                                    </>
-                                                                  ) : occ.status === 'hampir_penuh' ? (
-                                                                    <>
-                                                                      <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                                                                      <span>Hampir Penuh ({occ.persentase}%)</span>
-                                                                    </>
-                                                                  ) : occ.status === 'penuh' ? (
-                                                                    <>
-                                                                      <AlertCircle className="h-2.5 w-2.5 shrink-0" />
-                                                                      <span>Penuh</span>
-                                                                    </>
-                                                                  ) : (
-                                                                    <span>Tersedia ({occ.persentase}%)</span>
-                                                                  )}
-                                                                </span>
-                                                              )}
                                                             </div>
                                                           )
                                                         })}
@@ -2365,7 +1958,7 @@ export default function MasterDataPage() {
                                       <div className="flex flex-col gap-1 max-w-[210px]">
                                         <div className="flex items-center justify-between text-[11px] gap-2">
                                           <span className="font-semibold text-[#1F2333] font-mono">
-                                            {occ.totalTerisi} / {occ.totalKapasitas} lbr
+                                            {occ.totalTerisi} / {occ.totalKapasitas} box
                                           </span>
                                           <span
                                             className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
@@ -2392,36 +1985,6 @@ export default function MasterDataPage() {
                                             }`}
                                             style={{ width: `${occ.persentase}%` }}
                                           />
-                                        </div>
-
-                                        {/* Badge Rekomendasi Alokasi */}
-                                        <div className="flex items-center gap-1 mt-0.5">
-                                          <span
-                                            className={`text-[9.5px] px-1.5 py-0.2 rounded font-semibold inline-flex items-center gap-1 ${occ.badgeBg} ${occ.badgeColor} border ${occ.badgeBorder}`}
-                                          >
-                                            {occ.status === 'kosong' ? (
-                                              <>
-                                                <Check className="h-2.5 w-2.5 shrink-0" />
-                                                <span>
-                                                  {row.tingkat === 'Rak' && occ.countBoks === 0
-                                                    ? 'Kosong (Rekomendasi)'
-                                                    : `Sisa ${occ.sisaLembar} lbr`}
-                                                </span>
-                                              </>
-                                            ) : occ.status === 'hampir_penuh' ? (
-                                              <>
-                                                <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                                                <span>Hampir Penuh</span>
-                                              </>
-                                            ) : occ.status === 'penuh' ? (
-                                              <>
-                                                <AlertCircle className="h-2.5 w-2.5 shrink-0" />
-                                                <span>Penuh</span>
-                                              </>
-                                            ) : (
-                                              <span>Tersedia</span>
-                                            )}
-                                          </span>
                                         </div>
                                       </div>
                                     ) : (
@@ -2488,14 +2051,14 @@ export default function MasterDataPage() {
                 </div>
               )}
 
-              {/* TAB 2: MASTER BOKS */}
-              {activeTab === 'boks' && (
+              {/* TAB 2: MASTER BOX */}
+              {activeTab === 'box' && (
                 <div className="space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <h3 className="text-base font-bold text-[#1F2333]">Master Boks &amp; Kapasitas Dinamis</h3>
+                      <h3 className="text-base font-bold text-[#1F2333]">Master Box</h3>
                       <p className="text-xs text-[#6B7185] mt-0.5">
-                        Setiap boks tersimpan di dalam Rak dengan kapasitas dinamis (default 500 lembar), QR boks unik, dan status Aktif/Penuh.
+                        Setiap box tersimpan di dalam Rak, memiliki QR unik, dan berstatus Aktif/Penuh. Kapasitas dihitung dari jumlah box per rak (diatur di Master Lokasi), bukan jumlah lembar.
                       </p>
                     </div>
                   </div>
@@ -2504,50 +2067,21 @@ export default function MasterDataPage() {
                     <table className="w-full text-left text-sm">
                       <thead className="bg-[#F8FBFE] text-xs font-semibold text-[#4B5163] uppercase border-b border-[#ECEEF5]">
                         <tr>
-                          <th className="px-4 py-3">No. Boks</th>
+                          <th className="px-4 py-3">No. Box</th>
                           <th className="px-4 py-3">Lokasi Rak</th>
-                          <th className="px-4 py-3">Kapasitas Maksimal</th>
-                          <th className="px-4 py-3">Terisi (Lembar)</th>
-                          <th className="px-4 py-3">Okupansi</th>
                           <th className="px-4 py-3">Status</th>
                           <th className="px-4 py-3 text-right">Aksi</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#ECEEF5]">
                         {boksList.map((boks) => {
-                          const maxCap = boks.kapasitas_maks_lembar || 500
-                          const filled = Math.min(boks.jumlah_lembar_terisi || 0, maxCap)
-                          const pct = Math.min(100, Math.round((filled / maxCap) * 100))
                           return (
                             <tr key={boks.id} className="hover:bg-[#F8FAFC]">
                               <td className="px-4 py-3.5 font-bold font-mono text-[#1F2333]">
-                                BOKS-{boks.nomor_boks}
+                                BOX-{boks.nomor_boks}
                               </td>
                               <td className="px-4 py-3.5 text-xs text-[#4B5163]">
                                 {boks.rak?.nama || 'Rak Default'}
-                              </td>
-                              <td className="px-4 py-3.5 font-semibold text-[#1F2333]">
-                                {maxCap} lembar
-                              </td>
-                              <td className="px-4 py-3.5 text-xs text-[#4B5163]">
-                                {filled} lembar
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <div className="flex items-center gap-2">
-                                  <div className="w-24 h-2 bg-[#F0F2F7] rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full rounded-full ${
-                                        pct >= 100
-                                          ? 'bg-[#D64545]'
-                                          : pct >= 80
-                                          ? 'bg-[#E37427]'
-                                          : 'bg-[#34A853]'
-                                      }`}
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-xs font-mono text-[#4B5163]">{pct}%</span>
-                                </div>
                               </td>
                               <td className="px-4 py-3.5">
                                 <span
@@ -2565,7 +2099,7 @@ export default function MasterDataPage() {
                                   type="button"
                                   onClick={() => handleOpenDetailBoks(boks)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F4F5FA]"
-                                  title="Lihat isi dokumen boks"
+                                  title="Lihat isi dokumen box"
                                 >
                                   <Archive className="h-3.5 w-3.5 text-[#3BA4E8]" />
                                   Isi
@@ -2575,11 +2109,10 @@ export default function MasterDataPage() {
                                   onClick={() => {
                                     setEditingBoks(boks)
                                     setEditNomorBoks(boks.nomor_boks)
-                                    setEditKapasitasBoks(boks.kapasitas_maks_lembar || 500)
                                     setEditStatusBoks(boks.status || 'Aktif')
                                   }}
                                   className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F4F5FA]"
-                                  title="Edit Boks"
+                                  title="Edit Box"
                                 >
                                   <Edit2 className="h-3.5 w-3.5" />
                                   Edit
@@ -2588,7 +2121,7 @@ export default function MasterDataPage() {
                                   type="button"
                                   onClick={() => setQrModalBoks(boks)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA]"
-                                  title="Lihat QR Boks"
+                                  title="Lihat QR Box"
                                 >
                                   <QrCode className="h-3.5 w-3.5" />
                                   QR
@@ -2920,7 +2453,7 @@ export default function MasterDataPage() {
                   Apakah Anda yakin ingin menghapus lokasi <strong>{deletingLokasi.nama}</strong> ({deletingLokasi.tingkat}) secara permanen?
                 </p>
                 <div className="p-3 bg-[#FEF2F2] border border-[#FCA5A5] rounded-lg text-[#991B1B]">
-                  <strong>Perhatian:</strong> Penghapusan permanen akan diblokir oleh sistem bila lokasi ini masih memuat sub-lokasi, boks, atau dokumen aktif/inaktif di bawahnya. Bila lokasi tidak lagi dipakai untuk entri baru, Anda disarankan menggunakan opsi <strong>Nonaktifkan</strong>.
+                  <strong>Perhatian:</strong> Penghapusan permanen akan diblokir oleh sistem bila lokasi ini masih memuat sub-lokasi, box, atau dokumen aktif/inaktif di bawahnya. Bila lokasi tidak lagi dipakai untuk entri baru, Anda disarankan menggunakan opsi <strong>Nonaktifkan</strong>.
                 </div>
               </div>
 
@@ -2946,12 +2479,12 @@ export default function MasterDataPage() {
           </div>
         )}
 
-        {/* MODAL EDIT BOKS */}
+        {/* MODAL EDIT BOX */}
         {editingBoks && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in">
             <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-5">
               <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-3">
-                <h3 className="text-base font-bold text-[#1F2333]">Edit Parameter Boks Arsip</h3>
+                <h3 className="text-base font-bold text-[#1F2333]">Edit Parameter Box Arsip</h3>
                 <button
                   type="button"
                   onClick={() => setEditingBoks(null)}
@@ -2964,7 +2497,7 @@ export default function MasterDataPage() {
               <form onSubmit={handleSaveBoks} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                    Nomor Boks <span className="text-[#D64545]">*</span>
+                    Nomor Box <span className="text-[#D64545]">*</span>
                   </label>
                   <input
                     type="text"
@@ -2977,23 +2510,7 @@ export default function MasterDataPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                    Kapasitas Maksimal (Lembar) <span className="text-[#D64545]">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="50"
-                    max="5000"
-                    value={editKapasitasBoks}
-                    onChange={(e) => setEditKapasitasBoks(parseInt(e.target.value, 10) || 500)}
-                    required
-                    className="w-full rounded-xl border border-[#D5D9E2] px-3.5 py-2 text-sm focus:border-[#091E42] focus:outline-none"
-                  />
-                  <p className="text-[11px] text-[#8A90A2] mt-1">Standar default adalah 500 lembar per boks.</p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                    Status Boks <span className="text-[#D64545]">*</span>
+                    Status Box <span className="text-[#D64545]">*</span>
                   </label>
                   <select
                     value={editStatusBoks}
@@ -3027,12 +2544,12 @@ export default function MasterDataPage() {
           </div>
         )}
 
-        {/* MODAL QR BOKS */}
+        {/* MODAL QR BOX */}
         {qrModalBoks && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in">
             <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl text-center space-y-4">
               <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-3">
-                <h3 className="text-base font-bold text-[#1F2333]">Label QR Boks Arsip</h3>
+                <h3 className="text-base font-bold text-[#1F2333]">Label QR Box Arsip</h3>
                 <button
                   type="button"
                   onClick={() => setQrModalBoks(null)}
@@ -3043,13 +2560,13 @@ export default function MasterDataPage() {
               </div>
 
               <div className="py-2">
-                <p className="font-mono font-bold text-lg text-[#1F2333]">BOKS-{qrModalBoks.nomor_boks}</p>
+                <p className="font-mono font-bold text-lg text-[#1F2333]">BOX-{qrModalBoks.nomor_boks}</p>
                 <p className="text-xs text-[#6B7185]">{qrModalBoks.rak?.nama || 'Rak Arsip'}</p>
               </div>
 
               <div className="flex justify-center p-2 bg-white rounded-xl border border-[#ECEEF5]">
                 <DocumentQR
-                  kodeArsip={qrModalBoks.qr_path || `BOKS-${qrModalBoks.nomor_boks}`}
+                  kodeArsip={qrModalBoks.qr_path || `BOX-${qrModalBoks.nomor_boks}`}
                   judul={qrModalBoks.rak?.nama || 'Rak Arsip'}
                   size={176}
                 />
@@ -3131,7 +2648,7 @@ export default function MasterDataPage() {
           </div>
         )}
 
-        {/* MODAL DETAIL ISI DOKUMEN BOKS (M9) */}
+        {/* MODAL DETAIL ISI DOKUMEN BOX (M9) */}
         {detailBoks && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 animate-in fade-in">
             <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
@@ -3142,10 +2659,10 @@ export default function MasterDataPage() {
                   </span>
                   <div>
                     <h3 className="text-base font-bold text-[#1F2333]">
-                      Daftar Dokumen di BOKS-{detailBoks.nomor_boks}
+                      Daftar Dokumen di BOX-{detailBoks.nomor_boks}
                     </h3>
                     <p className="text-xs text-[#6B7185]">
-                      {detailBoks.rak?.nama || 'Rak Arsip'} &bull; Kapasitas Maksimal: {detailBoks.kapasitas_maks_lembar || 500} lembar
+                      {detailBoks.rak?.nama || 'Rak Arsip'}
                     </p>
                   </div>
                 </div>
@@ -3161,13 +2678,7 @@ export default function MasterDataPage() {
               <div className="p-6 overflow-y-auto space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F8FBFE] p-4 border border-[#ECEEF5]">
                   <div>
-                    <span className="text-xs text-[#8A90A2]">Keterisian Boks Saat Ini</span>
-                    <p className="text-sm font-bold text-[#1F2333]">
-                      {Math.min(detailBoks.jumlah_lembar_terisi || 0, detailBoks.kapasitas_maks_lembar || 500)} / {detailBoks.kapasitas_maks_lembar || 500} lembar
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-xs text-[#8A90A2]">Status Fisik Boks</span>
+                    <span className="text-xs text-[#8A90A2]">Status Fisik Box</span>
                     <p className="text-sm font-bold text-[#1F2333] flex items-center gap-1.5">
                       <span
                         className={`inline-block h-2 w-2 rounded-full ${
@@ -3192,7 +2703,7 @@ export default function MasterDataPage() {
                   </div>
                 ) : detailDocs.length === 0 ? (
                   <div className="py-10 text-center text-xs text-[#8A90A2]">
-                    Belum ada dokumen yang dialokasikan ke boks ini.
+                    Belum ada dokumen yang dialokasikan ke box ini.
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-xl border border-[#ECEEF5]">
@@ -3201,7 +2712,6 @@ export default function MasterDataPage() {
                         <tr>
                           <th className="px-3.5 py-2.5">Kode Arsip</th>
                           <th className="px-3.5 py-2.5">Judul Dokumen</th>
-                          <th className="px-3.5 py-2.5">Lembar di Boks</th>
                           <th className="px-3.5 py-2.5">Total Fisik</th>
                           <th className="px-3.5 py-2.5">Status</th>
                           <th className="px-3.5 py-2.5">PIC Unit</th>
@@ -3215,9 +2725,6 @@ export default function MasterDataPage() {
                             </td>
                             <td className="px-3.5 py-2.5 font-medium text-[#1F2333] max-w-[200px] truncate">
                               {docItem.judul}
-                            </td>
-                            <td className="px-3.5 py-2.5 font-bold text-[#1F2333]">
-                              {docItem.lembar_di_boks} lbr
                             </td>
                             <td className="px-3.5 py-2.5 text-[#6B7185]">
                               {docItem.total_halaman} lbr
