@@ -41,7 +41,7 @@ dipinjam lewat PIC Arsip Inaktif (tetap Inaktif). Pembatalan oleh Atasan Arsip A
   yang masih dibutuhkan DIPINJAM ke PIC Arsip Inaktif lewat fitur peminjaman dan
   TETAP Inaktif.
 - Notifikasi: dashboard + surel (SMTP sama dengan OTP). BUKAN push.
-- Lampiran: PDF, XLSX, DOCX, JPG, PNG; total maks 25 MB per dokumen (Superadmin
+- Berkas utama: PDF saja. Lampiran: PDF, JPG, JPEG, PNG; total maks 25 MB per dokumen (Superadmin
   dapat mengubah di Pengaturan Sistem); opsional semua kategori; terpisah dari berkas
   utama; tambah / hapus hanya saat menunggu_persetujuan / ditolak; penyimpanan privat
   + tautan bertanda waktu; mengikuti bucket dokumennya.
