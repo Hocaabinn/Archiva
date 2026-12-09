@@ -257,6 +257,7 @@ export default function UploadDokumenPage() {
     // Dari isi berkas dibaca: tahun, kode perusahaan, no. payment, doc voucher, judul, jumlah halaman.
     // Field lain tetap diisi manual.
     let extracted: ExtractedDocMetadata = {}
+    let gagalBaca = ''
     setAutoDetectStatus('reading')
     const bacaKe = ++bacaKeRef.current
     try {
@@ -266,13 +267,24 @@ export default function UploadDokumenPage() {
         method: 'POST',
         body: extractFd,
       })
-      if (extractRes.ok) extracted = await extractRes.json()
+      if (extractRes.ok) {
+        extracted = await extractRes.json()
+      } else {
+        gagalBaca =
+          extractRes.status === 413
+            ? 'Berkas terlalu besar untuk dibaca otomatis oleh server (batas kiriman hosting sekitar 4,5 MB).'
+            : extractRes.status === 504 || extractRes.status === 408
+              ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
+              : `Server gagal membaca isi berkas (kode ${extractRes.status}).`
+      }
     } catch (err) {
       console.warn('Gagal membaca isi berkas:', err)
+      gagalBaca = 'Gagal menghubungi server untuk membaca isi berkas.'
     }
 
     // Formulir sudah dikosongkan atau berkas diganti saat masih membaca
     if (bacaKe !== bacaKeRef.current) return
+    if (gagalBaca) setErrorMsg(`${gagalBaca} Isi nomor payment dan doc voucher secara manual.`)
 
     if (extracted.judul) setJudul(extracted.judul)
     if (extracted.jumlahHalaman) setJumlahHalaman(extracted.jumlahHalaman)

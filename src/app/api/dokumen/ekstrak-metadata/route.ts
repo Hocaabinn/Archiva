@@ -4,6 +4,8 @@ import { bacaTeksPdf } from '@/lib/baca-berkas'
 import { parseDocMetadata } from '@/lib/extract-doc-metadata'
 
 export const dynamic = 'force-dynamic'
+// OCR berkas scan bisa lama; tanpa ini fungsi Vercel berhenti di batas bawaan
+export const maxDuration = 60
 
 export async function POST(req: NextRequest) {
   try {
