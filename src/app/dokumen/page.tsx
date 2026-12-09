@@ -15,7 +15,6 @@ import {
   Pencil,
   Trash2,
   Eye,
-  ArrowRightLeft,
   Check,
   Ban,
   QrCode,
@@ -90,7 +89,8 @@ interface FormState {
 }
 
 const PRIVILEGED: UserRole[] = ['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif']
-const PAGE_SIZE = 8
+const DEFAULT_PAGE_SIZE = 25
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
 
 // 3 Kategori resmi arsip (Keuangan, SDM, Kontrak)
 const blueprintKategori: Kategori[] = [
@@ -321,12 +321,18 @@ function DaftarDokumenContent() {
     [semuaDokumen, bolehLihatInaktif]
   )
   const isAtasanAktif = role === 'atasan_aktif'
+  const defaultStatus = role === 'pic_aktif' ? 'aktif' : 'semua'
 
   // Baca cache dari localStorage setelah mount agar konsisten dengan SSR
   useEffect(() => {
     const saved = localStorage.getItem('archiva_user_role') as UserRole | null
-    if (saved) setProfileRole(saved)
-  }, [])
+    if (saved) {
+      setProfileRole(saved)
+      if (!statusParam && saved === 'pic_aktif') {
+        setSelectedStatus('aktif')
+      }
+    }
+  }, [statusParam])
 
   // Filter & tampilan
   const [searchQuery, setSearchQuery] = useState('')
@@ -340,6 +346,7 @@ function DaftarDokumenContent() {
   const [sortBy, setSortBy] = useState('terbaru')
   const [viewMode, setViewMode] = useState<'table' | 'folder' | 'grid'>('table')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
   const [filterPayment, setFilterPayment] = useState('')
   const [filterJudul, setFilterJudul] = useState('')
 
@@ -446,6 +453,9 @@ function DaftarDokumenContent() {
         if (profile?.role) {
           const r = profile.role as UserRole
           setProfileRole(r)
+          if (!statusParam && r === 'pic_aktif') {
+            setSelectedStatus('aktif')
+          }
           if (typeof window !== 'undefined') {
             localStorage.setItem('archiva_user_role', r)
           }
@@ -581,9 +591,9 @@ function DaftarDokumenContent() {
       })
   }, [documents, searchQuery, selectedStatus, selectedKategori, selectedPemegang, selectedLokasi, startDateFilter, endDateFilter, sortBy, filterPayment, filterJudul])
 
-  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / pageSize))
   const currentPage = Math.min(page, totalPages)
-  const pagedDocs = filteredDocs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const pagedDocs = filteredDocs.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   const folderGroups = useMemo(() => {
     if (selectedKategori === 'semua') {
@@ -634,8 +644,10 @@ function DaftarDokumenContent() {
       const statuses: { id: DokumenStatus; label: string; art: ArtPreset; tone: 'light' | 'dark' }[] = [
         { id: 'aktif', label: 'Arsip Aktif', art: 'glacier', tone: 'light' },
         { id: 'menunggu_persetujuan', label: 'Menunggu Persetujuan', art: 'ember', tone: 'light' },
-        { id: 'inaktif', label: 'Arsip Inaktif', art: 'dusk', tone: 'dark' },
-        { id: 'ditolak', label: 'Ditolak / Perbaikan', art: 'verdant', tone: 'light' },
+        ...(bolehLihatInaktif ? [{ id: 'inaktif' as DokumenStatus, label: 'Arsip Inaktif', art: 'dusk' as ArtPreset, tone: 'dark' as const }] : []),
+        ...(filteredDocs.some((d) => d.status === 'ditolak')
+          ? [{ id: 'ditolak' as DokumenStatus, label: 'Ditolak / Perbaikan', art: 'verdant' as ArtPreset, tone: 'light' as const }]
+          : []),
       ]
 
       return statuses.map((st) => {
@@ -916,7 +928,7 @@ function DaftarDokumenContent() {
 
   const adaFilter = Boolean(
     filterPayment || filterJudul || startDateFilter || endDateFilter ||
-    selectedStatus !== 'semua' || selectedKategori !== 'semua' || selectedPemegang !== 'semua' ||
+    selectedStatus !== defaultStatus || selectedKategori !== 'semua' || selectedPemegang !== 'semua' ||
     selectedLokasi !== 'semua' || sortBy !== 'terbaru'
   )
   const resetFilter = () => {
@@ -924,7 +936,7 @@ function DaftarDokumenContent() {
     setFilterJudul('')
     setStartDateFilter('')
     setEndDateFilter('')
-    setSelectedStatus('semua')
+    setSelectedStatus(defaultStatus)
     setSelectedKategori('semua')
     setSelectedPemegang('semua')
     setSelectedLokasi('semua')
@@ -1059,37 +1071,37 @@ function DaftarDokumenContent() {
 
     // Role selain atasan_aktif (Superadmin, PIC, Staff)
     return (
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end gap-0.5">
+        {/* Tombol Lihat Detail & Riwayat */}
+        <Link
+          href={`/dokumen/${doc.id}`}
+          title="Lihat Detail & Riwayat"
+          className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8] transition-colors"
+        >
+          <Eye className="h-3.5 w-3.5" />
+        </Link>
+
         {/* Tombol QR Label (Kecuali Staff) */}
         {role !== 'staff' && (
           <button
             type="button"
             onClick={() => setQrDoc(doc)}
             title="Label QR"
-            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8]"
+            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8] transition-colors"
           >
-            <QrCode className="h-4 w-4" />
+            <QrCode className="h-3.5 w-3.5" />
           </button>
         )}
-
-        {/* Tombol Transfer Dokumen */}
-        <Link
-          href="/transfer-dokumen"
-          title="Transfer Dokumen ke Inaktif"
-          className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8]"
-        >
-          <ArrowRightLeft className="h-4 w-4" />
-        </Link>
 
         {/* Tombol Unduh / Download File PDF Dokumen */}
         <a
           href={`/api/dokumen/${doc.id}/download`}
           target="_blank"
           rel="noopener noreferrer"
-          title="Unduh Berkas PDF"
-          className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8]"
+          title="Unduh Berkas"
+          className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8] transition-colors"
         >
-          <Download className="h-4 w-4" />
+          <Download className="h-3.5 w-3.5" />
         </a>
 
         {/* Ikon Ubah (Pencil) HANYA untuk PIC Arsip Aktif selagi menunggu/ditolak. HAPUS/NONAKTIFKAN untuk Superadmin */}
@@ -1098,9 +1110,9 @@ function DaftarDokumenContent() {
             type="button"
             onClick={() => openEdit(doc)}
             title="Ubah"
-            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8]"
+            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8] transition-colors"
           >
-            <Pencil className="h-4 w-4" />
+            <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
 
@@ -1115,7 +1127,7 @@ function DaftarDokumenContent() {
             title="Hapus Permanen Dokumen"
             className="rounded-md p-1.5 transition-colors text-[#D64545] hover:bg-[#FDECEC] hover:text-[#991B1B] cursor-pointer"
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
 
@@ -1125,9 +1137,9 @@ function DaftarDokumenContent() {
             type="button"
             onClick={() => setDeleting(doc)}
             title="Hapus"
-            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#FDECEC] hover:text-[#D64545]"
+            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#FDECEC] hover:text-[#D64545] transition-colors"
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
@@ -1142,32 +1154,32 @@ function DaftarDokumenContent() {
         {/* Header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[28px] font-bold tracking-tight text-[#1F2333]">Daftar Dokumen</h1>
-              <span className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${roleHeader.badgeClass}`} suppressHydrationWarning>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1F2333]">Daftar Dokumen</h1>
+              <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${roleHeader.badgeClass}`} suppressHydrationWarning>
                 {roleHeader.badge}
               </span>
             </div>
             <p className="mt-1 text-sm text-[#4B5163]" suppressHydrationWarning>{roleHeader.subtitle}</p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {filteredDocs.length > 0 && (
               <button
                 type="button"
                 onClick={exportExcel}
-                title="Unduh tabel sesuai filter sebagai Excel"
-                className="flex items-center gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2 text-sm font-semibold text-[#0284C7] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
+                title="Unduh tabel sesuai filter sebagai Excel (.xlsx)"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 text-xs font-semibold text-[#0284C7] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
               >
-                <Download className="h-4 w-4" />
-                <span>Download Tabel Recap</span>
+                <Download className="h-3.5 w-3.5" />
+                <span>Export Excel</span>
               </button>
             )}
             {canUpload && (
               <Link
                 href="/dokumen/upload"
-                className="flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
               >
-                <UploadCloud className="h-4 w-4" />
+                <UploadCloud className="h-3.5 w-3.5" />
                 <span>Upload Dokumen</span>
               </Link>
             )}
@@ -1260,12 +1272,14 @@ function DaftarDokumenContent() {
                   className={`${inputClass} w-auto cursor-pointer`}
                 >
                   <option value="semua">Semua Status</option>
-                  <option value="menunggu_persetujuan">{isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'}</option>
+                  {(isAtasanAktif || counts.menunggu_persetujuan > 0) && (
+                    <option value="menunggu_persetujuan">{isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'}</option>
+                  )}
                   <option value="aktif">Arsip Aktif</option>
                   <option value="akan_kadaluarsa">Akan Kadaluarsa (&lt; 90 Hari)</option>
                   {bolehLihatInaktif && <option value="inaktif">Inaktif</option>}
-                  <option value="ditolak">Ditolak</option>
-                  <option value="dibatalkan">Dibatalkan</option>
+                  {counts.ditolak > 0 && <option value="ditolak">Ditolak</option>}
+                  {counts.dibatalkan > 0 && <option value="dibatalkan">Dibatalkan</option>}
                 </select>
 
                 {/* Filter Dropdown Kategori */}
@@ -1463,11 +1477,11 @@ function DaftarDokumenContent() {
               </div>
             </div>
           ) : viewMode === 'table' ? (
-            <div className="overflow-x-auto max-h-[62vh] overflow-y-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="sticky top-0 z-10">
-                  <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-xs font-semibold text-[#4B5163]">
-                    <th className="w-12 px-3 py-3 text-center">
+            <div className="overflow-x-auto max-h-[64vh] overflow-y-auto">
+              <table className="w-full text-left text-sm border-collapse">
+                <thead className="sticky top-0 z-20 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5]">
+                  <tr className="bg-[#F7F8FC] text-xs font-semibold text-[#4B5163]">
+                    <th className="w-12 bg-[#F7F8FC] px-3 py-2.5 text-center">
                       <FilterKolom label="No." aktif={sortBy !== 'terbaru' || Boolean(startDateFilter || endDateFilter)}>
                         <label className="block font-semibold">Urutkan</label>
                         {pilihan(sortBy, setSortBy, [
@@ -1480,28 +1494,28 @@ function DaftarDokumenContent() {
                         <input type="date" value={endDateFilter} onChange={ubah(setEndDateFilter)} className={kelasIsian} />
                       </FilterKolom>
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Nomor Payment" aktif={Boolean(filterPayment)}>
                         {isianCari(filterPayment, setFilterPayment, 'No. payment / doc voucher')}
                       </FilterKolom>
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
                       Kode Perusahaan SIG
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Judul Dokumen" aktif={Boolean(filterJudul)}>
                         {isianCari(filterJudul, setFilterJudul, 'Cari judul')}
                       </FilterKolom>
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Kategori" aktif={selectedKategori !== 'semua'}>
                         {pilihan(selectedKategori, setSelectedKategori, [
                           ['semua', 'Semua Kategori'], ...kategoriList.map((k): [string, string] => [k.nama, k.nama]),
                         ])}
                       </FilterKolom>
                     </th>
-                    <th className="px-3 py-3 text-center">Lembar</th>
-                    <th className="px-4 py-3">
+                    <th className="bg-[#F7F8FC] px-3 py-2.5 text-center">Lembar</th>
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="PIC Arsip Aktif" aktif={selectedPemegang !== 'semua'}>
                         <label className="block font-semibold">Pemegang dokumen saat ini</label>
                         {pilihan(selectedPemegang, setSelectedPemegang, [
@@ -1509,24 +1523,29 @@ function DaftarDokumenContent() {
                         ])}
                       </FilterKolom>
                     </th>
-                    <th className="px-4 py-3">
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Lokasi & Box" aktif={selectedLokasi !== 'semua'}>
                         {pilihan(selectedLokasi, setSelectedLokasi, [
                           ['semua', 'Semua Lokasi'], ...uniqueLokasi.map((l): [string, string] => [String(l), String(l)]),
                         ])}
                       </FilterKolom>
                     </th>
-                    <th className="px-4 py-3">
-                      <FilterKolom label="Status" aktif={selectedStatus !== 'semua'}>
+                    <th className="bg-[#F7F8FC] px-4 py-2.5">
+                      <FilterKolom label="Status" aktif={selectedStatus !== defaultStatus}>
                         {pilihan(selectedStatus, setSelectedStatus, [
                           ['semua', 'Semua Status'],
-                          ['menunggu_persetujuan', isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'],
-                          ['aktif', 'Arsip Aktif'], ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
-                          ...(bolehLihatInaktif ? [['inaktif', 'Inaktif'] as [string, string]] : []), ['ditolak', 'Ditolak'], ['dibatalkan', 'Dibatalkan'],
+                          ...((isAtasanAktif || counts.menunggu_persetujuan > 0)
+                            ? [['menunggu_persetujuan', isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'] as [string, string]]
+                            : []),
+                          ['aktif', 'Arsip Aktif'],
+                          ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
+                          ...(bolehLihatInaktif ? [['inaktif', 'Inaktif'] as [string, string]] : []),
+                          ...(counts.ditolak > 0 ? [['ditolak', 'Ditolak'] as [string, string]] : []),
+                          ...(counts.dibatalkan > 0 ? [['dibatalkan', 'Dibatalkan'] as [string, string]] : []),
                         ])}
                       </FilterKolom>
                     </th>
-                    <th className="px-5 py-3 text-right">Aksi</th>
+                    <th className="bg-[#F7F8FC] px-4 py-2.5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F2F7]">
@@ -1538,13 +1557,13 @@ function DaftarDokumenContent() {
                     </tr>
                   )}
                   {pagedDocs.map((doc, idx) => {
-                    const rowNumber = (currentPage - 1) * PAGE_SIZE + idx + 1
+                    const rowNumber = (currentPage - 1) * pageSize + idx + 1
                     return (
                       <tr key={doc.id} className="group transition-colors hover:bg-[#F9FBFE]">
-                        <td className="w-12 px-3 py-3.5 text-center text-xs font-mono font-medium text-[#6B7185]">
+                        <td className="w-12 px-3 py-2.5 text-center text-xs font-mono font-medium text-[#6B7185]">
                           {rowNumber}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5">
+                        <td className="whitespace-nowrap px-4 py-2.5">
                           {doc.nomor_ppl ? (
                             <span className="font-mono text-xs font-bold text-[#1E3A5F] block">
                               {doc.nomor_ppl}
@@ -1558,62 +1577,62 @@ function DaftarDokumenContent() {
                             </span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5">
+                        <td className="whitespace-nowrap px-4 py-2.5">
                           <span
-                            className="inline-flex items-center px-2 py-0.5 rounded bg-[#F1F5F9] border border-[#E2E8F0] font-mono text-xs text-[#1F2333] font-semibold select-all"
+                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F1F5F9] border border-[#E2E8F0] font-mono text-[11px] text-[#1F2333] font-semibold select-all"
                             title={`Kode Arsip Lengkap: ${doc.kode_arsip}`}
                           >
                             {doc.kode_sig}
                           </span>
                         </td>
-                        <td className="px-4 py-3.5 min-w-[240px] max-w-[360px]">
-                          <div className="flex items-center gap-3">
+                        <td className="px-4 py-2.5 min-w-[220px] max-w-[340px]">
+                          <div className="flex items-center gap-2.5">
                             <MiniGlassFolder kategori={doc.kategori} status={doc.status} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <Link href={`/dokumen/${doc.id}`} className="block truncate font-semibold text-[#1F2333] hover:text-[#1E86C8]">
+                                <Link href={`/dokumen/${doc.id}`} className="block truncate text-sm font-semibold text-[#1F2333] hover:text-[#1E86C8]" title={doc.judul}>
                                   {doc.judul}
                                 </Link>
                                 {doc.pemilik_id === userId && (
-                                  <span className="inline-flex shrink-0 items-center rounded-full bg-[#EBF5FB] px-2 py-0.5 text-[10px] font-semibold text-[#1E86C8] border border-[#3BA4E8]/20">
+                                  <span className="inline-flex shrink-0 items-center rounded-full bg-[#EBF5FB] px-1.5 py-0.5 text-[10px] font-semibold text-[#1E86C8] border border-[#3BA4E8]/20">
                                     Milik Anda
                                   </span>
                                 )}
                               </div>
-                              <span className="block text-xs text-[#8A90A2] mt-0.5">
+                              <span className="block text-[11px] text-[#8A90A2] mt-0.5">
                                 Tgl: {formatTanggal(doc.tanggal_dokumen)}
                               </span>
                             </div>
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[#4B5163]">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-[#F1F5F9] text-[#475569]">
+                        <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-[#F1F5F9] text-[#475569]">
                             {doc.kategori}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3.5 text-center text-xs font-mono font-semibold text-[#1F2333]">
+                        <td className="whitespace-nowrap px-3 py-2.5 text-center text-xs font-mono font-semibold text-[#1F2333]">
                           {doc.jumlah_halaman || 1} lbr
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[#4B5163]">
+                        <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
                           <span className="font-medium text-[#111827] block">{doc.pemilik_nama || 'PIC Unit'}</span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5 text-xs text-[#4B5163]">
+                        <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[#64748B] flex items-center gap-1">
+                            <span className="text-[#64748B] flex items-center gap-1" title={doc.lokasi_saat_ini}>
                               <MapPin className="h-3 w-3 shrink-0" />
-                              <span className="truncate max-w-[150px]">{doc.lokasi_saat_ini}</span>
+                              <span className="truncate max-w-[145px]">{doc.lokasi_saat_ini}</span>
                             </span>
                             {doc.boks_nomor && (
-                              <span className="inline-flex items-center px-1.5 py-0.2 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded">
+                              <span className="inline-flex items-center px-1.5 py-0.5 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded">
                                 Box {doc.boks_nomor}
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5">
-                          <StampBadge status={doc.status} />
+                        <td className="whitespace-nowrap px-4 py-2.5">
+                          <StampBadge status={doc.status} className="!text-[10px] !px-2 !py-0.5" />
                         </td>
-                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
                           <ActionButtons doc={doc} />
                         </td>
                       </tr>
@@ -1694,10 +1713,27 @@ function DaftarDokumenContent() {
 
           {/* Pagination */}
           {!isLoading && filteredDocs.length > 0 && viewMode !== 'folder' && (
-            <div className="flex flex-col gap-3 border-t border-[#ECEEF5] px-5 py-3.5 text-sm text-[#6B7185] sm:flex-row sm:items-center sm:justify-between">
-              <span>
-                Menampilkan {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredDocs.length)} dari {filteredDocs.length} dokumen
-              </span>
+            <div className="flex flex-col gap-3 border-t border-[#ECEEF5] px-5 py-3 text-xs text-[#6B7185] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Menampilkan {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredDocs.length)} dari {filteredDocs.length} dokumen
+                </span>
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Baris:</span>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value))
+                      setPage(1)
+                    }}
+                    className="h-7 rounded-md border border-[#E3E6F0] bg-white px-2 text-xs text-[#1F2333] cursor-pointer"
+                  >
+                    {PAGE_SIZE_OPTIONS.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -1705,14 +1741,14 @@ function DaftarDokumenContent() {
                   onClick={() => setPage(currentPage - 1)}
                   className="rounded-md border border-[#E3E6F0] p-1.5 hover:bg-[#F4F5FA] disabled:opacity-40"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
                 {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
                   <button
                     key={n}
                     type="button"
                     onClick={() => setPage(n)}
-                    className={`h-8 min-w-8 rounded-md px-2 text-sm ${n === currentPage ? 'bg-[#3BA4E8] text-white' : 'hover:bg-[#F4F5FA]'}`}
+                    className={`h-7 min-w-7 rounded-md px-2 text-xs font-medium ${n === currentPage ? 'bg-[#3BA4E8] text-white' : 'hover:bg-[#F4F5FA]'}`}
                   >
                     {n}
                   </button>
@@ -1723,7 +1759,7 @@ function DaftarDokumenContent() {
                   onClick={() => setPage(currentPage + 1)}
                   className="rounded-md border border-[#E3E6F0] p-1.5 hover:bg-[#F4F5FA] disabled:opacity-40"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
