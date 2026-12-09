@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
 import { playNotifSound } from '@/lib/notif-sound'
 import { parseDocMetadata, type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
+import { bacaTeksPdfDiBrowser } from '@/lib/baca-pdf-browser'
 import {
   ArrowLeft,
   FileText,
@@ -292,81 +293,113 @@ export default function UploadDokumenPage() {
     setAutoDetectStatus('reading')
     const bacaKe = ++bacaKeRef.current
     try {
-      // Unggah dulu langsung ke Storage; server membaca isinya dari sana secara bertahap agar bebas timeout 504 di Vercel
-      const [path] = await unggahLangsung([{ jenis: 'utama', file }])
-      if (bacaKe === bacaKeRef.current) utamaPathRef.current = path
+      // Mulai unggah ke Storage secara paralel di latar belakang agar submit nanti instan
+      const uploadPromise = unggahLangsung([{ jenis: 'utama', file }])
+        .then(([path]) => {
+          if (bacaKe === bacaKeRef.current) utamaPathRef.current = path
+          return path
+        })
 
-      // Langkah 1: Baca teks asli PDF (< 1 detik) & ketahui halaman mana saja yang merupakan scan gambar
-      const teksRes = await fetch('/api/dokumen/ekstrak-metadata', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, mode: 'teks' }),
-      })
+      // Langkah 1 (INSTAN < 300ms): Baca teks asli PDF & jumlah halaman langsung di browser (0 network, bebas 404/504)
+      const hasilBrowser = await bacaTeksPdfDiBrowser(file)
+      let teksGabungan = hasilBrowser?.teks || ''
+      let halamanScan: number[] = hasilBrowser?.halamanScan || []
+      let jumlahHalamanTerbaca: number | undefined = hasilBrowser?.jumlahHalaman
 
-      if (!teksRes.ok) {
-        const detailServer = ((await teksRes.json().catch(() => null)) as { detail?: string } | null)?.detail
-        gagalBaca =
-          teksRes.status === 413
-            ? 'Berkas terlalu besar untuk dibaca otomatis oleh server.'
-            : teksRes.status === 504 || teksRes.status === 408
-              ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
-              : `Server gagal membaca isi berkas (kode ${teksRes.status}${detailServer ? `: ${detailServer}` : ''}).`
-      } else {
-        const teksData = (await teksRes.json()) as ExtractedDocMetadata & {
-          teks?: string
-          halamanScan?: number[]
-          terpotong?: boolean
-        }
-        let teksGabungan = teksData.teks || ''
+      if (hasilBrowser) {
         extracted = {
           ...parseDocMetadata(teksGabungan),
-          jumlahHalaman: teksData.jumlahHalaman,
+          jumlahHalaman: jumlahHalamanTerbaca,
         }
+      }
 
-        // Langkah 2: Jika masih belum lengkap dan ada halaman scan, OCR 1 halaman per request (maks 6 halaman)
-        const halamanScan = Array.isArray(teksData.halamanScan) ? teksData.halamanScan.slice(0, 6) : []
-        let arahTerakhir: number | undefined = undefined
+      // Jika teks asli sudah lengkap (tahun, no. payment, doc voucher ketemu), selesai instan tanpa tunggu OCR server!
+      const sudahLengkap = Boolean(extracted.tahun && extracted.nomorPpl && extracted.docVoucher)
 
-        for (const hal of halamanScan) {
-          if (bacaKe !== bacaKeRef.current) return
-          if (extracted.tahun && extracted.nomorPpl && extracted.docVoucher) break
+      if (!sudahLengkap) {
+        const path = await uploadPromise
+        if (bacaKe !== bacaKeRef.current) return
 
-          const ocrRes = await fetch('/api/dokumen/ekstrak-metadata', {
+        // Jika pembacaan browser gagal, fallback cek teks di server dulu
+        if (!hasilBrowser) {
+          const teksRes = await fetch('/api/dokumen/ekstrak-metadata', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              path,
-              mode: 'ocr',
-              halaman: hal,
-              ...(arahTerakhir !== undefined ? { arah: arahTerakhir } : {}),
-            }),
+            body: JSON.stringify({ path, mode: 'teks' }),
           })
-
-          if (!ocrRes.ok) {
-            // Bila 1 halaman kena timeout, lanjut ke halaman berikutnya atau hentikan dengan hasil yang sudah didapat
-            if (ocrRes.status === 504 || ocrRes.status === 408) {
-              if (!extracted.nomorPpl && !extracted.docVoucher) {
-                gagalBaca = 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
-              }
-              break
+          if (!teksRes.ok) {
+            const detailServer = ((await teksRes.json().catch(() => null)) as { detail?: string } | null)?.detail
+            gagalBaca =
+              teksRes.status === 413
+                ? 'Berkas terlalu besar untuk dibaca otomatis oleh server.'
+                : teksRes.status === 504 || teksRes.status === 408
+                  ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
+                  : `Server gagal membaca isi berkas (kode ${teksRes.status}${detailServer ? `: ${detailServer}` : ''}).`
+          } else {
+            const teksData = (await teksRes.json()) as ExtractedDocMetadata & {
+              teks?: string
+              halamanScan?: number[]
             }
-            continue
-          }
-
-          const ocrData = (await ocrRes.json()) as {
-            teks?: string
-            arah?: number
-            jumlahHalaman?: number
-          }
-          if (typeof ocrData.arah === 'number') arahTerakhir = ocrData.arah
-          if (ocrData.teks) {
-            teksGabungan += '\n' + ocrData.teks
+            teksGabungan = teksData.teks || ''
+            halamanScan = Array.isArray(teksData.halamanScan) ? teksData.halamanScan : []
+            jumlahHalamanTerbaca = teksData.jumlahHalaman
             extracted = {
               ...parseDocMetadata(teksGabungan),
-              jumlahHalaman: extracted.jumlahHalaman ?? ocrData.jumlahHalaman,
+              jumlahHalaman: jumlahHalamanTerbaca,
             }
           }
         }
+
+        // Langkah 2 (Hanya untuk berkas scan): OCR 1 halaman per request (maks 6 halaman)
+        if (!gagalBaca && !(extracted.tahun && extracted.nomorPpl && extracted.docVoucher) && halamanScan.length > 0) {
+          let arahTerakhir: number | undefined = undefined
+          for (const hal of halamanScan.slice(0, 6)) {
+            if (bacaKe !== bacaKeRef.current) return
+            if (extracted.tahun && extracted.nomorPpl && extracted.docVoucher) break
+
+            const ocrRes = await fetch('/api/dokumen/ekstrak-metadata', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                path,
+                mode: 'ocr',
+                halaman: hal,
+                ...(arahTerakhir !== undefined ? { arah: arahTerakhir } : {}),
+              }),
+            })
+
+            if (!ocrRes.ok) {
+              if (ocrRes.status === 504 || ocrRes.status === 408) {
+                if (!extracted.nomorPpl && !extracted.docVoucher) {
+                  gagalBaca = 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
+                }
+                break
+              }
+              if (ocrRes.status === 404 && !extracted.nomorPpl && !extracted.docVoucher) {
+                gagalBaca = 'Berkas belum siap dibaca di penyimpanan server (404).'
+                break
+              }
+              continue
+            }
+
+            const ocrData = (await ocrRes.json()) as {
+              teks?: string
+              arah?: number
+              jumlahHalaman?: number
+            }
+            if (typeof ocrData.arah === 'number') arahTerakhir = ocrData.arah
+            if (ocrData.teks) {
+              teksGabungan += '\n' + ocrData.teks
+              extracted = {
+                ...parseDocMetadata(teksGabungan),
+                jumlahHalaman: extracted.jumlahHalaman ?? ocrData.jumlahHalaman,
+              }
+            }
+          }
+        }
+      } else {
+        // Pastikan upload latar belakang tetap aman jika gagal (tidak jadi unhandled rejection)
+        uploadPromise.catch((e) => console.warn('Unggah awal latar belakang tertunda:', e))
       }
     } catch (err) {
       console.warn('Gagal membaca isi berkas:', err)
@@ -377,9 +410,30 @@ export default function UploadDokumenPage() {
     if (bacaKe !== bacaKeRef.current) return
     if (gagalBaca) setErrorMsg(`${gagalBaca} Isi nomor payment dan doc voucher secara manual.`)
 
-    if (extracted.judul) setJudul(extracted.judul)
+    // Isi judul otomatis: prioritas dari isi dokumen, cadangan dari nama berkas yang dibersihkan
+    const judulDariNamaBerkas = file.name
+      .replace(/\.[^/.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\b\w/g, (l) => l.toUpperCase())
+    const judulOtomatis = extracted.judul || judulDariNamaBerkas
+    if (judulOtomatis) setJudul(judulOtomatis)
+
     if (extracted.jumlahHalaman) setJumlahHalaman(extracted.jumlahHalaman)
-    if (extracted.tahun) setTahunDokumenInput(extracted.tahun)
+
+    // Sinkronkan Tanggal Dokumen & Tahun Dokumen (agar tidak pernah bentrok/ambigu)
+    if (extracted.tanggalDokumen) {
+      setTanggalDokumen(extracted.tanggalDokumen)
+      setTahunDokumenInput(extracted.tanggalDokumen.slice(0, 4))
+    } else if (extracted.tahun) {
+      setTahunDokumenInput(extracted.tahun)
+      setTanggalDokumen((prev) => {
+        const suffix = prev && prev.length >= 10 ? prev.slice(4) : `-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+        return `${extracted.tahun}${suffix}`
+      })
+    }
+
     if (extracted.nomorPpl) setNomorPpl(extracted.nomorPpl)
     if (extracted.docVoucher) setDocVoucherInput(extracted.docVoucher)
     // Kode perusahaan tetap dari Master Organisasi; hasil bacaan hanya untuk dicocokkan
@@ -954,8 +1008,8 @@ export default function UploadDokumenPage() {
               </div>
             )}
 
-            {/* FIELD WAJIB M3: JUMLAH HALAMAN (LEMBAR FISIK), TANGGAL DOKUMEN & TAHUN DOKUMEN */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* FIELD WAJIB M3: JUMLAH HALAMAN (LEMBAR FISIK) & TANGGAL DOKUMEN (TAHUN OTOMATIS SINKRON) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2 border-l-3 border-[#38BDF8] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
                 <label className="block font-bold text-[#0F172A]">
                   JUMLAH HALAMAN FISIK (LEMBAR) <span className="text-red-500">*</span>
@@ -978,7 +1032,7 @@ export default function UploadDokumenPage() {
                 </p>
               </div>
 
-              {/* TANGGAL DOKUMEN */}
+              {/* TANGGAL DOKUMEN (TAHUN KODE ARSIP OTOMATIS MENGIKUTI TANGGAL INI) */}
               <div className="space-y-2 border-l-3 border-[#0369A1] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
                 <label className="block font-bold text-[#0F172A]">
                   TANGGAL DOKUMEN <span className="text-red-500">*</span>
@@ -998,29 +1052,7 @@ export default function UploadDokumenPage() {
                   />
                 </div>
                 <p className="text-[10px] text-[#64748B] font-sans">
-                  Tanggal penerbitan berkas dokumen resmi.
-                </p>
-              </div>
-
-              {/* TAHUN DOKUMEN (INPUT MANUAL) */}
-              <div className="space-y-2 border-l-3 border-[#0284C7] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
-                <label className="block font-bold text-[#0F172A]">
-                  TAHUN DOKUMEN <span className="text-red-500">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={4}
-                    pattern="[0-9]{4}"
-                    value={tahunDokumenInput}
-                    onChange={(e) => setTahunDokumenInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-                    required
-                    placeholder="Contoh: 2026"
-                    className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg px-3 text-xs font-mono font-bold text-[#0284C7] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
-                  />
-                </div>
-                <p className="text-[10px] text-[#64748B] font-sans">
-                  Ketik manual 4 digit tahun (dipakai di segmen pertama kode arsip SIG).
+                  Tanggal penerbitan berkas resmi (tahun <strong className="font-mono text-[#0284C7]">{tahunDokumen}</strong> otomatis dipakai di segmen pertama kode arsip SIG).
                 </p>
               </div>
             </div>

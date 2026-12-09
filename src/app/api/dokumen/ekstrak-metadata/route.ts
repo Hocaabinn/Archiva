@@ -41,9 +41,25 @@ export async function POST(req: NextRequest) {
     }
 
     const admin = createAdminClient()
-    const { data: blob, error: dlError } = await admin.storage.from(BUCKET_UNGGAH).download(body.path)
+    // Retry singkat untuk mengatasi jeda eventual consistency Supabase Storage tepat setelah unggah langsung
+    let blob: Blob | null = null
+    let dlError: unknown = null
+    const jedaRetry = [0, 400, 900]
+    for (const ms of jedaRetry) {
+      if (ms > 0) await new Promise((r) => setTimeout(r, ms))
+      const res = await admin.storage.from(BUCKET_UNGGAH).download(body.path)
+      if (!res.error && res.data) {
+        blob = res.data
+        dlError = null
+        break
+      }
+      dlError = res.error
+    }
     if (dlError || !blob) {
-      return NextResponse.json({ error: 'Berkas belum selesai diunggah atau tidak ditemukan.' }, { status: 404 })
+      return NextResponse.json(
+        { error: 'Berkas belum selesai diunggah atau tidak ditemukan.', detail: String((dlError as { message?: string } | null)?.message || '') },
+        { status: 404 }
+      )
     }
     if (blob.size > MAKS_BERKAS_UTAMA) {
       return NextResponse.json({ error: 'Ukuran berkas melebihi 30 MB.' }, { status: 413 })
