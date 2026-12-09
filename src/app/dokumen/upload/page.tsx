@@ -303,12 +303,13 @@ export default function UploadDokumenPage() {
       if (extractRes.ok) {
         extracted = await extractRes.json()
       } else {
+        const detailServer = ((await extractRes.json().catch(() => null)) as { detail?: string } | null)?.detail
         gagalBaca =
           extractRes.status === 413
             ? 'Berkas terlalu besar untuk dibaca otomatis oleh server.'
             : extractRes.status === 504 || extractRes.status === 408
               ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
-              : `Server gagal membaca isi berkas (kode ${extractRes.status}).`
+              : `Server gagal membaca isi berkas (kode ${extractRes.status}${detailServer ? `: ${detailServer}` : ''}).`
       }
     } catch (err) {
       console.warn('Gagal membaca isi berkas:', err)

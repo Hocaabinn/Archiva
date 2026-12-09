@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...parseDocMetadata(teks), jumlahHalaman })
   } catch (err: unknown) {
     console.error('Gagal membaca berkas:', err)
-    return NextResponse.json({ error: 'Gagal membaca isi berkas.' }, { status: 500 })
+    const detail = (err instanceof Error ? `${err.name}: ${err.message}` : String(err)).slice(0, 300)
+    return NextResponse.json({ error: 'Gagal membaca isi berkas.', detail }, { status: 500 })
   }
 }
