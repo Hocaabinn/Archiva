@@ -330,6 +330,7 @@ function TransferArsipContent() {
         { judul: 'Kategori & Lembar', lebar: 20, tengah: true },
         { judul: 'Tanggal Dokumen', lebar: 24, tengah: true },
         { judul: 'Sisa Retensi', lebar: 20, tengah: true },
+        { judul: 'Status Dokumen', lebar: 16, tengah: true },
         { judul: 'Status Transfer', lebar: 22, tengah: true },
       ]
       const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
@@ -360,6 +361,7 @@ function TransferArsipContent() {
             .filter(Boolean)
             .join('\n'),
           d.sisa_hari <= 0 ? 'Kedaluwarsa' : `${d.sisa_hari} hari (${d.kategori_retensi})`,
+          'Aktif',
           d.isPendingTransfer ? 'Menunggu Verifikasi' : 'Siap Ditransfer',
         ].map((value, c) => {
           const gaya = {
@@ -702,6 +704,7 @@ function TransferArsipContent() {
                       </select>
                     </FilterKolom>
                   </th>
+                  <th className="bg-[#F7F8FC] py-3 px-4 whitespace-nowrap">Status Dokumen</th>
                   <th className="bg-[#F7F8FC] py-3 px-4">
                     <FilterKolom label="Status Transfer" aktif={filterStatusTransfer !== 'semua'}>
                       <select
@@ -789,6 +792,11 @@ function TransferArsipContent() {
                               : `${doc.sisa_hari} hari (${doc.kategori_retensi})`}
                           </span>
                         </div>
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
+                          Aktif
+                        </span>
                       </td>
                       <td className="py-3.5 px-4">
                         {isPending ? (
