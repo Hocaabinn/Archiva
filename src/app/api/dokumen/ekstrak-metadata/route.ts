@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { BUCKET_UNGGAH, MAKS_BERKAS_UTAMA, pathSementaraSah } from '@/lib/unggah-langsung'
-import { bacaTeksPdf } from '@/lib/baca-berkas'
+import { bacaHalamanPdf, bacaTeksPdf } from '@/lib/baca-berkas'
 import { parseDocMetadata } from '@/lib/extract-doc-metadata'
 
 export const dynamic = 'force-dynamic'
@@ -27,7 +27,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Berkas diunggah browser langsung ke Storage (lihat sesi-unggah); di sini hanya path-nya
-    const body = (await req.json().catch(() => null)) as { path?: unknown } | null
+    const body = (await req.json().catch(() => null)) as {
+      path?: unknown
+      mode?: 'teks' | 'ocr'
+      halaman?: number
+      arah?: number
+    } | null
     if (!pathSementaraSah(user.id, body?.path)) {
       return NextResponse.json({ error: 'Berkas tidak ditemukan.' }, { status: 400 })
     }
@@ -44,9 +49,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Ukuran berkas melebihi 30 MB.' }, { status: 413 })
     }
 
-    // Cukup bila komponen kode arsip ketemu; judul hanya pelengkap dan tidak ditunggu
+    const arrayBuffer = await blob.arrayBuffer()
+
+    // Mode bertahap (anti-timeout 504 di Vercel): baca teks asli dulu (<1 dtk), lalu OCR 1 halaman per request
+    if (body.mode === 'teks' || body.mode === 'ocr') {
+      const hasil = await bacaHalamanPdf(arrayBuffer, {
+        mode: body.mode,
+        halaman: typeof body.halaman === 'number' ? body.halaman : undefined,
+        arah: typeof body.arah === 'number' ? body.arah : undefined,
+        batasMs: 7_500,
+      })
+      return NextResponse.json({
+        ...parseDocMetadata(hasil.teks),
+        teks: hasil.teks,
+        jumlahHalaman: hasil.jumlahHalaman,
+        halamanScan: hasil.halamanScan,
+        arah: hasil.arah,
+        terpotong: hasil.terpotong,
+      })
+    }
+
+    // Cadangan mode tunggal bila dipanggil tanpa parameter mode
     const { teks, jumlahHalaman, terpotong } = await bacaTeksPdf(
-      await blob.arrayBuffer(),
+      arrayBuffer,
       (t) => {
         const m = parseDocMetadata(t)
         return Boolean(m.tahun && m.nomorPpl && m.docVoucher)
