@@ -14,8 +14,8 @@ const supabaseWs = supabaseOrigin.replace(/^https:/, "wss:");
 
 const csp = [
   "default-src 'self'",
-  // Next.js memakai skrip inline; 'unsafe-eval' hanya untuk dev (HMR).
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // Next.js memakai skrip inline; 'wasm-unsafe-eval' dibutuhkan OCR Tesseract.js di browser; 'unsafe-eval' hanya dev (HMR).
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   // Pembuatan Excel besar di browser memakai web worker dari blob.
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",

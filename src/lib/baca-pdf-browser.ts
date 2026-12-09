@@ -1,57 +1,120 @@
 'use client'
 
+import { parseDocMetadata, type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
+
 const MAKS_HALAMAN_TEKS = 15
+const MAKS_HALAMAN_OCR = 8
+const LEBAR_OCR = 1800
+const YAKIN_MIN = 55
 
 export interface HasilBacaPdfBrowser {
-  teks: string
+  metadata: ExtractedDocMetadata
   jumlahHalaman: number
-  halamanScan: number[]
 }
 
 /**
- * Membaca teks asli PDF & jumlah halaman langsung di browser (< 300ms, 0 network).
- * Halaman yang teksnya < 30 karakter ditandai sebagai halamanScan untuk diproses OCR bila perlu.
+ * Membaca teks asli PDF + OCR otomatis untuk halaman scan langsung di browser user.
+ * Menggunakan aset self-hosted di /tesseract/ dan /pdf.worker.min.mjs (0 CDN luar, 0 timeout Vercel).
  */
-export async function bacaTeksPdfDiBrowser(file: File): Promise<HasilBacaPdfBrowser | null> {
+export async function bacaPdfDanOcrDiBrowser(
+  file: File,
+  cekBatal?: () => boolean
+): Promise<HasilBacaPdfBrowser> {
+  const buffer = await file.arrayBuffer()
+  const pdfjs = await import('pdfjs-dist')
+  if (pdfjs.GlobalWorkerOptions) {
+    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
+  }
+
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+  })
+
+  let worker: import('tesseract.js').Worker | undefined
+
   try {
-    const buffer = await file.arrayBuffer()
-    const pdfjs = await import('pdfjs-dist')
-    if (pdfjs.GlobalWorkerOptions) {
-      pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
+    const pdf = await loadingTask.promise
+    const jumlahHalaman = pdf.numPages
+    const batasHal = Math.min(jumlahHalaman, MAKS_HALAMAN_TEKS)
+
+    let teksGabungan = ''
+    const halamanScan: number[] = []
+
+    // 1. Putaran cepat: baca teks asli PDF (< 300ms)
+    for (let i = 1; i <= batasHal; i++) {
+      if (cekBatal?.()) return { metadata: parseDocMetadata(teksGabungan), jumlahHalaman }
+      const page = await pdf.getPage(i)
+      const content = await page.getTextContent()
+      const isi = content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
+      if (isi.trim().length < 30) {
+        halamanScan.push(i)
+      } else {
+        teksGabungan += isi + '\n'
+      }
     }
 
-    const loadingTask = pdfjs.getDocument({
-      data: new Uint8Array(buffer),
-      useSystemFonts: true,
-    })
+    let meta = parseDocMetadata(teksGabungan)
+    const sudahLengkap = (m: ExtractedDocMetadata) => Boolean(m.tahun && m.nomorPpl && m.docVoucher)
+    if (sudahLengkap(meta) || halamanScan.length === 0) {
+      return { metadata: { ...meta, jumlahHalaman }, jumlahHalaman }
+    }
 
-    try {
-      const pdf = await loadingTask.promise
-      const batasHal = Math.min(pdf.numPages, MAKS_HALAMAN_TEKS)
-      let teks = ''
-      const halamanScan: number[] = []
+    // 2. Putaran OCR lokal di browser untuk halaman scan (cepat & tanpa batas timeout 10 dtk Vercel)
+    const ocrHalaman = async (hal: number, putar: number) => {
+      const page = await pdf.getPage(hal)
+      const rotation = (page.rotate + putar) % 360
+      const dasar = page.getViewport({ scale: 1, rotation })
+      const viewport = page.getViewport({ scale: LEBAR_OCR / dasar.width, rotation })
 
-      for (let i = 1; i <= batasHal; i++) {
-        const page = await pdf.getPage(i)
-        const content = await page.getTextContent()
-        const isi = content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
-        if (isi.trim().length < 30) {
-          halamanScan.push(i)
-        } else {
-          teks += isi + '\n'
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.ceil(viewport.width)
+      canvas.height = Math.ceil(viewport.height)
+      await page.render({ canvas, viewport }).promise
+
+      if (!worker) {
+        const { createWorker } = await import('tesseract.js')
+        worker = await createWorker('eng', 1, {
+          workerPath: '/tesseract/worker.min.js',
+          corePath: '/tesseract/tesseract-core-lstm.wasm.js',
+          langPath: '/tesseract',
+        })
+      }
+
+      const { data } = await worker.recognize(canvas)
+      // Bebaskan memori canvas segera
+      canvas.width = 0
+      canvas.height = 0
+      return { teks: data.text, yakin: data.confidence, putar }
+    }
+
+    let arah = 0
+    let arahDiketahui = false
+
+    for (const hal of halamanScan.slice(0, MAKS_HALAMAN_OCR)) {
+      if (cekBatal?.() || sudahLengkap(meta)) break
+
+      let terbaik = await ocrHalaman(hal, arah)
+      if (!arahDiketahui && terbaik.yakin < YAKIN_MIN) {
+        for (const putar of [90, 270, 180]) {
+          if (cekBatal?.() || terbaik.yakin >= YAKIN_MIN) break
+          if (putar === arah) continue
+          const hasil = await ocrHalaman(hal, putar)
+          if (hasil.yakin > terbaik.yakin) terbaik = hasil
         }
       }
-
-      return {
-        teks,
-        jumlahHalaman: pdf.numPages,
-        halamanScan,
+      if (terbaik.yakin >= YAKIN_MIN) {
+        arah = terbaik.putar
+        arahDiketahui = true
       }
-    } finally {
-      await loadingTask.destroy().catch(() => {})
+
+      teksGabungan += '\n' + terbaik.teks
+      meta = parseDocMetadata(teksGabungan)
     }
-  } catch (err) {
-    console.warn('Gagal membaca teks PDF di browser, lanjut ke server:', err)
-    return null
+
+    return { metadata: { ...meta, jumlahHalaman }, jumlahHalaman }
+  } finally {
+    await worker?.terminate().catch(() => {})
+    await loadingTask.destroy().catch(() => {})
   }
 }

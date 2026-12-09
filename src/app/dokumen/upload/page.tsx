@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
 import { playNotifSound } from '@/lib/notif-sound'
-import { parseDocMetadata, type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
-import { bacaTeksPdfDiBrowser } from '@/lib/baca-pdf-browser'
+import { type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
+import { bacaPdfDanOcrDiBrowser } from '@/lib/baca-pdf-browser'
 import {
   ArrowLeft,
   FileText,
@@ -294,116 +294,18 @@ export default function UploadDokumenPage() {
     const bacaKe = ++bacaKeRef.current
     try {
       // Mulai unggah ke Storage secara paralel di latar belakang agar submit nanti instan
-      const uploadPromise = unggahLangsung([{ jenis: 'utama', file }])
+      unggahLangsung([{ jenis: 'utama', file }])
         .then(([path]) => {
           if (bacaKe === bacaKeRef.current) utamaPathRef.current = path
-          return path
         })
+        .catch((e) => console.warn('Unggah awal latar belakang tertunda:', e))
 
-      // Langkah 1 (INSTAN < 300ms): Baca teks asli PDF & jumlah halaman langsung di browser (0 network, bebas 404/504)
-      const hasilBrowser = await bacaTeksPdfDiBrowser(file)
-      let teksGabungan = hasilBrowser?.teks || ''
-      let halamanScan: number[] = hasilBrowser?.halamanScan || []
-      let jumlahHalamanTerbaca: number | undefined = hasilBrowser?.jumlahHalaman
-
-      if (hasilBrowser) {
-        extracted = {
-          ...parseDocMetadata(teksGabungan),
-          jumlahHalaman: jumlahHalamanTerbaca,
-        }
-      }
-
-      // Jika teks asli sudah lengkap (tahun, no. payment, doc voucher ketemu), selesai instan tanpa tunggu OCR server!
-      const sudahLengkap = Boolean(extracted.tahun && extracted.nomorPpl && extracted.docVoucher)
-
-      if (!sudahLengkap) {
-        const path = await uploadPromise
-        if (bacaKe !== bacaKeRef.current) return
-
-        // Jika pembacaan browser gagal, fallback cek teks di server dulu
-        if (!hasilBrowser) {
-          const teksRes = await fetch('/api/dokumen/ekstrak-metadata', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ path, mode: 'teks' }),
-          })
-          if (!teksRes.ok) {
-            const detailServer = ((await teksRes.json().catch(() => null)) as { detail?: string } | null)?.detail
-            gagalBaca =
-              teksRes.status === 413
-                ? 'Berkas terlalu besar untuk dibaca otomatis oleh server.'
-                : teksRes.status === 504 || teksRes.status === 408
-                  ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
-                  : `Server gagal membaca isi berkas (kode ${teksRes.status}${detailServer ? `: ${detailServer}` : ''}).`
-          } else {
-            const teksData = (await teksRes.json()) as ExtractedDocMetadata & {
-              teks?: string
-              halamanScan?: number[]
-            }
-            teksGabungan = teksData.teks || ''
-            halamanScan = Array.isArray(teksData.halamanScan) ? teksData.halamanScan : []
-            jumlahHalamanTerbaca = teksData.jumlahHalaman
-            extracted = {
-              ...parseDocMetadata(teksGabungan),
-              jumlahHalaman: jumlahHalamanTerbaca,
-            }
-          }
-        }
-
-        // Langkah 2 (Hanya untuk berkas scan): OCR 1 halaman per request (maks 6 halaman)
-        if (!gagalBaca && !(extracted.tahun && extracted.nomorPpl && extracted.docVoucher) && halamanScan.length > 0) {
-          let arahTerakhir: number | undefined = undefined
-          for (const hal of halamanScan.slice(0, 6)) {
-            if (bacaKe !== bacaKeRef.current) return
-            if (extracted.tahun && extracted.nomorPpl && extracted.docVoucher) break
-
-            const ocrRes = await fetch('/api/dokumen/ekstrak-metadata', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                path,
-                mode: 'ocr',
-                halaman: hal,
-                ...(arahTerakhir !== undefined ? { arah: arahTerakhir } : {}),
-              }),
-            })
-
-            if (!ocrRes.ok) {
-              if (ocrRes.status === 504 || ocrRes.status === 408) {
-                if (!extracted.nomorPpl && !extracted.docVoucher) {
-                  gagalBaca = 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
-                }
-                break
-              }
-              if (ocrRes.status === 404 && !extracted.nomorPpl && !extracted.docVoucher) {
-                gagalBaca = 'Berkas belum siap dibaca di penyimpanan server (404).'
-                break
-              }
-              continue
-            }
-
-            const ocrData = (await ocrRes.json()) as {
-              teks?: string
-              arah?: number
-              jumlahHalaman?: number
-            }
-            if (typeof ocrData.arah === 'number') arahTerakhir = ocrData.arah
-            if (ocrData.teks) {
-              teksGabungan += '\n' + ocrData.teks
-              extracted = {
-                ...parseDocMetadata(teksGabungan),
-                jumlahHalaman: extracted.jumlahHalaman ?? ocrData.jumlahHalaman,
-              }
-            }
-          }
-        }
-      } else {
-        // Pastikan upload latar belakang tetap aman jika gagal (tidak jadi unhandled rejection)
-        uploadPromise.catch((e) => console.warn('Unggah awal latar belakang tertunda:', e))
-      }
+      // Baca teks PDF & OCR halaman scan langsung di browser (cepat seperti localhost, 100% bebas 404/504 Vercel)
+      const hasil = await bacaPdfDanOcrDiBrowser(file, () => bacaKe !== bacaKeRef.current)
+      extracted = hasil.metadata
     } catch (err) {
       console.warn('Gagal membaca isi berkas:', err)
-      gagalBaca = err instanceof Error ? err.message : 'Gagal menghubungi server untuk membaca isi berkas.'
+      gagalBaca = err instanceof Error ? err.message : 'Gagal membaca isi berkas PDF di browser.'
     }
 
     // Formulir sudah dikosongkan atau berkas diganti saat masih membaca
