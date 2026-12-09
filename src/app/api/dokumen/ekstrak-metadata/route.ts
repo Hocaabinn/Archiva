@@ -8,6 +8,8 @@ import { parseDocMetadata } from '@/lib/extract-doc-metadata'
 export const dynamic = 'force-dynamic'
 // OCR berkas scan bisa lama; tanpa ini fungsi Vercel berhenti di batas bawaan
 export const maxDuration = 60
+// Sisakan waktu untuk unduh berkas dan menyusun respons sebelum maxDuration habis
+const BATAS_BACA_MS = 40_000
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,13 +44,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Ukuran berkas melebihi 30 MB.' }, { status: 413 })
     }
 
-    const { teks, jumlahHalaman } = await bacaTeksPdf(
+    // Cukup bila komponen kode arsip ketemu; judul hanya pelengkap dan tidak ditunggu
+    const { teks, jumlahHalaman, terpotong } = await bacaTeksPdf(
       await blob.arrayBuffer(),
-      (t) => Object.values(parseDocMetadata(t)).every(Boolean),
-      (t) => Boolean(parseDocMetadata(t).nomorPpl)
+      (t) => {
+        const m = parseDocMetadata(t)
+        return Boolean(m.tahun && m.nomorPpl && m.docVoucher)
+      },
+      (t) => Boolean(parseDocMetadata(t).nomorPpl),
+      BATAS_BACA_MS
     )
 
-    return NextResponse.json({ ...parseDocMetadata(teks), jumlahHalaman })
+    return NextResponse.json({ ...parseDocMetadata(teks), jumlahHalaman, terpotong })
   } catch (err: unknown) {
     console.error('Gagal membaca berkas:', err)
     const detail = (err instanceof Error ? `${err.name}: ${err.message}` : String(err)).slice(0, 300)

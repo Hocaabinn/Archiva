@@ -15,12 +15,21 @@ const modul = (...bagian: string[]) => path.join(process.cwd(), 'node_modules', 
  * supaya OCR tidak memproses halaman yang tidak diperlukan.
  * Halaman yang terbaca buruk dicoba diputar (scan menyamping / terbalik).
  * Bila `wajib(teks)` masih false, halaman awal di-OCR ulang dengan resolusi lebih tinggi.
+ * Berhenti memproses halaman baru begitu `batasMs` lewat, lalu mengembalikan teks yang sudah
+ * terbaca (`terpotong: true`) supaya fungsi serverless tidak kena timeout.
  */
 export async function bacaTeksPdf(
   buffer: ArrayBuffer,
   cukup: (teks: string) => boolean,
-  wajib: (teks: string) => boolean
-): Promise<{ teks: string; jumlahHalaman: number }> {
+  wajib: (teks: string) => boolean,
+  batasMs = Infinity
+): Promise<{ teks: string; jumlahHalaman: number; terpotong: boolean }> {
+  const mulai = Date.now()
+  let terpotong = false
+  const waktuHabis = () => {
+    if (Date.now() - mulai > batasMs) terpotong = true
+    return terpotong
+  }
   // pdfjs di Node butuh DOMMatrix / ImageData / Path2D dari @napi-rs/canvas. Dimuat eksplisit di sini
   // (bukan lewat require dinamis di dalam pdfjs) supaya paket ini ikut dikemas saat deploy ke Vercel.
   const canvasNode = await import('@napi-rs/canvas')
@@ -67,22 +76,28 @@ export async function bacaTeksPdf(
 
     // OCR dengan arah halaman sebelumnya; bila hasilnya buruk, coba arah lain
     let arah = 0
+    let arahDiketahui = false
     const arahHalaman = new Map<number, number>()
     const ocrTegak = async (i: number) => {
       let terbaik = await ocr(i, LEBAR_OCR, arah)
+      // Coba arah lain hanya sampai arah scan diketahui; halaman berikutnya biasanya searah,
+      // dan memutar setiap halaman yang buram memakan waktu 4x lipat.
       for (const putar of [0, 90, 180, 270]) {
-        if (terbaik.yakin >= YAKIN_MIN) break
+        if (arahDiketahui || terbaik.yakin >= YAKIN_MIN || waktuHabis()) break
         if (putar === arah) continue
         const hasil = await ocr(i, LEBAR_OCR, putar)
         if (hasil.yakin > terbaik.yakin) terbaik = hasil
       }
-      if (terbaik.yakin >= YAKIN_MIN) arah = terbaik.putar
+      if (terbaik.yakin >= YAKIN_MIN) {
+        arah = terbaik.putar
+        arahDiketahui = true
+      }
       arahHalaman.set(i, terbaik.putar)
       return terbaik.teks
     }
 
     // Putaran pertama: teks asli PDF, OCR hanya untuk halaman hasil scan
-    for (let i = 1; i <= Math.min(pdf.numPages, MAKS_HALAMAN) && !cukup(teks); i++) {
+    for (let i = 1; i <= Math.min(pdf.numPages, MAKS_HALAMAN) && !cukup(teks) && !waktuHabis(); i++) {
       const content = await (await pdf.getPage(i)).getTextContent()
       let isi = content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
       if (isi.trim().length < 30) isi = await ocrTegak(i)
@@ -91,10 +106,10 @@ export async function bacaTeksPdf(
 
     // Putaran kedua: hanya bila data wajib belum ketemu (juga menangkap halaman yang
     // punya sedikit teks tempelan sehingga tadi tidak di-OCR)
-    for (let i = 1; i <= Math.min(pdf.numPages, MAKS_HALAMAN_ULANG) && !wajib(teks); i++) {
+    for (let i = 1; i <= Math.min(pdf.numPages, MAKS_HALAMAN_ULANG) && !wajib(teks) && !waktuHabis(); i++) {
       teks += (await ocr(i, LEBAR_OCR_ULANG, arahHalaman.get(i) ?? arah)).teks + '\n'
     }
-    return { teks, jumlahHalaman: pdf.numPages }
+    return { teks, jumlahHalaman: pdf.numPages, terpotong }
   } finally {
     await worker?.terminate()
     await loadingTask.destroy()

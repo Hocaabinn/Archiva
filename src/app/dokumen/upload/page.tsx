@@ -333,6 +333,11 @@ export default function UploadDokumenPage() {
       setAutoDetectStatus('found')
     } else {
       setAutoDetectStatus('not_found')
+      if ((extracted as { terpotong?: boolean }).terpotong && !gagalBaca) {
+        setErrorMsg(
+          'Waktu baca server habis sebelum nomor payment / doc voucher ditemukan (berkas scan panjang). Isi secara manual.'
+        )
+      }
     }
   }
 
