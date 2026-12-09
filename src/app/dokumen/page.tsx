@@ -63,6 +63,7 @@ interface DocRow {
   boks_nomor?: string
   tanggal_dokumen: string // yyyy-mm-dd
   tanggal_kadaluarsa: string | null // yyyy-mm-dd
+  created_at: string // ISO timestamp waktu upload
   file_size: number | null
   file_path: string
   bucket: string
@@ -150,7 +151,7 @@ const roleHeaderConfig: Record<
 const DOC_SELECT = `
   id, kode_arsip, nomor_dokumen, nomor_ppl, judul, deskripsi, status, kategori_id,
   file_path, bucket, ukuran_file, jumlah_halaman, lokasi_saat_ini, tanggal_dokumen,
-  tanggal_kadaluarsa, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
+  tanggal_kadaluarsa, tanggal_masuk, created_at, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
   kategori_dokumen ( id, nama, kode ),
   unit_organisasi:unit_id ( id, nama, kode_perusahaan ),
   boks:boks_id ( id, nomor_boks, status ),
@@ -169,6 +170,15 @@ function todayISO() {
 function formatTanggal(iso: string | null) {
   if (!iso) return '-'
   return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+function formatWaktuUpload(iso: string | null): { tanggal: string; jam: string; lengkap: string } {
+  if (!iso) return { tanggal: '-', jam: '', lengkap: '-' }
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return { tanggal: '-', jam: '', lengkap: '-' }
+  const tanggal = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+  const jam = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':')
+  return { tanggal, jam: `${jam} WIB`, lengkap: `${tanggal} ${jam} WIB` }
 }
 
 function formatSize(bytes: number | null) {
@@ -219,6 +229,7 @@ function mapRow(d: any): DocRow {
     boks_nomor: boksDisplay,
     tanggal_dokumen: d.tanggal_dokumen || '',
     tanggal_kadaluarsa: d.tanggal_kadaluarsa || null,
+    created_at: d.created_at || d.tanggal_masuk || '',
     file_size: d.ukuran_file ?? d.file_size ?? null,
     file_path: d.file_path || '',
     bucket: d.bucket || 'arsip-aktif',
@@ -372,6 +383,12 @@ function DaftarDokumenContent() {
   const [superadminDeleteReason, setSuperadminDeleteReason] = useState('')
   const [isSuperadminDeleting, setIsSuperadminDeleting] = useState(false)
 
+  // Seleksi Centang All & Hapus Massal (Khusus Superadmin)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false)
+  const [bulkDeleteReason, setBulkDeleteReason] = useState('')
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
+
   // Atasan Aktif Action & Modal States
   const [previewDoc, setPreviewDoc] = useState<DocRow | null>(null)
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null)
@@ -501,6 +518,8 @@ function DaftarDokumenContent() {
 
   // Seluruh peran berhak mengunduh/ekspor
   const canExport = true
+  // Hapus massal hanya untuk Superadmin
+  const canBulkDelete = role === 'superadmin'
 
   const roleHeader = roleHeaderConfig[role] || roleHeaderConfig.staff
 
@@ -582,18 +601,78 @@ function DaftarDokumenContent() {
           const selisih = (skorMap.get(b.id) ?? 0) - (skorMap.get(a.id) ?? 0)
           if (selisih !== 0) return selisih
         }
-        if (sortBy === 'terlama') return a.kode_arsip.localeCompare(b.kode_arsip)
+        if (sortBy === 'terlama') return (a.created_at || a.kode_arsip).localeCompare(b.created_at || b.kode_arsip)
         if (sortBy === 'lembar_sedikit') return (a.jumlah_halaman || 1) - (b.jumlah_halaman || 1)
         if (sortBy === 'lembar_banyak') return (b.jumlah_halaman || 1) - (a.jumlah_halaman || 1)
         if (sortBy === 'judul_az') return a.judul.localeCompare(b.judul)
         if (sortBy === 'kadaluarsa') return (sisaHari(a.tanggal_kadaluarsa) ?? 99999) - (sisaHari(b.tanggal_kadaluarsa) ?? 99999)
-        return b.kode_arsip.localeCompare(a.kode_arsip)
+        return (b.created_at || b.kode_arsip).localeCompare(a.created_at || a.kode_arsip)
       })
   }, [documents, searchQuery, selectedStatus, selectedKategori, selectedPemegang, selectedLokasi, startDateFilter, endDateFilter, sortBy, filterPayment, filterJudul])
 
   const totalPages = Math.max(1, Math.ceil(filteredDocs.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const pagedDocs = filteredDocs.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
+  const allOnPageSelected = pagedDocs.length > 0 && pagedDocs.every((d) => selectedIds.has(d.id))
+  const someOnPageSelected = pagedDocs.some((d) => selectedIds.has(d.id))
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allOnPageSelected) {
+        pagedDocs.forEach((d) => next.delete(d.id))
+      } else {
+        pagedDocs.forEach((d) => next.add(d.id))
+      }
+      return next
+    })
+  }
+
+  const selectAllFiltered = () => {
+    setSelectedIds(new Set(filteredDocs.map((d) => d.id)))
+  }
+
+  const clearSelection = () => setSelectedIds(new Set())
+
+  const handleBulkDeleteConfirm = async () => {
+    if (selectedIds.size === 0) return
+    if (!bulkDeleteReason.trim()) {
+      showToast('error', 'Alasan penghapusan massal wajib diisi.')
+      return
+    }
+    setIsBulkDeleting(true)
+    try {
+      const res = await fetch('/api/dokumen/hapus-massal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ids: Array.from(selectedIds),
+          alasan: bulkDeleteReason.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gagal menghapus dokumen terpilih.')
+      showToast('success', json.message || `${selectedIds.size} dokumen berhasil dihapus permanen.`)
+      setShowBulkDeleteModal(false)
+      setBulkDeleteReason('')
+      clearSelection()
+      await loadDocuments()
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Gagal menghapus dokumen terpilih.')
+    } finally {
+      setIsBulkDeleting(false)
+    }
+  }
 
   const folderGroups = useMemo(() => {
     if (selectedKategori === 'semua') {
@@ -878,6 +957,7 @@ function DaftarDokumenContent() {
         { judul: 'Lembar', lebar: 10, tengah: true },
         { judul: 'PIC Arsip Aktif', lebar: 24 },
         { judul: 'Lokasi & Box', lebar: 44 },
+        { judul: 'Waktu Upload', lebar: 22, tengah: true },
         { judul: 'Status', lebar: 14, tengah: true },
       ]
       const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
@@ -901,6 +981,7 @@ function DaftarDokumenContent() {
           d.jumlah_halaman || 1,
           d.pemilik_nama || 'PIC Unit',
           [d.lokasi_saat_ini, d.boks_nomor && `Box ${d.boks_nomor}`].filter(Boolean).join('\n'),
+          formatWaktuUpload(d.created_at).lengkap,
           statusPill[d.status].label,
         ].map((value, c) => {
           const gaya = {
@@ -1072,15 +1153,6 @@ function DaftarDokumenContent() {
     // Role selain atasan_aktif (Superadmin, PIC, Staff)
     return (
       <div className="flex items-center justify-end gap-0.5">
-        {/* Tombol Lihat Detail & Riwayat */}
-        <Link
-          href={`/dokumen/${doc.id}`}
-          title="Lihat Detail & Riwayat"
-          className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8] transition-colors"
-        >
-          <Eye className="h-3.5 w-3.5" />
-        </Link>
-
         {/* Tombol QR Label (Kecuali Staff) */}
         {role !== 'staff' && (
           <button
@@ -1477,10 +1549,62 @@ function DaftarDokumenContent() {
               </div>
             </div>
           ) : viewMode === 'table' ? (
+            <>
+              {canBulkDelete && selectedIds.size > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BAE6FD] bg-[#F0F9FF] px-4 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-[#0369A1]">
+                    <span className="font-semibold">{selectedIds.size} dokumen dipilih</span>
+                    {allOnPageSelected && filteredDocs.length > selectedIds.size && (
+                      <button
+                        type="button"
+                        onClick={selectAllFiltered}
+                        className="font-semibold text-[#0284C7] underline underline-offset-2 hover:text-[#0369A1] cursor-pointer"
+                      >
+                        Pilih semua {filteredDocs.length} dokumen hasil filter
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={clearSelection}
+                      className="rounded-md border border-[#BAE6FD] bg-white px-2.5 py-1 text-xs font-medium text-[#4B5163] hover:bg-[#F8FAFC] cursor-pointer"
+                    >
+                      Batal Pilih
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBulkDeleteReason('')
+                        setShowBulkDeleteModal(true)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#D64545] px-3 py-1 text-xs font-semibold text-white hover:bg-[#B91C1C] cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus Terpilih ({selectedIds.size})</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             <div className="overflow-x-auto max-h-[64vh] overflow-y-auto">
               <table className="w-full text-left text-sm border-collapse">
                 <thead className="sticky top-0 z-20 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5]">
                   <tr className="bg-[#F7F8FC] text-xs font-semibold text-[#4B5163]">
+                    {canBulkDelete && (
+                      <th className="w-10 bg-[#F7F8FC] px-3 py-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={allOnPageSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someOnPageSelected && !allOnPageSelected
+                          }}
+                          onChange={toggleSelectPage}
+                          aria-label="Centang semua dokumen di halaman ini"
+                          title="Centang semua di halaman ini"
+                          className="h-4 w-4 rounded border-[#CBD7E3] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
+                        />
+                      </th>
+                    )}
                     <th className="w-12 bg-[#F7F8FC] px-3 py-2.5 text-center">
                       <FilterKolom label="No." aktif={sortBy !== 'terbaru' || Boolean(startDateFilter || endDateFilter)}>
                         <label className="block font-semibold">Urutkan</label>
@@ -1530,6 +1654,15 @@ function DaftarDokumenContent() {
                         ])}
                       </FilterKolom>
                     </th>
+                    <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">
+                      <FilterKolom label="Waktu Upload" aktif={sortBy === 'terlama'}>
+                        <label className="block font-semibold">Urutkan Waktu Upload</label>
+                        {pilihan(sortBy, setSortBy, [
+                          ['terbaru', 'Upload Terbaru'],
+                          ['terlama', 'Upload Terlama'],
+                        ])}
+                      </FilterKolom>
+                    </th>
                     <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Status" aktif={selectedStatus !== defaultStatus}>
                         {pilihan(selectedStatus, setSelectedStatus, [
@@ -1551,15 +1684,28 @@ function DaftarDokumenContent() {
                 <tbody className="divide-y divide-[#F1F2F7]">
                   {pagedDocs.length === 0 && (
                     <tr>
-                      <td colSpan={10} className="px-4 py-16 text-center text-sm text-[#6B7185]">
+                      <td colSpan={canBulkDelete ? 12 : 11} className="px-4 py-16 text-center text-sm text-[#6B7185]">
                         Belum ada dokumen yang cocok. Ubah kata kunci atau filter.
                       </td>
                     </tr>
                   )}
                   {pagedDocs.map((doc, idx) => {
                     const rowNumber = (currentPage - 1) * pageSize + idx + 1
+                    const waktuUpload = formatWaktuUpload(doc.created_at)
+                    const isChecked = selectedIds.has(doc.id)
                     return (
-                      <tr key={doc.id} className="group transition-colors hover:bg-[#F9FBFE]">
+                      <tr key={doc.id} className={`group transition-colors ${isChecked ? 'bg-[#F0F9FF]' : 'hover:bg-[#F9FBFE]'}`}>
+                        {canBulkDelete && (
+                          <td className="w-10 px-3 py-2.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelectRow(doc.id)}
+                              aria-label={`Pilih dokumen ${doc.judul}`}
+                              className="h-4 w-4 rounded border-[#CBD7E3] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
+                            />
+                          </td>
+                        )}
                         <td className="w-12 px-3 py-2.5 text-center text-xs font-mono font-medium text-[#6B7185]">
                           {rowNumber}
                         </td>
@@ -1629,6 +1775,12 @@ function DaftarDokumenContent() {
                             )}
                           </div>
                         </td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]" title={waktuUpload.lengkap}>
+                          <span className="font-medium text-[#1F2333] block">{waktuUpload.tanggal}</span>
+                          {waktuUpload.jam && (
+                            <span className="font-mono text-[11px] text-[#8A90A2] block mt-0.5">{waktuUpload.jam}</span>
+                          )}
+                        </td>
                         <td className="whitespace-nowrap px-4 py-2.5">
                           <StampBadge status={doc.status} className="!text-[10px] !px-2 !py-0.5" />
                         </td>
@@ -1641,6 +1793,7 @@ function DaftarDokumenContent() {
                 </tbody>
               </table>
             </div>
+            </>
           ) : (
             <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {pagedDocs.map((doc) => (
@@ -2009,6 +2162,64 @@ function DaftarDokumenContent() {
             >
               {isSuperadminDeleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Eksekusi Hapus Permanen
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ================= MODAL HAPUS MASSAL (SUPERADMIN) ================= */}
+      {showBulkDeleteModal && selectedIds.size > 0 && (
+        <Modal
+          title={`Hapus Permanen ${selectedIds.size} Dokumen Terpilih`}
+          subtitle="Penghapusan massal oleh Superadmin"
+          onClose={() => !isBulkDeleting && setShowBulkDeleteModal(false)}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-4 px-6 py-5 text-xs text-[#4B5163]">
+            <div className="p-3.5 bg-[#FEF2F2] border border-[#FCA5A5] rounded-xl space-y-2">
+              <div className="flex items-center gap-2 text-[#991B1B] font-bold text-sm">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>Peringatan Penghapusan Massal Permanen</span>
+              </div>
+              <p className="leading-relaxed text-[#7F1D1D]">
+                Anda akan menghapus <strong>{selectedIds.size} dokumen</strong> secara <strong>PERMANEN</strong> beserta berkasnya dari database dan penyimpanan. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#1F2333] mb-1">
+                Alasan Penghapusan Permanen <span className="text-[#D64545]">*</span>
+              </label>
+              <textarea
+                required
+                rows={3}
+                value={bulkDeleteReason}
+                onChange={(e) => setBulkDeleteReason(e.target.value)}
+                placeholder="Contoh: Pembersihan data demo pengujian / pemusnahan arsip sesuai berita acara..."
+                className="w-full rounded-lg border border-[#CBD7E3] p-2.5 text-xs text-[#111827] focus:outline-none focus:border-[#3BA4E8]"
+              />
+              <p className="text-[11px] text-[#64748B] mt-1">
+                Alasan akan dicatat pada <code>log_aktivitas</code> sebagai jejak audit.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-3 border-t border-[#ECEEF5] px-6 py-4">
+            <button
+              type="button"
+              onClick={() => setShowBulkDeleteModal(false)}
+              disabled={isBulkDeleting}
+              className="rounded-lg border border-[#E3E6F0] px-4 py-2 text-xs font-medium text-[#4B5163] hover:bg-[#F4F5FA] disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={isBulkDeleting || !bulkDeleteReason.trim()}
+              onClick={handleBulkDeleteConfirm}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#D64545] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+            >
+              {isBulkDeleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Hapus {selectedIds.size} Dokumen
             </button>
           </div>
         </Modal>
