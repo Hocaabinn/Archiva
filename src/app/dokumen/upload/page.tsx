@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
 import { playNotifSound } from '@/lib/notif-sound'
-import type { ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
+import { parseDocMetadata, type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
 import {
   ArrowLeft,
   FileText,
@@ -292,24 +292,81 @@ export default function UploadDokumenPage() {
     setAutoDetectStatus('reading')
     const bacaKe = ++bacaKeRef.current
     try {
-      // Unggah dulu langsung ke Storage; server membaca isinya dari sana
+      // Unggah dulu langsung ke Storage; server membaca isinya dari sana secara bertahap agar bebas timeout 504 di Vercel
       const [path] = await unggahLangsung([{ jenis: 'utama', file }])
       if (bacaKe === bacaKeRef.current) utamaPathRef.current = path
-      const extractRes = await fetch('/api/dokumen/ekstrak-metadata', {
+
+      // Langkah 1: Baca teks asli PDF (< 1 detik) & ketahui halaman mana saja yang merupakan scan gambar
+      const teksRes = await fetch('/api/dokumen/ekstrak-metadata', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path }),
+        body: JSON.stringify({ path, mode: 'teks' }),
       })
-      if (extractRes.ok) {
-        extracted = await extractRes.json()
-      } else {
-        const detailServer = ((await extractRes.json().catch(() => null)) as { detail?: string } | null)?.detail
+
+      if (!teksRes.ok) {
+        const detailServer = ((await teksRes.json().catch(() => null)) as { detail?: string } | null)?.detail
         gagalBaca =
-          extractRes.status === 413
+          teksRes.status === 413
             ? 'Berkas terlalu besar untuk dibaca otomatis oleh server.'
-            : extractRes.status === 504 || extractRes.status === 408
+            : teksRes.status === 504 || teksRes.status === 408
               ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
-              : `Server gagal membaca isi berkas (kode ${extractRes.status}${detailServer ? `: ${detailServer}` : ''}).`
+              : `Server gagal membaca isi berkas (kode ${teksRes.status}${detailServer ? `: ${detailServer}` : ''}).`
+      } else {
+        const teksData = (await teksRes.json()) as ExtractedDocMetadata & {
+          teks?: string
+          halamanScan?: number[]
+          terpotong?: boolean
+        }
+        let teksGabungan = teksData.teks || ''
+        extracted = {
+          ...parseDocMetadata(teksGabungan),
+          jumlahHalaman: teksData.jumlahHalaman,
+        }
+
+        // Langkah 2: Jika masih belum lengkap dan ada halaman scan, OCR 1 halaman per request (maks 6 halaman)
+        const halamanScan = Array.isArray(teksData.halamanScan) ? teksData.halamanScan.slice(0, 6) : []
+        let arahTerakhir: number | undefined = undefined
+
+        for (const hal of halamanScan) {
+          if (bacaKe !== bacaKeRef.current) return
+          if (extracted.tahun && extracted.nomorPpl && extracted.docVoucher) break
+
+          const ocrRes = await fetch('/api/dokumen/ekstrak-metadata', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path,
+              mode: 'ocr',
+              halaman: hal,
+              ...(arahTerakhir !== undefined ? { arah: arahTerakhir } : {}),
+            }),
+          })
+
+          if (!ocrRes.ok) {
+            // Bila 1 halaman kena timeout, lanjut ke halaman berikutnya atau hentikan dengan hasil yang sudah didapat
+            if (ocrRes.status === 504 || ocrRes.status === 408) {
+              if (!extracted.nomorPpl && !extracted.docVoucher) {
+                gagalBaca = 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
+              }
+              break
+            }
+            continue
+          }
+
+          const ocrData = (await ocrRes.json()) as {
+            teks?: string
+            arah?: number
+            jumlahHalaman?: number
+          }
+          if (typeof ocrData.arah === 'number') arahTerakhir = ocrData.arah
+          if (ocrData.teks) {
+            teksGabungan += '\n' + ocrData.teks
+            extracted = {
+              ...parseDocMetadata(teksGabungan),
+              jumlahHalaman: extracted.jumlahHalaman ?? ocrData.jumlahHalaman,
+            }
+          }
+        }
       }
     } catch (err) {
       console.warn('Gagal membaca isi berkas:', err)
