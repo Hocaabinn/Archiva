@@ -52,6 +52,9 @@ const nextConfig: NextConfig = {
       "./node_modules/tesseract.js-core/**",
       "./node_modules/pdfjs-dist/{wasm,standard_fonts}/**",
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs",
+      // Dimuat pdfjs lewat require dinamis, jadi tidak terlacak otomatis
+      "./node_modules/@napi-rs/canvas/**",
+      "./node_modules/@napi-rs/canvas-linux-x64-gnu/**",
     ],
   },
   async headers() {

@@ -21,6 +21,13 @@ export async function bacaTeksPdf(
   cukup: (teks: string) => boolean,
   wajib: (teks: string) => boolean
 ): Promise<{ teks: string; jumlahHalaman: number }> {
+  // pdfjs di Node butuh DOMMatrix / ImageData / Path2D dari @napi-rs/canvas. Dimuat eksplisit di sini
+  // (bukan lewat require dinamis di dalam pdfjs) supaya paket ini ikut dikemas saat deploy ke Vercel.
+  const canvasNode = await import('@napi-rs/canvas')
+  const g = globalThis as Record<string, unknown>
+  g.DOMMatrix ??= canvasNode.DOMMatrix
+  g.ImageData ??= canvasNode.ImageData
+  g.Path2D ??= canvasNode.Path2D
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(
     modul('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
