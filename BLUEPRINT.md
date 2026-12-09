@@ -2,7 +2,7 @@
 
 ## APLIKASI ARSIP DOKUMEN
 
-### Versi R.03
+### Versi R.04
 
 ### Kerja Praktik — 2026
 
@@ -24,6 +24,7 @@ baru, jangan timpa baris lama.
 | R.01 | 5 Nov 2026 | Penyusunan awal blueprint: ruang lingkup dan perancangan sistem, aturan penomoran dan masa aktif, skenario sistem dan desain sistem | Miftahul Ilmi (3022410701) |
 | R.02 | 6 Nov 2026 | Penyesuaian struktur dokumen: penyempurnaan Kontrol Dokumen dan Daftar Isi; penambahan perusahaan tempat Kerja Praktik pada Latar Belakang; pemisahan Maksud dan Tujuan; serta penyesuaian Ruang Lingkup, Perancangan Sistem, dan Mapping Role dengan kebutuhan aplikasi arsip dokumen | Miftahul Ilmi (3022410701) |
 | R.03 | 14 Nov 2026 | Revisi ke-2 dari rekaman diskusi 14 Nov 2026 (Revisi ke2.aac dan Revisi2 (1).aac, diringkas NotebookLM, dikonfirmasi user): menghapus peran Pengaju, mengentri dokumen oleh PIC Arsip Aktif per unit, menyetujui dokumen oleh Atasan Arsip Aktif, memisah PIC dan Atasan menjadi Aktif/Inaktif, melebur Accounting+Viewer menjadi Staff, mengganti Admin Sistem menjadi Superadmin (maintainer), menyederhanakan input nomor menjadi satu nomor payment, menyusun kode arsip otomatis dari Master Organisasi, dan memakai Master Lokasi bertingkat Gedung > Ruangan > Rak dengan Boks di dalam Rak | Miftahul Ilmi (3022410701) |
+| R.04 | 9 Des 2026 | Revisi operasional hasil review client (Des 2026): penyempurnaan tabel Daftar Dokumen (filter per kolom gaya Excel, 1 kotak pencarian, default Aktif untuk PIC Aktif, freeze header, kolom Waktu Upload, Export Excel .xlsx siap cetak, centang semua & hapus massal Superadmin); penyempurnaan alur Transfer Aktif → Inaktif (Berita Acara PDF multi-halaman memuat tahun, kode perusahaan, total box, kategori, lokasi asal/tujuan; persetujuan Atasan sebelum masuk PIC Inaktif; wajib scan QR 1-per-1 di PIC Inaktif; unduh BA di pengirim & penerima); penyempurnaan Peminjaman (mendukung arsip Aktif & Inaktif, persetujuan Atasan, dan penerbitan Berita Acara Penyerahan PDF); serta pembacaan metadata isi PDF/OCR langsung di browser | Miftahul Ilmi (3022410701) |
 
 # LEMBAR PENGESAHAN
 
@@ -229,7 +230,12 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 
 1. Menyimpan dokumen Aktif di bucket `arsip-aktif`.
 2. Memeriksa tanggal kadaluarsa setiap hari melalui cron. Memindahkan dokumen yang lewat tanggalnya ke Inaktif, filenya ke bucket `arsip-inaktif`, pemegangnya ke PIC Arsip Inaktif, dan lokasinya menjadi Gudang Inaktif.
-3. Memperbolehkan dokumen Inaktif dilihat dan diunduh oleh yang berhak, tetapi melarang serah terima dokumen tersebut sebagai dokumen aktif. Meminjamkan dokumen Inaktif yang masih dibutuhkan melalui fitur peminjaman kepada PIC Arsip Inaktif.
+3. Menyediakan fitur **Transfer Arsip (Aktif → Inaktif)** secara batch (pilih banyak / pilih semua) oleh PIC Arsip Aktif dengan alur:
+   - Menerbitkan **Berita Acara Serah Terima Arsip (PDF)** multi-halaman yang memuat ringkasan tahun, kode perusahaan, total jumlah box, kategori, lokasi asal, lokasi tujuan, serta daftar seluruh berkas.
+   - Pengajuan terlebih dahulu memerlukan **persetujuan Atasan Arsip Aktif** sebelum diteruskan ke antrean PIC Arsip Inaktif.
+   - **PIC Arsip Inaktif wajib memindai (scan) Kode Arsip satu per satu** terhadap setiap berkas pada Berita Acara sebelum dapat diterima; berkas yang belum di-scan tidak dapat dikonfirmasi diterima.
+   - Berita Acara (PDF) dapat diunduh oleh pengirim (PIC Aktif), Atasan, maupun penerima (PIC Inaktif).
+4. Memperbolehkan dokumen Inaktif dilihat dan diunduh oleh yang berhak, serta dipinjam melalui fitur peminjaman.
 
 ### 3.5 Serah Terima
 
@@ -238,18 +244,18 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 3. Menghasilkan PDF bukti serah terima (penyerah, penerima, tanggal, kode, barcode / QR, kolom tanda tangan) melalui sistem.
 4. Mengelola lokasi fisik dari Master Lokasi bertingkat Gedung > Ruangan > Rak, tanpa mengetik bebas. Menolak penyimpanan dokumen di lokasi yang belum terdaftar di Master. Menempatkan Boks di dalam Rak sebagai wadah fisik: memberi nomor urut otomatis (01, 02, dan seterusnya), membatasi kapasitas maksimal 500 lembar per boks melalui Master Kapasitas Boks yang dapat diubah Superadmin (bukan hardcode di kode program), menerbitkan QR tersendiri per boks, menginput jumlah halaman/lembar setiap dokumen saat entri. Dokumen dengan jumlah lembar melampaui kapasitas boks (>500 lembar) dipecah secara berurutan ke beberapa boks (jumlah boks = ceil(jumlah_lembar / kapasitas_boks)); boks aktif diisi hingga 500 lembar (status Penuh), dan sisa lembar dilanjutkan ke boks bernomor urut berikutnya. Boks terakhir yang terisi sebagian tetap berstatus Aktif dan terbuka untuk dokumen berikutnya. Relasi dokumen dan boks dicatat pada tabel dokumen_boks (satu dokumen bisa menempati beberapa boks, dan satu boks dapat berisi bagian dari beberapa dokumen). Mengizinkan Superadmin mengedit nomor boks bila diperlukan.
 
-### 3.6 Peminjaman Dokumen Inaktif
+### 3.6 Peminjaman Dokumen Arsip (Aktif & Inaktif)
 
-1. Mengajukan peminjaman dokumen Inaktif oleh pengguna yang membutuhkan melalui fitur peminjaman kepada PIC Arsip Inaktif.
-2. Menyetujui atau menolak pengajuan peminjaman oleh PIC Arsip Inaktif.
-3. Mencatat peminjaman yang disetujui (peminjam, dokumen, tanggal pinjam) dan mengubah status peminjaman menjadi dipinjam.
-4. Mengembalikan dokumen kepada PIC Arsip Inaktif setelah selesai digunakan dan mencatat tanggal kembali.
-5. Menjaga status dokumen tetap Inaktif selama masa peminjaman; dokumen tidak berpindah ke Aktif dan filenya tetap di bucket `arsip-inaktif`.
+1. Mengajukan peminjaman dokumen berstatus **Aktif** maupun **Inaktif** oleh pengguna yang membutuhkan melalui fitur peminjaman (mencatat dokumen, peminjam, keperluan wajib diisi, dan tanggal → status `Diajukan`). Notifikasi dikirim ke Atasan dan PIC Arsip Inaktif.
+2. Menyetujui atau menolak pengajuan peminjaman oleh **Atasan Arsip** (`atasan_aktif` / `atasan_inaktif`) → status berubah menjadi `Disetujui` (atau `Ditolak`).
+3. Menyerahkan berkas fisik oleh **PIC Arsip** setelah disetujui Atasan → status peminjaman menjadi `Dipinjam`, sekaligus menerbitkan **Berita Acara Penyerahan Peminjaman (PDF)** yang dapat diunduh oleh peminjam, PIC, maupun Atasan.
+4. Mengembalikan dokumen setelah selesai digunakan dan mencatat tanggal kembali → status peminjaman menjadi `Dikembalikan`.
+5. Menjaga status kearsipan dokumen (`aktif` atau `inaktif`) serta lokasi bucket penyimpanan tetap tidak berubah selama masa peminjaman.
 
-### 3.7 Log History dan Pencarian
+### 3.7 Log History, Pencarian, dan Daftar Dokumen
 
-1. Menampilkan daftar dokumen dengan filter status, kategori, tanggal, pemegang, dan lokasi, plus pencarian utama berdasarkan kode arsip. Menemukan dokumen yang sama dengan mencari `1500013765`, `1900009386`, atau kode lengkapnya, karena nomor payment / PPL dan doc voucher sudah ada di dalam kode arsip. Menyediakan pencarian tambahan berdasarkan judul.
-2. Mencatat log aktivitas per dokumen dan per user (entri, persetujuan Atasan Arsip Aktif, tolak, lihat, download, pindah Inaktif, peminjaman, serah terima, pembatalan).
+1. Menampilkan tabel Daftar Dokumen dengan satu kotak pencarian utama (mencari kode arsip, nomor payment / PPL, doc voucher, dan judul), filter dinamis per header kolom (gaya Excel), *freeze/sticky header*, kolom **Waktu Upload** (`DD/MM/YYYY` + jam), kolom **Pemegang Dokumen Saat Ini**, urutan **Lembar Terbanyak / Tersedikit**, serta fitur **Export Excel (`.xlsx`) siap cetak**. Default tampilan PIC Arsip Aktif menampilkan dokumen berstatus `Aktif`. Superadmin dapat melakukan seleksi centang semua dan hapus massal dengan alasan audit wajib.
+2. Mencatat log aktivitas per dokumen dan per user (entri, persetujuan Atasan Arsip Aktif, tolak, lihat, download, pindah Inaktif, peminjaman, serah terima, pembatalan, hapus permanen).
 3. Melarang penghapusan log oleh user biasa.
 
 ### 3.8 Notifikasi

@@ -78,12 +78,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // ATURAN KERAS BLUEPRINT 3.6:
-    // Hanya dokumen Inaktif yang boleh dipinjam
-    if (doc.status !== 'inaktif') {
+    // Dokumen Aktif dan Inaktif dapat dipinjam; dokumen menunggu/ditolak/dibatalkan tidak dapat dipinjam
+    if (doc.status !== 'inaktif' && doc.status !== 'aktif') {
       return NextResponse.json(
         {
-          error: `Dokumen tidak dapat dipinjam karena status saat ini '${doc.status}'. Hanya dokumen Inaktif yang dapat dipinjam. Dokumen Aktif dapat diakses langsung.`,
+          error: `Dokumen tidak dapat dipinjam karena status saat ini '${doc.status}'. Hanya dokumen berstatus Aktif atau Inaktif yang dapat dipinjam.`,
         },
         { status: 400 }
       )
@@ -131,20 +130,20 @@ export async function POST(request: NextRequest) {
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'peminjaman',
-      keterangan: `Pengajuan peminjaman dokumen Inaktif "${doc.judul}" (${doc.kode_arsip}) oleh ${peminjamNama}. Keperluan: "${keperluan}".`,
+      keterangan: `Pengajuan peminjaman dokumen ${doc.status.toUpperCase()} "${doc.judul}" (${doc.kode_arsip}) oleh ${peminjamNama}. Keperluan: "${keperluan}". Menunggu persetujuan Atasan.`,
     })
 
-    // Kirim notifikasi ke PIC Arsip Inaktif
+    // Kirim notifikasi ke Atasan (untuk persetujuan) dan PIC Arsip Inaktif (sebagai informasi)
     await kirimNotifikasiKePeran({
-      roles: ['pic_inaktif'],
-      judul: 'Pengajuan Peminjaman Dokumen Inaktif',
-      isi: `${peminjamNama} mengajukan peminjaman dokumen inaktif "${doc.judul}" (${doc.kode_arsip}). Keperluan: "${keperluan}".`,
+      roles: ['atasan_aktif', 'atasan_inaktif', 'pic_inaktif'],
+      judul: 'Pengajuan Peminjaman Dokumen (Menunggu Persetujuan Atasan)',
+      isi: `${peminjamNama} mengajukan peminjaman dokumen ${doc.status.toUpperCase()} "${doc.judul}" (${doc.kode_arsip}). Keperluan: "${keperluan}".`,
       dokumenId: doc.id,
     })
 
     return NextResponse.json({
       success: true,
-      message: 'Pengajuan peminjaman dokumen inaktif berhasil dikirim ke PIC Arsip Inaktif.',
+      message: 'Pengajuan peminjaman berhasil dikirim dan menunggu persetujuan Atasan.',
       data: newLoan,
     })
   } catch (err: unknown) {

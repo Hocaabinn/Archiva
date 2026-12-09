@@ -15,10 +15,11 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 
-interface DokumenInaktif {
+interface DokumenPinjam {
   id: string
   kode_arsip: string
   judul: string
+  status?: string
   lokasi_saat_ini?: string | null
   tanggal_dokumen?: string | null
 }
@@ -28,7 +29,7 @@ export default function RequestPeminjamanPage() {
   const supabase = createClient()
 
   const [loading, setLoading] = useState(true)
-  const [docs, setDocs] = useState<DokumenInaktif[]>([])
+  const [docs, setDocs] = useState<DokumenPinjam[]>([])
   const [search, setSearch] = useState('')
   const [selectedDocId, setSelectedDocId] = useState('')
   const [keperluan, setKeperluan] = useState('')
@@ -42,12 +43,12 @@ export default function RequestPeminjamanPage() {
       try {
         const { data, error } = await supabase
           .from('dokumen')
-          .select('id, kode_arsip, judul, lokasi_saat_ini, tanggal_dokumen')
-          .eq('status', 'inaktif')
+          .select('id, kode_arsip, judul, status, lokasi_saat_ini, tanggal_dokumen')
+          .in('status', ['aktif', 'inaktif'])
           .order('created_at', { ascending: false })
 
         if (error) throw error
-        setDocs((data as DokumenInaktif[]) || [])
+        setDocs((data as DokumenPinjam[]) || [])
       } catch (err: any) {
         setErrorMsg(err?.message || 'Gagal memuat daftar dokumen inaktif.')
       } finally {
@@ -122,7 +123,7 @@ export default function RequestPeminjamanPage() {
           <div>
             <h1 className="text-lg font-bold text-[#1F2333]">Request Peminjaman Arsip</h1>
             <p className="text-xs text-[#6B7185] mt-0.5">
-              Ajukan peminjaman dokumen berstatus Inaktif ke PIC Arsip Inaktif.
+              Ajukan peminjaman dokumen berstatus Aktif maupun Inaktif. Pengajuan akan disetujui Atasan sebelum berkas diserahkan beserta Berita Acara (PDF).
             </p>
           </div>
           <Link
@@ -152,7 +153,7 @@ export default function RequestPeminjamanPage() {
           {/* 1. Cari & Pilih Dokumen Inaktif */}
           <div className="space-y-2.5">
             <label className="block text-xs font-bold text-[#1F2333]">
-              Pilih Dokumen Arsip Inaktif <span className="text-red-500">*</span>
+              Pilih Dokumen Arsip (Aktif / Inaktif) <span className="text-red-500">*</span>
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-2.5" />
@@ -194,9 +195,18 @@ export default function RequestPeminjamanPage() {
                           <p className="text-[11px] font-mono text-[#6B7185] truncate">{doc.kode_arsip}</p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-[10px] font-medium text-[#64748B] bg-[#F1F5F9] px-2 py-0.5 rounded">
-                        {doc.lokasi_saat_ini || 'Gudang Inaktif'}
-                      </span>
+                      <div className="shrink-0 flex items-center gap-1.5">
+                        <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                          doc.status === 'aktif'
+                            ? 'bg-[#E6F4EA] text-[#137333]'
+                            : 'bg-[#EEF0F4] text-[#6B7185]'
+                        }`}>
+                          {doc.status || 'inaktif'}
+                        </span>
+                        <span className="text-[10px] font-medium text-[#64748B] bg-[#F1F5F9] px-2 py-0.5 rounded max-w-[140px] truncate">
+                          {doc.lokasi_saat_ini || 'Ruang Arsip'}
+                        </span>
+                      </div>
                     </button>
                   )
                 })}

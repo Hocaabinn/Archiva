@@ -54,7 +54,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const body = await request.json().catch(() => ({}))
-    const { aksi, alasan_penolakan, scanned_kode_arsip } = body
+    const aksi = body.aksi
+    const alasanPenolakan = (body.alasan_penolakan || body.alasan || '').trim()
+    const scannedKode = (body.scanned_kode_arsip || body.scanCodeMatch || '').trim()
 
     if (!aksi || (aksi !== 'terima' && aksi !== 'tolak')) {
       return NextResponse.json({ error: "Aksi tidak valid. Pilih 'terima' atau 'tolak'." }, { status: 400 })
@@ -98,7 +100,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // SKENARIO A: PENOLAKAN VERIFIKASI TRANSFER
     // =========================================================================
     if (aksi === 'tolak') {
-      if (!alasan_penolakan || !alasan_penolakan.trim()) {
+      if (!alasanPenolakan) {
         return NextResponse.json(
           { error: 'Alasan penolakan fisik wajib diisi (misal: berkas rusak, lembar kurang, kode tidak cocok).' },
           { status: 400 }
@@ -110,7 +112,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         .from('serah_terima')
         .update({
           status_serah: 'Ditolak',
-          keterangan: `${st.keterangan || ''} | DITOLAK_VERIFIKASI: ${alasan_penolakan.trim()}`,
+          keterangan: `${st.keterangan || ''} | DITOLAK_VERIFIKASI: ${alasanPenolakan}`,
         })
         .eq('id', st.id)
 
@@ -120,7 +122,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         dokumen_id: doc.id,
         user_id: user.id,
         aksi: 'tolak',
-        keterangan: `Verifikasi fisik transfer berkas ${doc.kode_arsip} ke Inaktif ditolak oleh PIC Arsip Inaktif (${penerimaNama}). Alasan: ${alasan_penolakan.trim()}. Berkas tetap berstatus Aktif di bawah wewenang PIC Aktif.`,
+        keterangan: `Verifikasi fisik transfer berkas ${doc.kode_arsip} ke Inaktif ditolak oleh PIC Arsip Inaktif (${penerimaNama}). Alasan: ${alasanPenolakan}. Berkas tetap berstatus Aktif di bawah wewenang PIC Aktif.`,
       })
 
       // 4. Kirim notifikasi ke penyerah (PIC Aktif)
@@ -128,7 +130,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await kirimNotifikasiKeUser({
           userId: st.dari_user_id,
           judul: 'Verifikasi Transfer Arsip Ditolak',
-          isi: `Penerimaan berkas fisik "${doc.judul}" (${doc.kode_arsip}) ditolak oleh PIC Arsip Inaktif. Alasan: ${alasan_penolakan.trim()}. Dokumen tetap berstatus Aktif.`,
+          isi: `Penerimaan berkas fisik "${doc.judul}" (${doc.kode_arsip}) ditolak oleh PIC Arsip Inaktif. Alasan: ${alasanPenolakan}. Dokumen tetap berstatus Aktif.`,
           dokumenId: doc.id,
         })
       }
@@ -140,12 +142,25 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     // =========================================================================
-    // SKENARIO B: PENERIMAAN & VERIFIKASI TRANSFER
+    // SKENARIO B: PENERIMAAN & VERIFIKASI TRANSFER (WAJIB PERSETUJUAN ATASAN + SCAN)
     // =========================================================================
-    // Verifikasi kode arsip jika disertakan pemindaian
-    if (scanned_kode_arsip && scanned_kode_arsip.trim() !== doc.kode_arsip) {
+    if ((st.keterangan || '').includes('MENUNGGU_ATASAN')) {
       return NextResponse.json(
-        { error: `Kode arsip hasil scan (${scanned_kode_arsip}) tidak cocok dengan dokumen target (${doc.kode_arsip}).` },
+        { error: 'Pengajuan transfer ini belum disetujui oleh Atasan Arsip Aktif.' },
+        { status: 400 }
+      )
+    }
+
+    if (!scannedKode) {
+      return NextResponse.json(
+        { error: 'Wajib memindai (scan) atau memasukkan Kode Arsip berkas fisik satu per satu sebelum diterima.' },
+        { status: 400 }
+      )
+    }
+
+    if (scannedKode.toUpperCase() !== String(doc.kode_arsip || '').trim().toUpperCase()) {
+      return NextResponse.json(
+        { error: `Kode arsip hasil scan (${scannedKode}) tidak cocok dengan dokumen target (${doc.kode_arsip}).` },
         { status: 400 }
       )
     }

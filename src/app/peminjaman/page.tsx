@@ -23,6 +23,8 @@ import {
   X,
   Info,
   Hourglass,
+  Download,
+  ShieldCheck,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -32,6 +34,7 @@ const inputClass =
 
 const STATUS_STYLE: Record<string, { className: string; icon: React.ComponentType<{ className?: string }> }> = {
   Diajukan: { className: 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]', icon: Hourglass },
+  Disetujui: { className: 'bg-[#E6F4EA] text-[#137333] border-[#A7F3D0]', icon: ShieldCheck },
   Dipinjam: { className: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]', icon: Clock },
   Dikembalikan: { className: 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]', icon: CheckCircle2 },
   Ditolak: { className: 'bg-[#FDECEC] text-[#D64545] border-[#F5C2C2]', icon: XCircle },
@@ -83,6 +86,7 @@ interface InactiveDocOption {
   id: string
   kode_arsip: string
   judul: string
+  status: string
   lokasi_saat_ini: string
 }
 
@@ -151,12 +155,12 @@ function PeminjamanContent() {
       const json = await res.json()
       setLoans(json.data || [])
 
-      // Fetch dokumen inaktif untuk pilihan modal ajukan
+      // Fetch dokumen aktif & inaktif untuk pilihan modal ajukan
       const { data: docs } = await supabase
         .from('dokumen')
-        .select('id, kode_arsip, judul, lokasi_saat_ini')
-        .eq('status', 'inaktif')
-        .order('kode_arsip', { ascending: true })
+        .select('id, kode_arsip, judul, status, lokasi_saat_ini')
+        .in('status', ['aktif', 'inaktif'])
+        .order('created_at', { ascending: false })
 
       setInactiveDocs(docs || [])
     } catch (err: unknown) {
@@ -210,7 +214,7 @@ function PeminjamanContent() {
         throw new Error(data.error || 'Gagal mengajukan peminjaman')
       }
 
-      showToast('success', 'Pengajuan peminjaman berhasil dikirim ke PIC Arsip Inaktif.')
+      showToast('success', 'Pengajuan peminjaman berhasil dikirim dan menunggu persetujuan Atasan.')
       setIsAjukanModalOpen(false)
       setSelectedDocId('')
       setKeperluan('')
@@ -223,9 +227,9 @@ function PeminjamanContent() {
     }
   }
 
-  // Handle Verifikasi PIC (Setujui)
-  const handleApproveLoan = async (loanId: string) => {
-    if (!confirm('Setujui peminjaman dokumen inaktif ini? Status berkas akan beralih menjadi Dipinjam.')) {
+  // Handle Persetujuan Atasan (Diajukan -> Disetujui)
+  const handleAtasanApproveLoan = async (loanId: string) => {
+    if (!confirm('Setujui pengajuan peminjaman ini? Setelah disetujui, PIC Arsip akan menyerahkan berkas dan menerbitkan Berita Acara.')) {
       return
     }
 
@@ -234,19 +238,42 @@ function PeminjamanContent() {
       const res = await fetch(`/api/peminjaman/${loanId}/verifikasi`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ aksi: 'setujui' }),
+        body: JSON.stringify({ aksi: 'setujui_atasan' }),
       })
 
       const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal menyetujui peminjaman')
-      }
+      if (!res.ok) throw new Error(data.error || 'Gagal menyetujui peminjaman')
 
-      showToast('success', 'Peminjaman disetujui. Status peminjaman menjadi Dipinjam.')
+      showToast('success', data.message || 'Peminjaman disetujui Atasan. Menunggu penyerahan berkas oleh PIC Arsip.')
       loadData()
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan'
-      showToast('error', msg)
+      showToast('error', err instanceof Error ? err.message : 'Terjadi kesalahan')
+    } finally {
+      setProcessingId(null)
+    }
+  }
+
+  // Handle Penyerahan Berkas oleh PIC Arsip (Disetujui -> Dipinjam + Terbit Berita Acara PDF)
+  const handleHandoverLoan = async (loanId: string) => {
+    if (!confirm('Serahkan berkas fisik kepada peminjam dan terbitkan Berita Acara Penyerahan (PDF)?')) {
+      return
+    }
+
+    setProcessingId(loanId)
+    try {
+      const res = await fetch(`/api/peminjaman/${loanId}/verifikasi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aksi: 'serahkan' }),
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Gagal menyerahkan berkas peminjaman')
+
+      showToast('success', data.message || 'Berkas diserahkan (Status: Dipinjam). Berita Acara PDF siap diunduh.')
+      loadData()
+    } catch (err: unknown) {
+      showToast('error', err instanceof Error ? err.message : 'Terjadi kesalahan')
     } finally {
       setProcessingId(null)
     }
@@ -338,9 +365,11 @@ function PeminjamanContent() {
   }, [loans, filterStatus, searchQuery])
 
   const isPicArsip = currentUserRole === 'pic_inaktif'
+  const isAtasanApprover =
+    currentUserRole === 'atasan_aktif' || currentUserRole === 'atasan_inaktif' || currentUserRole === 'superadmin'
 
   const counts = useMemo(() => {
-    const c = { semua: loans.length, diajukan: 0, dipinjam: 0, dikembalikan: 0, ditolak: 0 } as Record<string, number>
+    const c = { semua: loans.length, diajukan: 0, disetujui: 0, dipinjam: 0, dikembalikan: 0, ditolak: 0 } as Record<string, number>
     loans.forEach((l) => {
       const key = l.status?.toLowerCase()
       if (key in c) c[key] += 1
@@ -351,6 +380,7 @@ function PeminjamanContent() {
   const statusTabs = [
     { id: 'semua', label: 'Semua' },
     { id: 'diajukan', label: 'Diajukan' },
+    { id: 'disetujui', label: 'Disetujui Atasan' },
     { id: 'dipinjam', label: 'Dipinjam' },
     { id: 'dikembalikan', label: 'Dikembalikan' },
     { id: 'ditolak', label: 'Ditolak' },
@@ -376,26 +406,30 @@ function PeminjamanContent() {
 
   const renderActions = (loan: PeminjamanRow, fullWidth = false) => {
     const isBorrower = loan.peminjam_id === currentUserId
+    const canHandover =
+      isPicArsip ||
+      currentUserRole === 'superadmin' ||
+      (loan.dokumen?.status === 'aktif' && currentUserRole === 'pic_aktif')
     const busy = processingId === loan.id
     const w = fullWidth ? 'flex-1 justify-center' : ''
 
-    if (loan.status === 'Diajukan' && isPicArsip) {
+    if (loan.status === 'Diajukan' && isAtasanApprover) {
       return (
-        <div className={`flex items-center gap-2 ${fullWidth ? 'w-full' : ''}`}>
+        <div className={`flex items-center gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
           <button
             type="button"
-            onClick={() => handleApproveLoan(loan.id)}
+            onClick={() => handleAtasanApproveLoan(loan.id)}
             disabled={busy}
-            className={`inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#2A92D6] disabled:opacity-50 ${w}`}
+            className={`inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-            Setujui
+            Setujui Atasan
           </button>
           <button
             type="button"
             onClick={() => setRejectingLoan(loan)}
             disabled={busy}
-            className={`inline-flex items-center gap-1.5 rounded-lg border border-[#F5C2C2] bg-white px-3 py-1.5 text-xs font-semibold text-[#D64545] transition-colors hover:bg-[#FDECEC] disabled:opacity-50 ${w}`}
+            className={`inline-flex items-center gap-1 rounded-lg border border-[#F5C2C2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#D64545] transition-colors hover:bg-[#FDECEC] disabled:opacity-50 cursor-pointer ${w}`}
           >
             <XCircle className="h-3.5 w-3.5" />
             Tolak
@@ -404,25 +438,70 @@ function PeminjamanContent() {
       )
     }
 
-    if (loan.status === 'Dipinjam' && (isPicArsip || isBorrower)) {
+    if (loan.status === 'Disetujui' && canHandover) {
       return (
         <button
           type="button"
-          onClick={() => handleReturnLoan(loan.id)}
+          onClick={() => handleHandoverLoan(loan.id)}
           disabled={busy}
-          className={`inline-flex items-center gap-1.5 rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-3 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 ${w}`}
+          className={`inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
         >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-          {isPicArsip ? 'Konfirmasi Kembali' : 'Kembalikan Berkas'}
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+          Serahkan &amp; Terbitkan BA
         </button>
       )
     }
 
-    if (loan.status === 'Dikembalikan' || loan.status === 'Ditolak') {
-      return <span className="text-xs text-[#9AA0B2]">Selesai</span>
+    if (loan.status === 'Dipinjam') {
+      return (
+        <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
+          <a
+            href={`/api/peminjaman/${loan.id}/ba-pdf`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            BA (PDF)
+          </a>
+          {(isPicArsip || isBorrower) && (
+            <button
+              type="button"
+              onClick={() => handleReturnLoan(loan.id)}
+              disabled={busy}
+              className={`inline-flex items-center gap-1 rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
+            >
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+              {isPicArsip ? 'Konfirmasi Kembali' : 'Kembalikan'}
+            </button>
+          )}
+        </div>
+      )
     }
 
-    return <span className="text-xs text-[#9AA0B2]">Menunggu verifikasi</span>
+    if (loan.status === 'Dikembalikan') {
+      return (
+        <a
+          href={`/api/peminjaman/${loan.id}/ba-pdf`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5163] hover:bg-[#F7F8FC]"
+        >
+          <Download className="h-3.5 w-3.5" />
+          BA (PDF)
+        </a>
+      )
+    }
+
+    if (loan.status === 'Ditolak') {
+      return <span className="text-xs text-[#9AA0B2]">Ditolak</span>
+    }
+
+    if (loan.status === 'Disetujui') {
+      return <span className="text-xs text-[#137333]">Menunggu penyerahan PIC</span>
+    }
+
+    return <span className="text-xs text-[#9AA0B2]">Menunggu persetujuan Atasan</span>
   }
 
   return (
@@ -454,13 +533,11 @@ function PeminjamanContent() {
           <div className="min-w-0">
             <h1 className="text-2xl font-bold tracking-tight text-[#1F2333] sm:text-[28px]">
               {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
-                ? 'Peminjam'
-                : 'Peminjaman Dokumen Inaktif'}
+                ? 'Peminjaman Arsip'
+                : 'Peminjaman Dokumen Arsip'}
             </h1>
             <p className="mt-1 text-sm text-[#4B5163]">
-              {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
-                ? 'Ajukan dan pantau status peminjaman berkas fisik dari Record Center / Gudang Inaktif.'
-                : 'Ajukan, verifikasi, dan pantau peminjaman berkas dari Gudang Inaktif. Dokumen yang dipinjam tetap berstatus Inaktif.'}
+              Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.
             </p>
           </div>
           <button
@@ -587,7 +664,7 @@ function PeminjamanContent() {
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-[#ECEEF5] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-                      <th className="px-5 py-3">Dokumen Inaktif</th>
+                      <th className="px-5 py-3">Dokumen Arsip</th>
                       <th className="px-5 py-3">Peminjam</th>
                       <th className="px-5 py-3">Keperluan</th>
                       <th className="px-5 py-3">Tanggal</th>
@@ -781,12 +858,12 @@ function PeminjamanContent() {
             <form onSubmit={handleAjukanSubmit} className="space-y-4 p-5">
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
-                  Dokumen Inaktif <span className="text-[#D64545]">*</span>
+                  Dokumen Arsip (Aktif / Inaktif) <span className="text-[#D64545]">*</span>
                 </label>
                 {inactiveDocs.length === 0 ? (
                   <div className="flex items-center gap-2 rounded-lg border border-[#ECEEF5] bg-[#F8FAFC] p-3 text-xs text-[#6B7185]">
                     <Info className="h-4 w-4 shrink-0 text-[#3BA4E8]" />
-                    Tidak ada dokumen berstatus Inaktif yang tersedia saat ini.
+                    Tidak ada dokumen Aktif atau Inaktif yang tersedia saat ini.
                   </div>
                 ) : (
                   <select
@@ -795,10 +872,10 @@ function PeminjamanContent() {
                     required
                     className={`${inputClass} cursor-pointer`}
                   >
-                    <option value="">Pilih dokumen inaktif...</option>
+                    <option value="">Pilih dokumen arsip...</option>
                     {inactiveDocs.map((doc) => (
                       <option key={doc.id} value={doc.id}>
-                        {doc.kode_arsip} — {doc.judul} ({doc.lokasi_saat_ini || 'Gudang Inaktif'})
+                        [{(doc.status || 'inaktif').toUpperCase()}] {doc.kode_arsip} — {doc.judul} ({doc.lokasi_saat_ini || 'Ruang Arsip'})
                       </option>
                     ))}
                   </select>

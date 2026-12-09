@@ -126,6 +126,8 @@ export async function POST(request: NextRequest) {
       }
 
       const parts = (d.kode_arsip || '').split('_')
+      const tahunDok = parts[0] && /^\d{4}$/.test(parts[0]) ? parts[0] : String(now.getFullYear())
+      const kodePerusahaan = parts[1] && /^\d{4}$/.test(parts[1]) ? parts[1] : '2000'
       const paymentNumber = d.nomor_ppl || d.nomor_dokumen || (parts.length >= 3 ? parts[2] : '-')
 
       return {
@@ -133,6 +135,9 @@ export async function POST(request: NextRequest) {
         kodeArsip: d.kode_arsip,
         judul: d.judul,
         kategori: d.kategori_dokumen?.nama || 'Umum',
+        tahun: tahunDok,
+        kodePerusahaan,
+        lokasiAsal: d.lokasi_saat_ini || 'Rak Aktif',
         jumlahHalaman: d.jumlah_halaman || 1,
         tanggalKadaluarsa: d.tanggal_kadaluarsa || '-',
         sisaHari: diffDays,
@@ -154,6 +159,7 @@ export async function POST(request: NextRequest) {
         nama: picInaktifUser.nama_lengkap || picInaktifUser.email,
         email: picInaktifUser.email,
       },
+      lokasiTujuan: 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01',
       dokumenList: dokumenListForPdf,
       catatan: catatan || undefined,
     })
@@ -165,10 +171,10 @@ export async function POST(request: NextRequest) {
       upsert: true,
     })
 
-    // 4. Buat record serah_terima untuk masing-masing dokumen dengan penanda TRANSFER_INAKTIF
+    // 4. Buat record serah_terima untuk masing-masing dokumen dengan penanda TRANSFER_INAKTIF + MENUNGGU_ATASAN
     const createdStIds: string[] = []
     for (const d of docs) {
-      const { data: st, error: stErr } = await admin
+      const { data: st } = await admin
         .from('serah_terima')
         .insert({
           dokumen_id: d.id,
@@ -177,7 +183,7 @@ export async function POST(request: NextRequest) {
           dari_lokasi: d.lokasi_saat_ini || 'Rak Aktif',
           ke_lokasi: 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01',
           status_serah: 'Menunggu konfirmasi',
-          keterangan: `TRANSFER_INAKTIF | ${nomorBa} | ${catatan || 'Penyerahan berkas masa retensi berakhir'}`,
+          keterangan: `TRANSFER_INAKTIF | ${nomorBa} | MENUNGGU_ATASAN | ${catatan || 'Penyerahan berkas ke Gudang Inaktif'}`,
           bukti_pdf_path: baPdfPath,
           tanggal_serah: now.toISOString(),
         })
@@ -193,21 +199,22 @@ export async function POST(request: NextRequest) {
         dokumen_id: d.id,
         user_id: user.id,
         aksi: 'serah_terima',
-        keterangan: `Pengajuan transfer berkas fisik ke Gudang Inaktif (${nomorBa}) oleh PIC Arsip Aktif. Menunggu verifikasi fisik oleh PIC Arsip Inaktif.`,
+        keterangan: `Pengajuan transfer berkas fisik ke Gudang Inaktif (${nomorBa}) oleh PIC Arsip Aktif. Menunggu persetujuan Atasan sebelum verifikasi scan PIC Inaktif.`,
       })
     }
 
-    // 5. Kirim notifikasi ke PIC Arsip Inaktif
-    await kirimNotifikasiKeUser({
-      userId: picInaktifUser.id,
-      judul: 'Pengajuan Transfer Berkas ke Gudang Inaktif',
-      isi: `PIC Arsip Aktif (${profile.nama_lengkap}) mengajukan transfer ${docs.length} berkas dokumen (${nomorBa}). Silakan periksa berkas fisik dan lakukan verifikasi scan QR.`,
+    // 5. Kirim notifikasi ke Atasan Arsip Aktif untuk persetujuan batch transfer
+    await kirimNotifikasiKePeran({
+      roles: ['atasan_aktif'],
+      judul: `Persetujuan Transfer Arsip (${nomorBa})`,
+      isi: `PIC Arsip Aktif (${profile.nama_lengkap || profile.email}) mengajukan transfer ${docs.length} berkas dokumen (${nomorBa}) ke Gudang Inaktif. Silakan tinjau Berita Acara dan berikan persetujuan.`,
     })
 
     return NextResponse.json({
       success: true,
-      message: `${docs.length} berkas berhasil diajukan untuk transfer ke Gudang Inaktif. Berita Acara ${nomorBa} telah diterbitkan.`,
+      message: `${docs.length} berkas berhasil diajukan (${nomorBa}). Menunggu persetujuan Atasan sebelum masuk antrean scan PIC Inaktif.`,
       nomorBa,
+      baPdfPath,
       baPdfUrl: `/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(baPdfPath)}`,
       totalDokumen: docs.length,
       serahTerimaIds: createdStIds,

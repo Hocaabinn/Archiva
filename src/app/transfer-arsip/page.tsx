@@ -43,6 +43,7 @@ interface RecentTransferItem {
   id: string
   nomor_ba: string
   status_serah: string
+  tahap_label: string
   tanggal_serah: string
   bukti_pdf_path: string | null
   kode_arsip: string
@@ -141,14 +142,22 @@ function TransferArsipContent() {
       if (recentSt) {
         const parsedRecent: RecentTransferItem[] = recentSt.map((st: any) => {
           let nomorBa = 'BAST-TRANSFER'
-          const parts = (st.keterangan || '').split('|')
+          const ket = String(st.keterangan || '')
+          const parts = ket.split('|')
           if (parts.length >= 2) {
             nomorBa = parts[1].trim()
+          }
+          let tahapLabel = st.status_serah
+          if (st.status_serah === 'Menunggu konfirmasi') {
+            tahapLabel = ket.includes('MENUNGGU_ATASAN')
+              ? 'Menunggu Persetujuan Atasan'
+              : 'Menunggu Scan PIC Inaktif'
           }
           return {
             id: st.id,
             nomor_ba: nomorBa,
             status_serah: st.status_serah,
+            tahap_label: tahapLabel,
             tanggal_serah: st.tanggal_serah,
             bukti_pdf_path: st.bukti_pdf_path,
             kode_arsip: st.dokumen?.kode_arsip || '-',
@@ -604,9 +613,11 @@ function TransferArsipContent() {
                       <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
                         st.status_serah === 'Diterima'
                           ? 'bg-[#E7F6EC] text-[#2F9E5B]'
-                          : 'bg-[#FFF4DE] text-[#C98A1B]'
+                          : st.status_serah === 'Ditolak'
+                            ? 'bg-[#FDECEC] text-[#D64545]'
+                            : 'bg-[#FFF4DE] text-[#C98A1B]'
                       }`}>
-                        {st.status_serah}
+                        {st.tahap_label}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right">
@@ -657,9 +668,9 @@ function TransferArsipContent() {
                 Anda akan mengajukan penyerahan <strong className="text-[#1F2333]">{selectedIds.size} berkas arsip</strong> ke Gudang Arsip Inaktif.
               </p>
               <div className="rounded-xl bg-[#F7F8FC] p-3 border border-[#ECEEF5] space-y-1 text-xs text-[#6B7185]">
-                <p>• Sistem akan otomatis menerbitkan <strong>Berita Acara Penyerahan Arsip (PDF)</strong> berlogo SIG resmi.</p>
-                <p>• Berkas fisik diserahkan ke PIC Arsip Inaktif untuk proses verifikasi barcode/QR.</p>
-                <p>• Status berkas akan tetap aktif hingga PIC Arsip Inaktif mengonfirmasi penerimaan.</p>
+                <p>• Sistem otomatis menerbitkan <strong>Berita Acara Penyerahan Arsip (PDF)</strong> lengkap (tahun, kode perusahaan, total box, kategori, lokasi asal &amp; tujuan).</p>
+                <p>• Pengajuan terlebih dahulu menunggu <strong>persetujuan Atasan Arsip Aktif</strong>.</p>
+                <p>• Setelah disetujui Atasan, masuk ke antrean <strong>PIC Arsip Inaktif</strong> untuk wajib verifikasi scan QR satu per satu sebelum status berubah menjadi Inaktif.</p>
               </div>
 
               <div>

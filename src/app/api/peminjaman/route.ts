@@ -53,8 +53,13 @@ export async function GET(request: NextRequest) {
       `)
       .order('created_at', { ascending: false })
 
-    // Pengguna non-pengelola inaktif hanya melihat peminjamannya sendiri
-    if (role !== 'superadmin' && role !== 'pic_inaktif' && role !== 'atasan_inaktif') {
+    // Pengguna non-pengelola/atasan hanya melihat peminjamannya sendiri
+    if (
+      role !== 'superadmin' &&
+      role !== 'pic_inaktif' &&
+      role !== 'atasan_inaktif' &&
+      role !== 'atasan_aktif'
+    ) {
       query = query.eq('peminjam_id', user.id)
     }
 

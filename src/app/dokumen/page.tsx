@@ -169,14 +169,22 @@ function todayISO() {
 
 function formatTanggal(iso: string | null) {
   if (!iso) return '-'
-  return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '-'
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  return `${dd}/${mm}/${yyyy}`
 }
 
 function formatWaktuUpload(iso: string | null): { tanggal: string; jam: string; lengkap: string } {
   if (!iso) return { tanggal: '-', jam: '', lengkap: '-' }
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return { tanggal: '-', jam: '', lengkap: '-' }
-  const tanggal = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  const tanggal = `${dd}/${mm}/${yyyy}`
   const jam = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':')
   return { tanggal, jam: `${jam} WIB`, lengkap: `${tanggal} ${jam} WIB` }
 }
@@ -1605,19 +1613,7 @@ function DaftarDokumenContent() {
                         />
                       </th>
                     )}
-                    <th className="w-12 bg-[#F7F8FC] px-3 py-2.5 text-center">
-                      <FilterKolom label="No." aktif={sortBy !== 'terbaru' || Boolean(startDateFilter || endDateFilter)}>
-                        <label className="block font-semibold">Urutkan</label>
-                        {pilihan(sortBy, setSortBy, [
-                          ['terbaru', 'Terbaru'], ['terlama', 'Terlama'], ['kadaluarsa', 'Kedaluwarsa Terdekat'],
-                          ['judul_az', 'Judul A–Z'], ['lembar_sedikit', 'Lembar Paling Sedikit'], ['lembar_banyak', 'Lembar Paling Banyak'],
-                        ])}
-                        <label className="block font-semibold">Tanggal dokumen dari</label>
-                        <input type="date" value={startDateFilter} onChange={ubah(setStartDateFilter)} className={kelasIsian} />
-                        <label className="block font-semibold">Sampai</label>
-                        <input type="date" value={endDateFilter} onChange={ubah(setEndDateFilter)} className={kelasIsian} />
-                      </FilterKolom>
-                    </th>
+                    <th className="w-12 bg-[#F7F8FC] px-3 py-2.5 text-center">No.</th>
                     <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Nomor Payment" aktif={Boolean(filterPayment)}>
                         {isianCari(filterPayment, setFilterPayment, 'No. payment / doc voucher')}
