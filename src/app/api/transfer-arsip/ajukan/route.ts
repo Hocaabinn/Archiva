@@ -214,9 +214,12 @@ export async function POST(request: NextRequest) {
       success: true,
       message: `${docs.length} berkas berhasil diajukan (${nomorBa}). Menunggu persetujuan Atasan sebelum masuk antrean scan PIC Inaktif.`,
       nomorBa,
+      nomor_ba: nomorBa,
       baPdfPath,
+      ba_pdf_path: baPdfPath,
       baPdfUrl: `/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(baPdfPath)}`,
       totalDokumen: docs.length,
+      total_dokumen: docs.length,
       serahTerimaIds: createdStIds,
     })
   } catch (err: unknown) {

@@ -432,9 +432,9 @@ function TransferArsipContent() {
       }
 
       setSuccessResult({
-        nomorBa: data.nomor_ba,
-        totalDokumen: data.total_dokumen,
-        baPdfPath: data.ba_pdf_path,
+        nomorBa: data.nomorBa || data.nomor_ba || '-',
+        totalDokumen: data.totalDokumen ?? data.total_dokumen ?? selectedIds.size,
+        baPdfPath: data.baPdfPath || data.ba_pdf_path || '',
       })
       setIsSubmitModalOpen(false)
       setSelectedIds(new Set())
@@ -579,20 +579,22 @@ function TransferArsipContent() {
                   Transfer Berhasil Diajukan!
                 </h3>
                 <p className="text-sm text-[#274E13]">
-                  {successResult.totalDokumen} berkas telah dimasukkan ke antrean verifikasi PIC Arsip Inaktif. Nomor Berita Acara: <span className="font-mono font-bold">{successResult.nomorBa}</span>
+                  <strong>{successResult.totalDokumen}</strong> berkas berhasil diajukan dan menunggu persetujuan Atasan sebelum masuk antrean scan PIC Arsip Inaktif. Nomor Berita Acara: <span className="font-mono font-bold">{successResult.nomorBa}</span>
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <a
-                href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(successResult.baPdfPath)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 rounded-lg border border-[#137333] bg-white px-4 py-2 text-xs font-semibold text-[#137333] hover:bg-[#F3F9F4] transition-colors"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Unduh Berita Acara (PDF)
-              </a>
+              {successResult.baPdfPath && (
+                <a
+                  href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(successResult.baPdfPath)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#137333] bg-white px-4 py-2 text-xs font-semibold text-[#137333] hover:bg-[#F3F9F4] transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Unduh Berita Acara (PDF)
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setSuccessResult(null)}
