@@ -27,6 +27,34 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { KategoriDokumen, UserRole } from '@/types'
 import { validateKodeArsipSIG } from '@/lib/kode-arsip'
+
+type BerkasUnggah = { jenis: 'utama' | 'lampiran'; file: File }
+
+// Minta izin ke server, lalu unggah langsung ke Supabase Storage (melewati batas body request hosting).
+// Mengembalikan path sementara tiap berkas, urut sama dengan input.
+async function unggahLangsung(daftar: BerkasUnggah[]): Promise<string[]> {
+  const izinRes = await fetch('/api/dokumen/sesi-unggah', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      berkas: daftar.map((b) => ({ jenis: b.jenis, nama: b.file.name, ukuran: b.file.size })),
+    }),
+  })
+  const izin = await izinRes.json().catch(() => ({}))
+  if (!izinRes.ok) throw new Error(izin.error || 'Gagal menyiapkan unggahan berkas.')
+
+  const storage = createClient().storage.from('arsip-aktif')
+  const paths: string[] = []
+  for (let i = 0; i < daftar.length; i++) {
+    const { path, token } = izin.berkas[i] as { path: string; token: string }
+    const { error } = await storage.uploadToSignedUrl(path, token, daftar[i].file, {
+      contentType: daftar[i].file.type || undefined,
+    })
+    if (error) throw new Error(`Gagal mengunggah "${daftar[i].file.name}": ${error.message}`)
+    paths.push(path)
+  }
+  return paths
+}
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 
 interface UnitInfo {
@@ -77,6 +105,7 @@ export default function UploadDokumenPage() {
   const [cameraError, setCameraError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const utamaPathRef = useRef<string | null>(null)
   const bacaKeRef = useRef(0)
   const [formKey, setFormKey] = useState(0)
   const [peringatanBerkas, setPeringatanBerkas] = useState('')
@@ -225,6 +254,7 @@ export default function UploadDokumenPage() {
     setErrorMsg(null)
     setPeringatanBerkas('')
     setPeringatanLampiran('')
+    utamaPathRef.current = null
     bacaKeRef.current += 1 // abaikan hasil baca berkas yang masih berjalan
     setFormKey((k) => k + 1) // pasang ulang form: pilihan lokasi dan input berkas ikut kosong
   }
@@ -237,8 +267,8 @@ export default function UploadDokumenPage() {
       setErrorMsg('Berkas dokumen utama harus berformat PDF.')
       return
     }
-    if (file.size > 25 * 1024 * 1024) {
-      setErrorMsg('Ukuran berkas utama melebihi batas maksimal 25 MB.')
+    if (file.size > 30 * 1024 * 1024) {
+      setErrorMsg('Ukuran berkas utama melebihi batas maksimal 30 MB.')
       return
     }
     // Ganti berkas: buang hasil bacaan berkas sebelumnya
@@ -252,6 +282,7 @@ export default function UploadDokumenPage() {
     setAutoDetectStatus('idle')
     setKodePerusahaanBerkas('')
     setSelectedFile(file)
+    utamaPathRef.current = null
     setErrorMsg(null)
 
     // Dari isi berkas dibaca: tahun, kode perusahaan, no. payment, doc voucher, judul, jumlah halaman.
@@ -261,25 +292,27 @@ export default function UploadDokumenPage() {
     setAutoDetectStatus('reading')
     const bacaKe = ++bacaKeRef.current
     try {
-      const extractFd = new FormData()
-      extractFd.append('file', file)
+      // Unggah dulu langsung ke Storage; server membaca isinya dari sana
+      const [path] = await unggahLangsung([{ jenis: 'utama', file }])
+      if (bacaKe === bacaKeRef.current) utamaPathRef.current = path
       const extractRes = await fetch('/api/dokumen/ekstrak-metadata', {
         method: 'POST',
-        body: extractFd,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path }),
       })
       if (extractRes.ok) {
         extracted = await extractRes.json()
       } else {
         gagalBaca =
           extractRes.status === 413
-            ? 'Berkas terlalu besar untuk dibaca otomatis oleh server (batas kiriman hosting sekitar 4,5 MB).'
+            ? 'Berkas terlalu besar untuk dibaca otomatis oleh server.'
             : extractRes.status === 504 || extractRes.status === 408
               ? 'Pembacaan berkas melewati batas waktu server (berkas scan terlalu lama diproses).'
               : `Server gagal membaca isi berkas (kode ${extractRes.status}).`
       }
     } catch (err) {
       console.warn('Gagal membaca isi berkas:', err)
-      gagalBaca = 'Gagal menghubungi server untuk membaca isi berkas.'
+      gagalBaca = err instanceof Error ? err.message : 'Gagal menghubungi server untuk membaca isi berkas.'
     }
 
     // Formulir sudah dikosongkan atau berkas diganti saat masih membaca
@@ -383,8 +416,15 @@ export default function UploadDokumenPage() {
       // Jika pengguna tidak mengisi deskripsi secara manual, buatkan otomatis dari berkas dan form saat didaftarkan
       const finalDeskripsi = deskripsi.trim() || generateAutoDeskripsi(selectedFile, judul, kategoriId, nomorPpl) || 'Dokumen arsip resmi instansi PT Semen Indonesia Group (SIG).'
 
+      if (!utamaPathRef.current) {
+        throw new Error('Berkas utama belum berhasil diunggah ke penyimpanan. Pilih ulang berkas utama.')
+      }
+      const lampiranPaths = lampiranFiles.length
+        ? await unggahLangsung(lampiranFiles.map((file) => ({ jenis: 'lampiran' as const, file })))
+        : []
+
       const formData = new FormData()
-      formData.append('file', selectedFile)
+      formData.append('utama_path', utamaPathRef.current)
       formData.append('judul', judul.trim())
       formData.append('kategori_id', kategoriId)
       formData.append('tanggal_dokumen', tanggalDokumen)
@@ -407,8 +447,8 @@ export default function UploadDokumenPage() {
         formData.append('lokasi_saat_ini', selectedLokasi.lokasiString)
       }
 
-      lampiranFiles.forEach((lamp) => {
-        formData.append('lampiran', lamp)
+      lampiranPaths.forEach((p) => {
+        formData.append('lampiran_path', p)
       })
 
       const res = await fetch('/api/dokumen/upload', {
@@ -1010,7 +1050,7 @@ export default function UploadDokumenPage() {
                   ) : (
                     <div className="text-xs font-mono text-[#64748B]">
                       <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF</span> atau seret file ke area ini
-                      <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 25 MB)</span>
+                      <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 30 MB)</span>
                     </div>
                   )}
                 </label>

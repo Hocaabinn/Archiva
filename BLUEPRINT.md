@@ -625,11 +625,12 @@ Gambar 13. Siklus Status Dokumen. Lihat `siklus-status-dokumen.png` di folder in
 Menetapkan lampiran sebagai berkas pendukung yang tertaut pada satu dokumen arsip.
 
 1. Menerima berkas utama format PDF saja dan lampiran format PDF, JPG, JPEG, atau PNG; memeriksa tipe dan ukuran berkas saat diunggah.
-2. Membatasi ukuran total lampiran 25 MB per dokumen sebagai nilai awal; Superadmin dapat mengubahnya pada Pengaturan Sistem.
+2. Membatasi ukuran berkas utama 30 MB dan ukuran total lampiran 25 MB per dokumen sebagai nilai awal; Superadmin dapat mengubahnya pada Pengaturan Sistem.
 3. Menetapkan lampiran bersifat opsional untuk semua kategori dokumen; mewajibkan berkas utama dokumen diunggah.
-4. Menyimpan lampiran terpisah dari berkas dokumen utama dan tidak menggabungkannya ke dalam lembar arsip PDF; menautkan lampiran pada dokumen yang sama dan memungkinkan lampiran diunduh bersamaan.
-5. Menambah atau menghapus lampiran selama dokumen berstatus `menunggu_persetujuan` atau `ditolak`.
-6. Menyimpan berkas pada penyimpanan privat dan mengaksesnya melalui tautan bertanda waktu.
+4. Mengunggah berkas langsung dari browser ke penyimpanan privat lewat tautan unggah bertanda waktu yang diterbitkan server setelah cek role (menghindari batas ukuran request hosting); server memeriksa ulang tipe dan ukuran dari penyimpanan sebelum dokumen didaftarkan.
+5. Menyimpan lampiran terpisah dari berkas dokumen utama dan tidak menggabungkannya ke dalam lembar arsip PDF; menautkan lampiran pada dokumen yang sama dan memungkinkan lampiran diunduh bersamaan.
+6. Menambah atau menghapus lampiran selama dokumen berstatus `menunggu_persetujuan` atau `ditolak`.
+7. Menyimpan berkas pada penyimpanan privat dan mengaksesnya melalui tautan bertanda waktu.
 
 ### 6.5 Peristiwa Notifikasi
 

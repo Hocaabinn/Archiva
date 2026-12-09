@@ -9,6 +9,16 @@ import {
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
 import { alokasiBoks, simpanDokumenBoks } from '@/lib/server-boks'
+import {
+  BUCKET_UNGGAH,
+  MAKS_BERKAS_UTAMA,
+  MAKS_TOTAL_LAMPIRAN,
+  POLA_LAMPIRAN,
+  bersihkanNama,
+  hapusSementara,
+  pathSementaraSah,
+  ukuranBerkas,
+} from '@/lib/unggah-langsung'
 
 export const dynamic = 'force-dynamic'
 
@@ -70,7 +80,7 @@ export async function POST(request: NextRequest) {
 
     // 3. Baca Form Data
     const formData = await request.formData()
-    const file = formData.get('file') as File | null
+    const utamaPath = formData.get('utama_path')
     const judul = (formData.get('judul') as string || '').trim()
     const kategoriId = (formData.get('kategori_id') as string || '').trim()
     const tanggalDokumenRaw = (formData.get('tanggal_dokumen') as string || '').trim()
@@ -85,7 +95,7 @@ export async function POST(request: NextRequest) {
     const rakIdInput = (formData.get('rak_id') as string || '').trim()
     const lokasiFisikRaw = (formData.get('lokasi_saat_ini') as string || '').trim()
 
-    const lampiranFiles = formData.getAll('lampiran') as File[]
+    const lampiranPaths = formData.getAll('lampiran_path')
 
     // 4. Validasi Input Wajib
     if (!judul) {
@@ -94,12 +104,17 @@ export async function POST(request: NextRequest) {
     if (!kategoriId) {
       return NextResponse.json({ error: 'Kategori dokumen master wajib dipilih.' }, { status: 400 })
     }
-    if (!file || typeof file === 'string') {
+    if (!pathSementaraSah(user.id, utamaPath)) {
       return NextResponse.json({ error: 'Berkas utama dokumen wajib diunggah.' }, { status: 400 })
     }
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
+    if (!utamaPath.toLowerCase().endsWith('.pdf')) {
       return NextResponse.json({ error: 'Berkas utama dokumen harus berformat PDF.' }, { status: 400 })
     }
+    if (lampiranPaths.length > 30 || !lampiranPaths.every((p) => pathSementaraSah(user.id, p))) {
+      return NextResponse.json({ error: 'Lampiran tidak valid.' }, { status: 400 })
+    }
+    const lampiranList = lampiranPaths as string[]
+    const semuaSementara = [utamaPath, ...lampiranList]
 
     // ATURAN KERAS BLUEPRINT 3.5 & R.03 M5:
     // Lokasi di form entri wajib dipilih dari Master Lokasi bertingkat (Gedung > Ruangan > Rak) - bukan free text.
@@ -217,19 +232,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: kodeValidation.message }, { status: 400 })
     }
 
-    if (lampiranFiles.some((l) => typeof l === 'string' || !/\.(pdf|jpe?g|png)$/i.test(l.name))) {
+    if (lampiranList.some((l) => !POLA_LAMPIRAN.test(l))) {
       return NextResponse.json({ error: 'Lampiran harus berformat PDF, JPG, JPEG, atau PNG.' }, { status: 400 })
     }
 
-    // Validasi ukuran lampiran (maks 25 MB sesuai Blueprint 6.5)
-    const MAX_ATTACHMENTS_SIZE = 25 * 1024 * 1024
-    let totalLampiranSize = 0
-    for (const lamp of lampiranFiles) {
-      if (lamp && typeof lamp !== 'string') {
-        totalLampiranSize += lamp.size
-      }
+    // Ukuran dibaca dari Storage (bukan klaim klien): utama maks 30 MB, total lampiran maks 25 MB
+    const ukuranUtama = await ukuranBerkas(adminClient, utamaPath)
+    if (ukuranUtama === null) {
+      return NextResponse.json({ error: 'Berkas utama belum selesai diunggah. Coba unggah ulang.' }, { status: 400 })
     }
-    if (totalLampiranSize > MAX_ATTACHMENTS_SIZE) {
+    if (ukuranUtama > MAKS_BERKAS_UTAMA) {
+      await hapusSementara(adminClient, semuaSementara)
+      return NextResponse.json({ error: 'Ukuran berkas utama melebihi batas maksimal 30 MB.' }, { status: 400 })
+    }
+    const lampiranInfo: { path: string; nama: string; ukuran: number }[] = []
+    let totalLampiranSize = 0
+    for (const lp of lampiranList) {
+      const ukuran = await ukuranBerkas(adminClient, lp)
+      if (ukuran === null) {
+        return NextResponse.json({ error: 'Lampiran belum selesai diunggah. Coba unggah ulang.' }, { status: 400 })
+      }
+      totalLampiranSize += ukuran
+      // nama asli = nama berkas tanpa awalan indeks "N_"
+      lampiranInfo.push({ path: lp, nama: lp.split('/').pop()!.replace(/^\d+_/, ''), ukuran })
+    }
+    if (totalLampiranSize > MAKS_TOTAL_LAMPIRAN) {
+      await hapusSementara(adminClient, semuaSementara)
       return NextResponse.json(
         { error: 'Total ukuran lampiran melebihi batas 25 MB sesuai ketentuan sistem.' },
         { status: 400 }
@@ -252,22 +280,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 7. Unggah Berkas Utama ke Storage (arsip-aktif)
-    const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+    // 7. Pindahkan Berkas Utama dari folder sementara ke lokasi tetap (bucket arsip-aktif)
+    const cleanFileName = bersihkanNama(utamaPath.split('/').pop()!.replace(/^\d+_/, ''))
     const filePath = `${user.id}/${Date.now()}_${cleanFileName}`
-    const fileBuffer = Buffer.from(await file.arrayBuffer())
 
     const { error: uploadError } = await adminClient.storage
-      .from('arsip-aktif')
-      .upload(filePath, fileBuffer, {
-        contentType: 'application/pdf',
-        upsert: false,
-      })
+      .from(BUCKET_UNGGAH)
+      .move(utamaPath, filePath)
 
     if (uploadError) {
-      console.error('Error upload file utama:', uploadError)
+      console.error('Error memindahkan file utama:', uploadError)
       return NextResponse.json(
-        { error: `Gagal mengunggah berkas ke penyimpanan: ${uploadError.message}` },
+        { error: `Gagal menyimpan berkas ke penyimpanan: ${uploadError.message}` },
         { status: 500 }
       )
     }
@@ -331,7 +355,7 @@ export async function POST(request: NextRequest) {
         bucket: 'arsip-aktif',
         file_path: filePath,
         file_tipe: 'application/pdf',
-        ukuran_file: file.size,
+        ukuran_file: ukuranUtama,
         barcode_path: barcodeStoragePath,
         pemilik_id: user.id,
         pemegang_saat_ini: user.id,
@@ -362,43 +386,36 @@ export async function POST(request: NextRequest) {
       postInsertTasks.push(simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi))
     }
 
-    for (const lamp of lampiranFiles) {
-      if (lamp && typeof lamp !== 'string' && lamp.size > 0) {
-        postInsertTasks.push(
-          (async () => {
-            try {
-              const lampCleanName = lamp.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-              const lampPath = `${user.id}/lampiran/${Date.now()}_${lampCleanName}`
-              const lampMime = /\.png$/i.test(lamp.name)
-                ? 'image/png'
-                : /\.jpe?g$/i.test(lamp.name)
-                  ? 'image/jpeg'
-                  : 'application/pdf'
-              const lampBuffer = Buffer.from(await lamp.arrayBuffer())
+    for (const lamp of lampiranInfo) {
+      postInsertTasks.push(
+        (async () => {
+          try {
+            const lampPath = `${user.id}/lampiran/${Date.now()}_${bersihkanNama(lamp.nama)}`
+            const lampMime = /\.png$/i.test(lamp.nama)
+              ? 'image/png'
+              : /\.jpe?g$/i.test(lamp.nama)
+                ? 'image/jpeg'
+                : 'application/pdf'
 
-              const { error: lampUploadError } = await adminClient.storage
-                .from('arsip-aktif')
-                .upload(lampPath, lampBuffer, {
-                  contentType: lampMime,
-                  upsert: false,
-                })
+            const { error: lampMoveError } = await adminClient.storage
+              .from(BUCKET_UNGGAH)
+              .move(lamp.path, lampPath)
 
-              if (!lampUploadError) {
-                await adminClient.from('lampiran').insert({
-                  dokumen_id: newDoc.id,
-                  nama_file: lamp.name,
-                  file_path: lampPath,
-                  file_size: lamp.size,
-                  mime_type: lampMime,
-                  diunggah_oleh: user.id,
-                })
-              }
-            } catch (lampErr) {
-              console.error('Gagal memproses lampiran:', lampErr)
+            if (!lampMoveError) {
+              await adminClient.from('lampiran').insert({
+                dokumen_id: newDoc.id,
+                nama_file: lamp.nama,
+                file_path: lampPath,
+                file_size: lamp.ukuran,
+                mime_type: lampMime,
+                diunggah_oleh: user.id,
+              })
             }
-          })()
-        )
-      }
+          } catch (lampErr) {
+            console.error('Gagal memproses lampiran:', lampErr)
+          }
+        })()
+      )
     }
 
     await Promise.all(postInsertTasks)
