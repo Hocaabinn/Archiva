@@ -115,3 +115,115 @@ export async function bacaTeksPdf(
     await loadingTask.destroy()
   }
 }
+
+const LEBAR_OCR_CEPAT = 1500 // cukup tajam untuk angka 10 digit, 2x lebih cepat di CPU serverless
+
+/**
+ * Ekstraksi bertahap anti-timeout untuk lingkungan serverless (Vercel):
+ * - mode 'teks': hanya baca teks asli PDF (tanpa OCR, selesai < 1 detik) + daftar halaman scan.
+ * - mode 'ocr' : hanya OCR 1 halaman tertentu pada resolusi 1500px (selesai 2-6 detik, aman dari 504).
+ */
+export async function bacaHalamanPdf(
+  buffer: ArrayBuffer,
+  opsi: { mode: 'teks' | 'ocr'; halaman?: number; arah?: number; batasMs?: number }
+): Promise<{
+  teks: string
+  jumlahHalaman: number
+  halamanScan: number[]
+  arah: number
+  terpotong: boolean
+}> {
+  const mulai = Date.now()
+  const batasMs = opsi.batasMs ?? 7_500
+  let terpotong = false
+  const waktuHabis = () => {
+    if (Date.now() - mulai > batasMs) terpotong = true
+    return terpotong
+  }
+
+  const canvasNode = await import('@napi-rs/canvas')
+  const g = globalThis as Record<string, unknown>
+  g.DOMMatrix ??= canvasNode.DOMMatrix
+  g.ImageData ??= canvasNode.ImageData
+  g.Path2D ??= canvasNode.Path2D
+
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(
+    modul('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
+  ).href
+
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    wasmUrl: modul('pdfjs-dist/wasm') + '/',
+    standardFontDataUrl: modul('pdfjs-dist/standard_fonts') + '/',
+  })
+
+  let worker: import('tesseract.js').Worker | undefined
+  try {
+    const pdf = await loadingTask.promise
+
+    if (opsi.mode === 'teks') {
+      let teks = ''
+      const halamanScan: number[] = []
+      const batasHal = Math.min(pdf.numPages, MAKS_HALAMAN)
+      for (let i = 1; i <= batasHal; i++) {
+        const content = await (await pdf.getPage(i)).getTextContent()
+        const isi = content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
+        if (isi.trim().length < 30) {
+          halamanScan.push(i)
+        } else {
+          teks += isi + '\n'
+        }
+      }
+      return { teks, jumlahHalaman: pdf.numPages, halamanScan, arah: 0, terpotong: false }
+    }
+
+    // mode 'ocr': proses tepat 1 halaman
+    const hal = Math.min(Math.max(1, opsi.halaman ?? 1), pdf.numPages)
+    const arahAwal = opsi.arah ?? 0
+
+    const jalankanOcr = async (putar: number) => {
+      const page = await pdf.getPage(hal)
+      const rotation = (page.rotate + putar) % 360
+      const dasar = page.getViewport({ scale: 1, rotation })
+      const viewport = page.getViewport({ scale: LEBAR_OCR_CEPAT / dasar.width, rotation })
+      const factory = pdf.canvasFactory as {
+        create(w: number, h: number): { canvas: HTMLCanvasElement & { toBuffer(tipe: string): Buffer } }
+      }
+      const { canvas } = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
+      await page.render({ canvas, viewport }).promise
+
+      if (!worker) {
+        const { createWorker } = await import('tesseract.js')
+        worker = await createWorker('eng', 1, {
+          langPath: modul('@tesseract.js-data/eng/4.0.0_best_int'),
+          cacheMethod: 'none',
+        })
+      }
+      const { data } = await worker.recognize(canvas.toBuffer('image/png'))
+      return { teks: data.text, yakin: data.confidence, putar }
+    }
+
+    let terbaik = await jalankanOcr(arahAwal)
+    if (opsi.arah === undefined && terbaik.yakin < YAKIN_MIN) {
+      for (const putar of [90, 270, 180]) {
+        if (terbaik.yakin >= YAKIN_MIN || waktuHabis()) break
+        if (putar === arahAwal) continue
+        const hasil = await jalankanOcr(putar)
+        if (hasil.yakin > terbaik.yakin) terbaik = hasil
+      }
+    }
+
+    return {
+      teks: terbaik.teks,
+      jumlahHalaman: pdf.numPages,
+      halamanScan: [],
+      arah: terbaik.putar,
+      terpotong,
+    }
+  } finally {
+    await worker?.terminate()
+    await loadingTask.destroy()
+  }
+}
