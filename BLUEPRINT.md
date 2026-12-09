@@ -212,7 +212,7 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 ### 3.2 Penomoran dan Kode Arsip
 
 1. Mengikuti penomoran SIG untuk kode arsip, dengan format `TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER`, contoh `2025_2000_1500013765_1900009386`.
-2. Menginput nomor payment / PPL saja saat mengentri, pada satu field yang sama, dengan mengetik, memindai barcode / QR, atau memakai voice typing. Menyusun kode arsip otomatis dari Master Organisasi dan nomor payment yang diinput: memakai tahun pada tanggal dokumen, memakai kode perusahaan dan divisi dari unit PIC Arsip Aktif yang sedang login, dan menerbitkan nomor doc voucher otomatis dari sistem.
+2. Menginput nomor payment / PPL saja saat mengentri, pada satu field yang sama, dengan mengetik, memindai barcode / QR, atau memakai voice typing. Membaca isi berkas PDF untuk mengisi formulir (tahun, nomor payment / PPL, doc voucher), yang dapat dikoreksi PIC secara manual. Menyusun kode arsip dari nilai formulir tersebut: memakai tahun dokumen dari berkas / formulir (cadangan: tahun pada tanggal dokumen), memakai kode perusahaan dari Master Organisasi unit PIC Arsip Aktif yang sedang login, dan memakai nomor doc voucher 10 digit dari berkas / formulir. Menerbitkan nomor doc voucher otomatis dari sistem hanya bila kolomnya dikosongkan.
 3. Memakai kode arsip sebagai QR (utama) pada label dokumen. Menyediakan barcode hanya sebagai opsi, karena kodenya panjang (31 karakter).
 4. Melarang perubahan kode setelah dibuat dan melarang pemakaian ulang kode yang sama.
 5. Menggunakan nomor dokumennya sendiri untuk penomoran dokumen arsip yang tidak memiliki nomor payment / doc voucher, misalnya nomor sertifikat atau nomor kontrak. Mencatat nomor tersebut sebagai kode arsip setelah Atasan Arsip Aktif menyetujuinya.
@@ -566,13 +566,13 @@ tagihan) seperti di e-Surat teman.
 
 ### 6.2 Aturan Penomoran
 
-Membentuk kode arsip dari pola penomoran SIG: `TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER`, contoh `2025_2000_1500013765_1900009386` (lihat 3.2). Menyusun kode arsip otomatis dari Master Organisasi dan nomor payment yang diinput. Menggunakan token berikut:
+Membentuk kode arsip dari pola penomoran SIG: `TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER`, contoh `2025_2000_1500013765_1900009386` (lihat 3.2). Menyusun kode arsip dari nilai berkas / formulir dan Master Organisasi (kode perusahaan). Menggunakan token berikut:
 
 Tabel 15. Token Pola Kode Arsip
 
 | Token | Arti | Contoh |
 | --- | --- | --- |
-| {TAHUN} | Menyatakan tahun dokumen, 4 digit | 2025 |
+| {TAHUN} | Menyatakan tahun dokumen dari berkas / formulir, 4 digit | 2025 |
 | {KODEPERUSAHAAN} | Menyatakan kode perusahaan | 2000 |
 | {NOPAYMENT} | Menyatakan nomor payment / nomor PPL (Permintaan Pembayaran Langsung), 10 digit | 1500013765 |
 | {DOCVOUCHER} | Menyatakan nomor doc voucher / nomor dokumen, 10 digit | 1900009386 |
