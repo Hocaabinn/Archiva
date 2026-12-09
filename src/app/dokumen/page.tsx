@@ -955,7 +955,7 @@ function DaftarDokumenContent() {
         { judul: 'Judul Dokumen', lebar: 50 },
         { judul: 'Kategori', lebar: 16 },
         { judul: 'Lembar', lebar: 10, tengah: true },
-        { judul: 'PIC Arsip Aktif', lebar: 24 },
+        { judul: 'Pemegang Dokumen Saat Ini', lebar: 26 },
         { judul: 'Lokasi & Box', lebar: 44 },
         { judul: 'Waktu Upload', lebar: 22, tengah: true },
         { judul: 'Status', lebar: 14, tengah: true },
@@ -979,7 +979,7 @@ function DaftarDokumenContent() {
           d.judul,
           d.kategori,
           d.jumlah_halaman || 1,
-          d.pemilik_nama || 'PIC Unit',
+          d.pemegang_nama || d.pemilik_nama || 'PIC Unit',
           [d.lokasi_saat_ini, d.boks_nomor && `Box ${d.boks_nomor}`].filter(Boolean).join('\n'),
           formatWaktuUpload(d.created_at).lengkap,
           statusPill[d.status].label,
@@ -1638,14 +1638,18 @@ function DaftarDokumenContent() {
                         ])}
                       </FilterKolom>
                     </th>
-                    <th className="bg-[#F7F8FC] px-3 py-2.5 text-center">Lembar</th>
-                    <th className="bg-[#F7F8FC] px-4 py-2.5">
-                      <FilterKolom label="PIC Arsip Aktif" aktif={selectedPemegang !== 'semua'}>
-                        <label className="block font-semibold">Pemegang dokumen saat ini</label>
-                        {pilihan(selectedPemegang, setSelectedPemegang, [
-                          ['semua', 'Semua Pemegang'], ...uniquePemegang.map((p): [string, string] => [String(p), String(p)]),
+                    <th className="bg-[#F7F8FC] px-3 py-2.5 text-center">
+                      <FilterKolom label="Lembar" aktif={sortBy === 'lembar_banyak' || sortBy === 'lembar_sedikit'}>
+                        <label className="block font-semibold">Urutkan Jumlah Lembar</label>
+                        {pilihan(sortBy === 'lembar_banyak' || sortBy === 'lembar_sedikit' ? sortBy : 'terbaru', setSortBy, [
+                          ['terbaru', 'Default'],
+                          ['lembar_banyak', 'Lembar Terbanyak'],
+                          ['lembar_sedikit', 'Lembar Tersedikit'],
                         ])}
                       </FilterKolom>
+                    </th>
+                    <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">
+                      Pemegang Dokumen Saat Ini
                     </th>
                     <th className="bg-[#F7F8FC] px-4 py-2.5">
                       <FilterKolom label="Lokasi & Box" aktif={selectedLokasi !== 'semua'}>
@@ -1760,7 +1764,7 @@ function DaftarDokumenContent() {
                           {doc.jumlah_halaman || 1} lbr
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
-                          <span className="font-medium text-[#111827] block">{doc.pemilik_nama || 'PIC Unit'}</span>
+                          <span className="font-medium text-[#111827] block">{doc.pemegang_nama || doc.pemilik_nama || 'PIC Unit'}</span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
                           <div className="flex items-center gap-1.5">
