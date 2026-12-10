@@ -397,7 +397,7 @@ export default function SerahTerimaPage() {
     } catch (err: unknown) {
       console.warn('Gagal membuka kamera:', err)
       const msg = err instanceof Error ? err.message : 'Kamera tidak dapat diakses'
-      setCameraError(`Tidak dapat mengakses kamera: ${msg}. Anda dapat memasukkan kode manual atau menggunakan scanner USB.`)
+      setCameraError(`Tidak dapat mengakses kamera: ${msg}. Anda tetap dapat memasukkan kode secara manual atau memakai alat pemindai barcode.`)
     }
   }
 
@@ -802,7 +802,7 @@ export default function SerahTerimaPage() {
                         Pemindaian Kode Arsip
                       </h2>
                       <p className="text-xs text-[#4B5E76]">
-                        Catatan: Mendukung scanner USB (otomatis proses saat scan) atau input manual
+                        Gunakan kamera HP, alat pemindai barcode, atau ketik kode arsip secara manual
                       </p>
                     </div>
                   </div>
@@ -906,7 +906,7 @@ export default function SerahTerimaPage() {
                         value={scanCode}
                         onChange={(e) => setScanCode(e.target.value)}
                         onKeyDown={handleKeyDownScanner}
-                        placeholder="Scan barcode USB atau ketik: 2025_2000_1500013765_1900009386..."
+                        placeholder="Pindai QR/barcode atau ketik kode: 2025_2000_1500013765_1900009386..."
                         className="w-full h-12 pl-4 pr-24 font-mono text-sm bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] focus:ring-1 focus:ring-[#1E3A5F] text-[#111827] placeholder-[#94A3B8]"
                       />
                       <button
@@ -925,7 +925,7 @@ export default function SerahTerimaPage() {
                       </button>
                     </div>
                     <p className="mt-1.5 text-[11px] text-[#64748B]">
-                      Catatan: Hubungkan barcode scanner USB, lalu tembakkan laser ke barcode/QR dokumen.
+                      Arahkan pemindai barcode/QR ke label dokumen atau tekan Enter setelah mengetik kode.
                     </p>
                   </div>
                 </form>
