@@ -1220,7 +1220,7 @@ export default function SerahTerimaPage() {
                 Penyimpanan Dokumen
               </h2>
               <p className="text-xs text-[#4B5E76]">
-                Daftar rekaman seluruh perpindahan fisik dokumen arsip beserta tautan Berita Acara PDF resmi
+                Daftar riwayat penyimpanan berkas fisik (Hardcopy) ke Rak dan Box di Ruang Arsip.
               </p>
             </div>
 
