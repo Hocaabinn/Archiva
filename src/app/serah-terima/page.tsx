@@ -8,6 +8,7 @@ import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
+import { bacaGambarOcrDiBrowser, buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
 import {
   Scan,
   Camera,
@@ -108,6 +109,20 @@ export default function SerahTerimaPage() {
   const [scanMode, setScanMode] = useState<'hardcopy' | 'serah_terima'>('hardcopy')
   const [isSavingHardcopy, setIsSavingHardcopy] = useState(false)
 
+  // Tangkap Foto Berkas Fisik Baru (belum pernah upload softcopy) + OCR Kamera
+  const [capturedPhotos, setCapturedPhotos] = useState<string[]>([])
+  const [isOcrReading, setIsOcrReading] = useState(false)
+  const [kategoriOptions, setKategoriOptions] = useState<{ id: string; nama: string }[]>([])
+  const [newDocForm, setNewDocForm] = useState({
+    judul: '',
+    nomorPpl: '',
+    docVoucher: '',
+    tanggalDokumen: new Date().toISOString().slice(0, 10),
+    kategoriId: '',
+    deskripsi: '',
+  })
+  const [isSubmittingNewHardcopy, setIsSubmittingNewHardcopy] = useState(false)
+
   // Form Pengajuan Serah Terima
   const [profiles, setProfiles] = useState<ProfileOption[]>([])
   const [selectedPenerimaId, setSelectedPenerimaId] = useState('')
@@ -168,6 +183,16 @@ export default function SerahTerimaPage() {
                 p.email !== 'viewer@example.com'
             )
           )
+        }
+
+        const { data: kats } = await supabase
+          .from('kategori_dokumen')
+          .select('id, nama')
+          .eq('is_active', true)
+          .order('nama', { ascending: true })
+        if (kats && kats.length > 0) {
+          setKategoriOptions(kats)
+          setNewDocForm((prev) => ({ ...prev, kategoriId: prev.kategoriId || kats[0].id }))
         }
       }
     }
@@ -390,6 +415,140 @@ export default function SerahTerimaPage() {
       setScanError('Terjadi kesalahan jaringan saat menyimpan hardcopy.')
     } finally {
       setIsSavingHardcopy(false)
+    }
+  }
+
+  // 4C. Tangkap Foto Berkas Fisik dari Kamera & Jalankan OCR Otomatis
+  const handleCaptureHardcopyPhoto = async () => {
+    const video = videoRef.current
+    if (!video || video.readyState < 2 || video.videoWidth === 0) {
+      setCameraError('Kamera belum siap. Tunggu sebentar lalu coba lagi.')
+      return
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88)
+
+    setScannedDoc(null)
+    setScanError(null)
+    setCapturedPhotos((prev) => [...prev, dataUrl])
+    setIsOcrReading(true)
+
+    try {
+      const { metadata } = await bacaGambarOcrDiBrowser(canvas)
+      setNewDocForm((prev) => ({
+        ...prev,
+        judul: prev.judul || metadata.judul || `Berkas Fisik ${new Date().toLocaleDateString('id-ID')}`,
+        nomorPpl: prev.nomorPpl || metadata.nomorPpl || '',
+        docVoucher: prev.docVoucher || metadata.docVoucher || '',
+        tanggalDokumen:
+          metadata.tanggalDokumen ||
+          (metadata.tahun ? `${metadata.tahun}-01-01` : prev.tanggalDokumen),
+      }))
+      if (metadata.nomorPpl || metadata.docVoucher || metadata.judul) {
+        showToast('success', 'Teks berkas fisik berhasil dibaca otomatis dari kamera (OCR). Silakan periksa lalu simpan.')
+      }
+    } catch (err) {
+      console.warn('OCR kamera gagal membaca teks:', err)
+    } finally {
+      canvas.width = 0
+      canvas.height = 0
+      setIsOcrReading(false)
+    }
+  }
+
+  // 4D. Simpan Berkas Fisik Baru dari Foto Kamera (Status: Draft Menunggu Persetujuan Atasan)
+  const handleSubmitNewHardcopy = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (capturedPhotos.length === 0) return
+    if (!newDocForm.judul.trim()) {
+      setScanError('Judul dokumen wajib diisi.')
+      return
+    }
+    if (!newDocForm.kategoriId) {
+      setScanError('Pilih kategori dokumen terlebih dahulu.')
+      return
+    }
+    if (!/^\d{10}$/.test(newDocForm.nomorPpl.trim())) {
+      setScanError('Nomor Payment / PPL wajib 10 digit angka.')
+      return
+    }
+    if (newDocForm.docVoucher.trim() && !/^\d{10}$/.test(newDocForm.docVoucher.trim())) {
+      setScanError('Nomor Doc Voucher harus 10 digit angka (atau kosongkan untuk otomatis).')
+      return
+    }
+    if (!selectedTargetLokasi?.rakId) {
+      setScanError('Pilih lokasi Rak penyimpanan hardcopy terlebih dahulu.')
+      return
+    }
+
+    setIsSubmittingNewHardcopy(true)
+    setScanError(null)
+
+    try {
+      const pdfFile = await buatPdfDariGambarKamera(
+        capturedPhotos,
+        `hardcopy_${newDocForm.nomorPpl.trim()}_${Date.now()}.pdf`
+      )
+
+      const sesiRes = await fetch('/api/dokumen/sesi-unggah', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          utama: { nama: pdfFile.name, ukuran: pdfFile.size },
+          lampiran: [],
+        }),
+      })
+      const sesiJson = await sesiRes.json()
+      if (!sesiRes.ok) throw new Error(sesiJson.error || 'Gagal menyiapkan sesi unggah.')
+
+      const upRes = await fetch(sesiJson.utama.signedUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: pdfFile,
+      })
+      if (!upRes.ok) throw new Error('Gagal mengunggah hasil foto berkas fisik ke penyimpanan.')
+
+      const fd = new FormData()
+      fd.set('utama_path', sesiJson.utama.path)
+      fd.set('judul', newDocForm.judul.trim())
+      fd.set('kategori_id', newDocForm.kategoriId)
+      fd.set('tanggal_dokumen', newDocForm.tanggalDokumen)
+      fd.set('tahun_dokumen', newDocForm.tanggalDokumen.slice(0, 4))
+      fd.set('jumlah_halaman', String(capturedPhotos.length))
+      fd.set('nomor_ppl', newDocForm.nomorPpl.trim())
+      if (newDocForm.docVoucher.trim()) fd.set('doc_voucher', newDocForm.docVoucher.trim())
+      fd.set('rak_id', selectedTargetLokasi.rakId)
+      fd.set('lokasi_saat_ini', selectedTargetLokasi.lokasiString)
+      fd.set('deskripsi', newDocForm.deskripsi.trim() || 'Diambil langsung via kamera Penyimpanan Dokumen (Hardcopy)')
+      fd.set('mode_simpan', 'hardcopy_kamera')
+
+      const saveRes = await fetch('/api/dokumen/upload', { method: 'POST', body: fd })
+      const saveJson = await saveRes.json()
+      if (!saveRes.ok) throw new Error(saveJson.error || 'Gagal menyimpan berkas fisik.')
+
+      stopCamera()
+      setCapturedPhotos([])
+      setNewDocForm({
+        judul: '',
+        nomorPpl: '',
+        docVoucher: '',
+        tanggalDokumen: new Date().toISOString().slice(0, 10),
+        kategoriId: kategoriOptions[0]?.id || '',
+        deskripsi: '',
+      })
+      setSelectedTargetLokasi(null)
+      showToast('success', saveJson.message || 'Berkas fisik tersimpan dengan status Draft (Menunggu Persetujuan Atasan).')
+      loadLists()
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : 'Gagal menyimpan berkas fisik dari kamera.')
+    } finally {
+      setIsSubmittingNewHardcopy(false)
     }
   }
 
@@ -638,16 +797,40 @@ export default function SerahTerimaPage() {
 
                 {/* Tampilan Kamera Live Scanner jika aktif */}
                 {isCameraActive && (
-                  <div className="relative mb-5 overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
-                    <video ref={videoRef} className="h-64 w-full object-cover" />
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      <div className="h-48 w-48 rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5 animate-pulse" />
+                  <div className="mb-5 space-y-2.5">
+                    <div className="relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
+                      <video ref={videoRef} className="h-64 w-full object-cover" />
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <div className="h-48 w-64 rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5" />
+                      </div>
+                      <div className="absolute bottom-2 left-0 right-0 text-center">
+                        <span className="rounded-md bg-black/70 px-3 py-1 text-[11px] font-mono text-white">
+                          Arahkan ke QR Code ATAU arahkan ke berkas fisik lalu klik Foto di bawah
+                        </span>
+                      </div>
                     </div>
-                    <div className="absolute bottom-2 left-0 right-0 text-center">
-                      <span className="rounded-md bg-black/70 px-3 py-1 text-[11px] font-mono text-white">
-                        Arahkan kamera ke QR Code / Barcode dokumen
-                      </span>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={isOcrReading}
+                      onClick={handleCaptureHardcopyPhoto}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
+                    >
+                      {isOcrReading ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Membaca Teks Berkas Fisik (OCR)...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Camera className="h-4 w-4" />
+                          <span>
+                            {capturedPhotos.length > 0
+                              ? `Tambah Foto Halaman ${capturedPhotos.length + 1} (Hardcopy)`
+                              : 'Foto Berkas Fisik (Hardcopy Baru · OCR Otomatis)'}
+                          </span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 )}
 
@@ -928,12 +1111,153 @@ export default function SerahTerimaPage() {
                   </form>
                   )}
                 </div>
+              ) : capturedPhotos.length > 0 ? (
+                <div className="rounded-xl border border-[#BAE6FD] bg-white p-6 shadow-xs space-y-5 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="flex items-start justify-between gap-3 border-b border-[#ECEEF5] pb-3.5">
+                    <div>
+                      <span className="text-[11px] uppercase tracking-wider text-[#0284C7] font-bold">
+                        Hardcopy Baru dari Kamera ({capturedPhotos.length} halaman)
+                      </span>
+                      <h3 className="text-base font-bold text-[#111827] mt-0.5">
+                        Daftarkan Berkas Fisik &rarr; Draft Menunggu Atasan
+                      </h3>
+                    </div>
+                    <StampBadge status="menunggu_persetujuan" />
+                  </div>
+
+                  {/* Preview Thumbnail Foto */}
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {capturedPhotos.map((src, i) => (
+                      <div key={i} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#CBD7E3] bg-[#F8FAFC]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={src} alt={`Halaman ${i + 1}`} className="h-full w-full object-cover" />
+                        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[9px] font-bold text-white">
+                          {i + 1}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleSubmitNewHardcopy} className="space-y-3.5 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[#1F2333] mb-1">
+                        Judul Dokumen <span className="text-[#D64545]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newDocForm.judul}
+                        onChange={(e) => setNewDocForm({ ...newDocForm, judul: e.target.value })}
+                        placeholder="Terisi otomatis dari OCR atau ketik manual"
+                        className="w-full h-9 px-3 rounded-lg border border-[#CBD7E3] bg-white text-[#111827]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-[#1F2333] mb-1">
+                          Nomor Payment / PPL (10 Digit) <span className="text-[#D64545]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={10}
+                          value={newDocForm.nomorPpl}
+                          onChange={(e) =>
+                            setNewDocForm({ ...newDocForm, nomorPpl: e.target.value.replace(/\D/g, '').slice(0, 10) })
+                          }
+                          placeholder="1500013765"
+                          className="w-full h-9 px-3 rounded-lg border border-[#CBD7E3] bg-white font-mono text-[#111827]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[#1F2333] mb-1">
+                          Nomor Doc Voucher (10 Digit)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={10}
+                          value={newDocForm.docVoucher}
+                          onChange={(e) =>
+                            setNewDocForm({ ...newDocForm, docVoucher: e.target.value.replace(/\D/g, '').slice(0, 10) })
+                          }
+                          placeholder="Kosongkan = otomatis sistem"
+                          className="w-full h-9 px-3 rounded-lg border border-[#CBD7E3] bg-white font-mono text-[#111827]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-[#1F2333] mb-1">
+                          Kategori <span className="text-[#D64545]">*</span>
+                        </label>
+                        <select
+                          required
+                          value={newDocForm.kategoriId}
+                          onChange={(e) => setNewDocForm({ ...newDocForm, kategoriId: e.target.value })}
+                          className="w-full h-9 px-2.5 rounded-lg border border-[#CBD7E3] bg-white text-[#111827]"
+                        >
+                          <option value="">-- Pilih Kategori --</option>
+                          {kategoriOptions.map((k) => (
+                            <option key={k.id} value={k.id}>{k.nama}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[#1F2333] mb-1">
+                          Tanggal Dokumen <span className="text-[#D64545]">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={newDocForm.tanggalDokumen}
+                          onChange={(e) => setNewDocForm({ ...newDocForm, tanggalDokumen: e.target.value })}
+                          className="w-full h-9 px-3 rounded-lg border border-[#CBD7E3] bg-white text-[#111827]"
+                        />
+                      </div>
+                    </div>
+
+                    <LokasiCascadeSelect
+                      onChange={(val) => setSelectedTargetLokasi(val)}
+                      required
+                      label="LOKASI RAK PENYIMPANAN HARDCOPY (MASTER LOKASI)"
+                    />
+
+                    <div className="pt-2 flex items-center justify-between border-t border-[#ECEEF5]">
+                      <button
+                        type="button"
+                        onClick={() => setCapturedPhotos([])}
+                        className="px-3.5 py-2 text-xs font-medium text-[#64748B] hover:text-[#111827]"
+                      >
+                        Hapus Foto
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSubmittingNewHardcopy || isOcrReading}
+                        className="px-4 py-2.5 bg-[#3BA4E8] hover:bg-[#2A92D6] text-white text-xs font-semibold rounded-lg flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                      >
+                        {isSubmittingNewHardcopy ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Mengirim ke Daftar Dokumen...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Simpan Hardcopy &amp; Ajukan Atasan</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-[#CBD7E3] bg-white p-12 text-center text-xs text-[#64748B]">
                   <Scan className="mx-auto h-12 w-12 text-[#94A3B8] stroke-1 mb-3" />
-                  <p className="font-semibold text-sm text-[#111827]">Menunggu Pemindaian Kode Arsip</p>
+                  <p className="font-semibold text-sm text-[#111827]">Menunggu Pemindaian QR atau Foto Berkas Fisik</p>
                   <p className="mt-1 text-[#4B5E76] max-w-sm mx-auto">
-                    Pindai barcode atau ketik kode arsip pada formulir di sebelah kiri untuk memunculkan data dokumen dan mengajukan serah terima fisik.
+                    Nyalakan <strong>Kamera HP</strong> untuk memindai QR dokumen yang sudah ada, <strong>atau klik Foto Berkas Fisik</strong> jika berkas hardcopy belum pernah diunggah sebelumnya.
                   </p>
                 </div>
               )}

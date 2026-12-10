@@ -94,6 +94,8 @@ export async function POST(request: NextRequest) {
     const deskripsi = (formData.get('deskripsi') as string || '').trim()
     const rakIdInput = (formData.get('rak_id') as string || '').trim()
     const lokasiFisikRaw = (formData.get('lokasi_saat_ini') as string || '').trim()
+    const modeSimpan = (formData.get('mode_simpan') as string || 'softcopy').trim()
+    const isHardcopyKamera = modeSimpan === 'hardcopy_kamera'
 
     const lampiranPaths = formData.getAll('lampiran_path')
 
@@ -349,9 +351,9 @@ export async function POST(request: NextRequest) {
         unit_id: unitId,
         boks_id: allocatedBoks.id,
         jumlah_halaman: jumlahHalaman,
-        status: 'aktif',
-        tanggal_disetujui: nowISO,
-        tanggal_kadaluarsa: expDateISO,
+        status: isHardcopyKamera ? 'menunggu_persetujuan' : 'aktif',
+        tanggal_disetujui: isHardcopyKamera ? null : nowISO,
+        tanggal_kadaluarsa: isHardcopyKamera ? null : expDateISO,
         bucket: 'arsip-aktif',
         file_path: filePath,
         file_tipe: 'application/pdf',
@@ -427,12 +429,16 @@ export async function POST(request: NextRequest) {
         dokumen_id: newDoc.id,
         user_id: user.id,
         aksi: 'entri',
-        keterangan: `Entri dokumen arsip baru ${newDoc.kode_arsip} (${newDoc.judul}) oleh PIC Arsip Aktif ${pengunggahNama}`,
+        keterangan: isHardcopyKamera
+          ? `Entri hardcopy via kamera scan di Penyimpanan Dokumen (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama} ke Box ${allocatedBoks.nomor_boks}. Status: Draft / Menunggu Persetujuan Atasan.`
+          : `Entri dokumen arsip baru ${newDoc.kode_arsip} (${newDoc.judul}) oleh PIC Arsip Aktif ${pengunggahNama}`,
       }),
       kirimNotifikasiKePeran({
         roles: ['atasan_aktif'],
-        judul: 'Dokumen Baru Aktif',
-        isi: `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah diunggah oleh PIC Arsip Aktif dengan status Aktif.`,
+        judul: isHardcopyKamera ? 'Persetujuan Penyimpanan Hardcopy Dokumen' : 'Dokumen Baru Aktif',
+        isi: isHardcopyKamera
+          ? `${pengunggahNama} memindai berkas fisik baru "${newDoc.judul}" (${newDoc.kode_arsip}) ke Box ${allocatedBoks.nomor_boks}. Menunggu persetujuan Atasan untuk menjadi Aktif (Hardcopy).`
+          : `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah diunggah oleh PIC Arsip Aktif dengan status Aktif.`,
         dokumenId: newDoc.id,
       }),
     ]).catch((bgErr) => {
@@ -441,7 +447,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif dan dialokasikan ke Box ${allocatedBoks.nomor_boks}.`,
+      message: isHardcopyKamera
+        ? `Berkas fisik ${newDoc.kode_arsip} berhasil dipindai & disimpan di Box ${allocatedBoks.nomor_boks} dengan status Draft (Menunggu Persetujuan Atasan).`
+        : `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif dan dialokasikan ke Box ${allocatedBoks.nomor_boks}.`,
       dokumen: newDoc,
       boks: allocatedBoks,
     })

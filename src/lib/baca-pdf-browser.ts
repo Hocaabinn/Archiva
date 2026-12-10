@@ -118,3 +118,50 @@ export async function bacaPdfDanOcrDiBrowser(
     await loadingTask.destroy().catch(() => {})
   }
 }
+
+/**
+ * Membaca teks & metadata SIG dari foto kamera berkas fisik (canvas) memakai Tesseract self-hosted.
+ */
+export async function bacaGambarOcrDiBrowser(
+  canvas: HTMLCanvasElement
+): Promise<{ metadata: ExtractedDocMetadata; rawText: string }> {
+  const { createWorker } = await import('tesseract.js')
+  const worker = await createWorker('eng', 1, {
+    workerPath: '/tesseract/worker.min.js',
+    corePath: '/tesseract/tesseract-core-lstm.wasm.js',
+    langPath: '/tesseract',
+  })
+  try {
+    const { data } = await worker.recognize(canvas)
+    const rawText = data.text || ''
+    return { metadata: parseDocMetadata(rawText), rawText }
+  } finally {
+    await worker.terminate().catch(() => {})
+  }
+}
+
+/**
+ * Mengemas satu atau lebih foto kamera (data URL JPEG) menjadi berkas PDF valid di browser.
+ */
+export async function buatPdfDariGambarKamera(
+  dataUrls: string[],
+  namaFile = `hardcopy_scan_${Date.now()}.pdf`
+): Promise<File> {
+  const { PDFDocument } = await import('pdf-lib')
+  const pdfDoc = await PDFDocument.create()
+
+  for (const url of dataUrls) {
+    const res = await fetch(url)
+    const bytes = await res.arrayBuffer()
+    const img = url.startsWith('data:image/png')
+      ? await pdfDoc.embedPng(bytes)
+      : await pdfDoc.embedJpg(bytes)
+    const page = pdfDoc.addPage([img.width, img.height])
+    page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height })
+  }
+
+  const pdfBytes = await pdfDoc.save()
+  const copy = new Uint8Array(pdfBytes.byteLength)
+  copy.set(pdfBytes)
+  return new File([copy], namaFile, { type: 'application/pdf' })
+}
