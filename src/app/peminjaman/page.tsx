@@ -71,6 +71,7 @@ interface PeminjamanRow {
     status: string
     lokasi_saat_ini: string
     bucket: string
+    disetujui_oleh?: string | null
     kategori_dokumen?: { nama: string }
   }
   peminjam?: {
@@ -460,6 +461,7 @@ function PeminjamanContent() {
         { judul: 'No.', lebar: 6, tengah: true },
         { judul: 'Kode Arsip', lebar: 28, tengah: true },
         { judul: 'Judul Dokumen', lebar: 40 },
+        { judul: 'Bentuk Arsip', lebar: 14, tengah: true },
         { judul: 'Lokasi Penyimpanan', lebar: 32 },
         { judul: 'Peminjam', lebar: 24 },
         { judul: 'Email Peminjam', lebar: 26 },
@@ -488,6 +490,7 @@ function PeminjamanContent() {
           i + 1,
           loan.dokumen?.kode_arsip || '-',
           loan.dokumen?.judul || 'Dokumen telah dihapus',
+          loan.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Softcopy',
           loan.dokumen?.lokasi_saat_ini || '-',
           loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna',
           loan.peminjam?.email || '-',
@@ -629,7 +632,7 @@ function PeminjamanContent() {
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-              <span>Serahkan Berkas</span>
+              <span>Serahkan Arsip</span>
             </button>
           ) : (
             <span className="whitespace-nowrap text-xs text-[#137333]">Menunggu penyerahan PIC</span>
@@ -659,7 +662,7 @@ function PeminjamanContent() {
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5 shrink-0" />}
-              <span>Kembalikan Berkas</span>
+              <span>Kembalikan Arsip</span>
             </button>
           )}
           {!sudahAjukanKembali && !isBorrower && (
@@ -776,19 +779,26 @@ function PeminjamanContent() {
           </div>
 
           {/* Kartu ringkasan */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
             {[
               {
                 label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Total Pengajuan Saya' : 'Total Peminjaman',
                 value: counts.semua,
                 color: 'text-[#1F2333]',
                 bar: 'bg-[#3BA4E8]',
+                sub: counts.ditolak > 0 ? `${counts.ditolak} ditolak` : undefined,
               },
               {
                 label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Menunggu Persetujuan' : 'Menunggu Verifikasi',
                 value: counts.diajukan,
                 color: 'text-[#B06000]',
                 bar: 'bg-[#FBBC04]',
+              },
+              {
+                label: 'Disetujui (Siap Serah)',
+                value: counts.disetujui,
+                color: 'text-[#15803D]',
+                bar: 'bg-[#22C55E]',
               },
               {
                 label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Sedang Saya Pinjam' : 'Sedang Dipinjam',
@@ -804,9 +814,14 @@ function PeminjamanContent() {
               >
                 <span className={`absolute bottom-0 left-0 top-0 w-1 ${s.bar}`} />
                 <p className="truncate text-xs font-medium text-[#64748B] sm:text-sm">{s.label}</p>
-                <p className={`mt-1.5 text-2xl font-bold tracking-tight sm:mt-2 sm:text-[28px] ${s.color}`}>
-                  {loading ? '–' : s.value}
-                </p>
+                <div className="mt-1.5 flex items-baseline gap-2 sm:mt-2">
+                  <p className={`text-2xl font-bold tracking-tight sm:text-[28px] ${s.color}`}>
+                    {loading ? '–' : s.value}
+                  </p>
+                  {s.sub && !loading && (
+                    <span className="text-[11px] font-medium text-[#D64545]">({s.sub})</span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -957,7 +972,23 @@ function PeminjamanContent() {
                                   <span>{doc.judul}</span>
                                   <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9AA0B2] group-hover:text-[#1E86C8]" />
                                 </Link>
-                                <KodeArsip kode={doc.kode_arsip} className="block mt-1 whitespace-nowrap font-mono text-xs text-[#1E86C8]" />
+                                <div className="mt-1 flex items-center gap-2">
+                                  <KodeArsip kode={doc.kode_arsip} className="whitespace-nowrap font-mono text-xs text-[#1E86C8]" />
+                                  <span
+                                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      doc.disetujui_oleh
+                                        ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
+                                        : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+                                    }`}
+                                    title={
+                                      doc.disetujui_oleh
+                                        ? 'Berkas fisik (Hardcopy) sudah dipindai & disetujui Atasan'
+                                        : 'Arsip digital (Softcopy)'
+                                    }
+                                  >
+                                    {doc.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                                  </span>
+                                </div>
                               </div>
                             ) : (
                               <span className="text-xs italic text-[#D64545]">Dokumen telah dihapus</span>
@@ -1408,10 +1439,12 @@ function PeminjamanContent() {
       {confirmAction && (() => {
         const { type, loan } = confirmAction
         const isBusy = processingId === loan.id
+        const isHardcopy = Boolean(loan.dokumen?.disetujui_oleh)
+        const bentukLabel = isHardcopy ? 'Berkas Fisik (Hardcopy)' : 'Dokumen Digital (Softcopy)'
         const config = {
           approve_atasan: {
             title: 'Setujui Pengajuan Peminjaman?',
-            desc: 'Setelah disetujui, status berubah menjadi Disetujui, BA Pinjam (PDF) tersedia, dan PIC Arsip akan menyerahkan berkas fisik ke peminjam.',
+            desc: `Setelah disetujui, status berubah menjadi Disetujui, BA Pinjam (PDF) tersedia, dan PIC Arsip akan menyerahkan ${bentukLabel.toLowerCase()} ke peminjam.`,
             btnLabel: 'Ya, Setujui Atasan',
             btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
             iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
@@ -1419,27 +1452,31 @@ function PeminjamanContent() {
             onConfirm: () => executeAtasanApproveLoan(loan.id),
           },
           handover: {
-            title: 'Serahkan Berkas Fisik?',
-            desc: 'Pastikan berkas fisik telah diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.',
-            btnLabel: 'Ya, Serahkan Berkas',
+            title: isHardcopy ? 'Serahkan Berkas Fisik (Hardcopy)?' : 'Serahkan Arsip (Softcopy)?',
+            desc: isHardcopy
+              ? 'Pastikan berkas fisik (Hardcopy) telah diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.'
+              : 'Pastikan akses dokumen digital (Softcopy) siap diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.',
+            btnLabel: isHardcopy ? 'Ya, Serahkan Berkas' : 'Ya, Serahkan Arsip',
             btnClass: 'bg-[#3BA4E8] hover:bg-[#2A92D6]',
             iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
             Icon: FileText,
             onConfirm: () => executeHandoverLoan(loan.id),
           },
           return_borrower: {
-            title: 'Kembalikan Berkas ke PIC Arsip?',
-            desc: 'Setelah Anda mengonfirmasi, status akan menunggu penerimaan oleh PIC Arsip untuk verifikasi fisik dan penerbitan Berita Acara Pengembalian.',
-            btnLabel: 'Ya, Kembalikan Berkas',
+            title: isHardcopy ? 'Kembalikan Berkas Fisik (Hardcopy)?' : 'Kembalikan Arsip (Softcopy)?',
+            desc: `Setelah Anda mengonfirmasi pengembalian ${bentukLabel.toLowerCase()}, status akan menunggu penerimaan oleh PIC Arsip untuk verifikasi dan penerbitan Berita Acara Pengembalian.`,
+            btnLabel: 'Ya, Kembalikan Arsip',
             btnClass: 'bg-[#0284C7] hover:bg-[#0369A1]',
             iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
             Icon: RotateCcw,
             onConfirm: () => executeReturnLoan(loan.id),
           },
           return_pic: {
-            title: 'Terima & Simpan Kembali Arsip?',
-            desc: 'Pastikan berkas fisik sudah diterima dalam kondisi lengkap. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
-            btnLabel: 'Ya, Terima & Simpan',
+            title: isHardcopy ? 'Terima & Simpan Kembali Berkas (Hardcopy)?' : 'Konfirmasi Pengembalian Arsip (Softcopy)?',
+            desc: isHardcopy
+              ? 'Pastikan berkas fisik (Hardcopy) sudah diterima dalam kondisi lengkap. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.'
+              : 'Konfirmasi pengembalian arsip digital (Softcopy) dari peminjam. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
+            btnLabel: 'Ya, Terima & Selesaikan',
             btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
             iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
             Icon: CheckCircle2,
