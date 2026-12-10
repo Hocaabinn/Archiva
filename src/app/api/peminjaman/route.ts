@@ -35,11 +35,11 @@ export async function GET(request: NextRequest) {
     const role = profile?.role || 'staff'
 
     const admin = createAdminClient()
-    const buildQuery = (withPengembalianCol: boolean) => {
-      const cols = withPengembalianCol
+    const buildQuery = (withExtraCols: boolean) => {
+      const cols = withExtraCols
         ? `
         id, dokumen_id, peminjam_id, pic_inaktif_id,
-        tanggal_pinjam, tanggal_kembali, pengembalian_diajukan_at, status, keperluan, created_at,`
+        tanggal_pinjam, tanggal_kembali, pengembalian_diajukan_at, alasan_penolakan, status, keperluan, created_at,`
         : `
         id, dokumen_id, peminjam_id, pic_inaktif_id,
         tanggal_pinjam, tanggal_kembali, status, keperluan, created_at,`
@@ -76,7 +76,11 @@ export async function GET(request: NextRequest) {
 
     let { data: list, error: qError } = await buildQuery(true)
 
-    if (qError && qError.message?.includes('pengembalian_diajukan_at')) {
+    if (
+      qError &&
+      (qError.message?.includes('pengembalian_diajukan_at') ||
+        qError.message?.includes('alasan_penolakan'))
+    ) {
       const fallback = await buildQuery(false)
       list = fallback.data
       qError = fallback.error

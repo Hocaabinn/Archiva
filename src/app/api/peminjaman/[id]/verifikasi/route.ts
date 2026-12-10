@@ -155,15 +155,37 @@ export async function POST(
         )
       }
 
-      const { data: updatedLoan, error: upError } = await admin
+      if (!alasan) {
+        return NextResponse.json(
+          { error: 'Alasan penolakan wajib diisi.' },
+          { status: 400 }
+        )
+      }
+
+      let { data: updatedLoan, error: upError } = await admin
         .from('peminjaman')
         .update({
           status: 'Ditolak',
           pic_inaktif_id: user.id,
+          alasan_penolakan: alasan,
         })
         .eq('id', loan.id)
         .select()
         .single()
+
+      if (upError && upError.message?.includes('alasan_penolakan')) {
+        const fallback = await admin
+          .from('peminjaman')
+          .update({
+            status: 'Ditolak',
+            pic_inaktif_id: user.id,
+          })
+          .eq('id', loan.id)
+          .select()
+          .single()
+        updatedLoan = fallback.data
+        upError = fallback.error
+      }
 
       if (upError) return NextResponse.json({ error: upError.message }, { status: 500 })
 

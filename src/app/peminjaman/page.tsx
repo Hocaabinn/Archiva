@@ -60,6 +60,7 @@ interface PeminjamanRow {
   tanggal_pinjam: string
   tanggal_kembali?: string
   pengembalian_diajukan_at?: string | null
+  alasan_penolakan?: string | null
   status: PeminjamanStatus
   keperluan: string
   created_at: string
@@ -327,10 +328,14 @@ function PeminjamanContent() {
     }
   }
 
-  // Handle Verifikasi PIC (Tolak)
+  // Handle Verifikasi PIC / Atasan (Tolak)
   const handleRejectSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!rejectingLoan) return
+    if (!alasanTolak.trim()) {
+      showToast('error', 'Alasan penolakan wajib diisi.')
+      return
+    }
 
     setSubmittingReject(true)
     try {
@@ -462,6 +467,7 @@ function PeminjamanContent() {
         { judul: 'Tanggal Pinjam', lebar: 16, tengah: true },
         { judul: 'Tanggal Kembali', lebar: 16, tengah: true },
         { judul: 'Status', lebar: 24, tengah: true },
+        { judul: 'Alasan Ditolak', lebar: 32 },
       ]
       const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
       const kepala = kolom.map((k) => ({
@@ -489,6 +495,7 @@ function PeminjamanContent() {
           formatDate(loan.tanggal_pinjam) || '-',
           formatDate(loan.tanggal_kembali) || 'Belum kembali',
           statusLabel,
+          loan.status === 'Ditolak' ? (loan.alasan_penolakan || '-') : '-',
         ]
         return values.map((value, c) => {
           const gaya = {
@@ -928,6 +935,7 @@ function PeminjamanContent() {
                           <Filter className={`h-3.5 w-3.5 ${filterStatus !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
                         </button>
                       </th>
+                      <th className="px-4 py-3 whitespace-nowrap">Alasan Ditolak</th>
                       <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
                     </tr>
                   </thead>
@@ -1009,6 +1017,15 @@ function PeminjamanContent() {
                             </p>
                           </td>
                           <td className="px-4 py-3.5">{renderStatusBadge(loan.status, loan.pengembalian_diajukan_at)}</td>
+                          <td className="px-4 py-3.5 whitespace-nowrap text-xs">
+                            {loan.status === 'Ditolak' ? (
+                              <span className="font-medium text-[#D64545]">
+                                {loan.alasan_penolakan || '-'}
+                              </span>
+                            ) : (
+                              <span className="text-[#9AA0B2]">-</span>
+                            )}
+                          </td>
                           <td className="whitespace-nowrap px-4 py-3.5">
                             <div className="flex justify-end">{renderActions(loan)}</div>
                           </td>
@@ -1352,10 +1369,13 @@ function PeminjamanContent() {
 
             <form onSubmit={handleRejectSubmit} className="space-y-4 p-5">
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">Alasan Penolakan</label>
+                <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
+                  Alasan Penolakan <span className="text-[#D64545]">*</span>
+                </label>
                 <textarea
                   value={alasanTolak}
                   onChange={(e) => setAlasanTolak(e.target.value)}
+                  required
                   rows={3}
                   placeholder="Tuliskan alasan penolakan pengajuan ini..."
                   className={`${inputClass} resize-none focus:border-[#D64545] focus:ring-[#D64545]/15`}
