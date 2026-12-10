@@ -519,20 +519,30 @@ export default function SerahTerimaPage() {
     setScanError(null)
 
     try {
-      const pdfFile = await buatPdfDariGambarKamera(
-        capturedPhotos,
-        `hardcopy_${newDocForm.nomorPpl.trim()}_${Date.now()}.pdf`
-      )
+      let pdfFile: File
+      try {
+        pdfFile = await buatPdfDariGambarKamera(
+          capturedPhotos,
+          `hardcopy_${newDocForm.nomorPpl.trim()}_${Date.now()}.pdf`
+        )
+      } catch (pdfErr) {
+        throw new Error(`Gagal mengemas foto ke PDF: ${pdfErr instanceof Error ? pdfErr.message : 'kesalahan browser'}`)
+      }
 
-      const sesiRes = await fetch('/api/dokumen/sesi-unggah', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          berkas: [{ jenis: 'utama', nama: pdfFile.name, ukuran: pdfFile.size }],
-        }),
-      })
-      const sesiJson = await sesiRes.json().catch(() => ({}))
-      if (!sesiRes.ok) throw new Error(sesiJson.error || 'Gagal menyiapkan sesi unggah.')
+      let sesiJson: any
+      try {
+        const sesiRes = await fetch('/api/dokumen/sesi-unggah', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            berkas: [{ jenis: 'utama', nama: pdfFile.name, ukuran: pdfFile.size }],
+          }),
+        })
+        sesiJson = await sesiRes.json().catch(() => ({}))
+        if (!sesiRes.ok) throw new Error(sesiJson.error || `HTTP ${sesiRes.status}`)
+      } catch (sesiErr) {
+        throw new Error(`Gagal menyiapkan sesi unggah: ${sesiErr instanceof Error ? sesiErr.message : 'koneksi terputus'}`)
+      }
 
       const { path: utamaPath, token: utamaToken } = sesiJson.berkas[0] as { path: string; token: string }
       const { error: upErr } = await supabase.storage
@@ -540,7 +550,7 @@ export default function SerahTerimaPage() {
         .uploadToSignedUrl(utamaPath, utamaToken, pdfFile, {
           contentType: 'application/pdf',
         })
-      if (upErr) throw new Error(`Gagal mengunggah hasil foto berkas fisik: ${upErr.message}`)
+      if (upErr) throw new Error(`Gagal mengunggah PDF ke penyimpanan: ${upErr.message}`)
 
       const fd = new FormData()
       fd.set('utama_path', utamaPath)
@@ -556,9 +566,14 @@ export default function SerahTerimaPage() {
       fd.set('deskripsi', newDocForm.deskripsi.trim() || 'Diambil langsung via kamera Penyimpanan Dokumen (Hardcopy)')
       fd.set('mode_simpan', 'hardcopy_kamera')
 
-      const saveRes = await fetch('/api/dokumen/upload', { method: 'POST', body: fd })
-      const saveJson = await saveRes.json()
-      if (!saveRes.ok) throw new Error(saveJson.error || 'Gagal menyimpan berkas fisik.')
+      let saveJson: any
+      try {
+        const saveRes = await fetch('/api/dokumen/upload', { method: 'POST', body: fd })
+        saveJson = await saveRes.json().catch(() => ({}))
+        if (!saveRes.ok) throw new Error(saveJson.error || `HTTP ${saveRes.status}`)
+      } catch (saveErr) {
+        throw new Error(`Gagal menyimpan data dokumen: ${saveErr instanceof Error ? saveErr.message : 'koneksi terputus'}`)
+      }
 
       stopCamera()
       setCapturedPhotos([])

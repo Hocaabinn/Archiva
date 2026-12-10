@@ -140,6 +140,17 @@ export async function bacaGambarOcrDiBrowser(
   }
 }
 
+function dataUrlKeBytes(dataUrl: string): Uint8Array {
+  const commaIdx = dataUrl.indexOf(',')
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl
+  const bin = atob(base64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i)
+  }
+  return bytes
+}
+
 /**
  * Mengemas satu atau lebih foto kamera (data URL JPEG) menjadi berkas PDF valid di browser.
  */
@@ -151,8 +162,7 @@ export async function buatPdfDariGambarKamera(
   const pdfDoc = await PDFDocument.create()
 
   for (const url of dataUrls) {
-    const res = await fetch(url)
-    const bytes = await res.arrayBuffer()
+    const bytes = dataUrlKeBytes(url)
     const img = url.startsWith('data:image/png')
       ? await pdfDoc.embedPng(bytes)
       : await pdfDoc.embedJpg(bytes)
