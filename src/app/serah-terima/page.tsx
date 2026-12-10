@@ -113,8 +113,7 @@ export default function SerahTerimaPage() {
     setCameraMode(mode)
   }
 
-  // Mode Penyimpanan Fisik Hardcopy (Default) vs Serah Terima ke Pemegang Lain
-  const [scanMode, setScanMode] = useState<'hardcopy' | 'serah_terima'>('hardcopy')
+  // Mode Penyimpanan Fisik Hardcopy
   const [isSavingHardcopy, setIsSavingHardcopy] = useState(false)
 
   // Tangkap Foto Berkas Fisik Baru (belum pernah upload softcopy) + OCR Kamera
@@ -998,34 +997,7 @@ export default function SerahTerimaPage() {
                     </div>
                   </div>
 
-                  {/* Pilih Mode Aksi: Simpan Hardcopy ke Box (Kamera) vs Serah Terima Pemegang */}
-                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#F1F5F9] p-1 text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setScanMode('hardcopy')}
-                      className={`rounded-md px-3 py-2 transition-all cursor-pointer ${
-                        scanMode === 'hardcopy'
-                          ? 'bg-white text-[#0284C7] shadow-2xs'
-                          : 'text-[#64748B] hover:text-[#1F2333]'
-                      }`}
-                    >
-                      Simpan Hardcopy (Box)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScanMode('serah_terima')}
-                      className={`rounded-md px-3 py-2 transition-all cursor-pointer ${
-                        scanMode === 'serah_terima'
-                          ? 'bg-white text-[#1E3A5F] shadow-2xs'
-                          : 'text-[#64748B] hover:text-[#1F2333]'
-                      }`}
-                    >
-                      Serah Terima Pemegang
-                    </button>
-                  </div>
-
-                  {scanMode === 'hardcopy' ? (
-                    <form onSubmit={handleSubmitHardcopy} className="space-y-4 pt-1">
+                  <form onSubmit={handleSubmitHardcopy} className="space-y-4 pt-1">
                       <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
                         <p className="font-semibold">Alur Simpan Hardcopy:</p>
                         <p>
@@ -1084,79 +1056,6 @@ export default function SerahTerimaPage() {
                         </button>
                       </div>
                     </form>
-                  ) : (
-                  /* Formulir Penyerahan */
-                  <form onSubmit={handleSubmitTransfer} className="space-y-4 pt-2">
-                    <div>
-                      <label className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5" htmlFor="selectPenerima">
-                        Pilih Pihak Penerima (Calon Pemegang Baru) <span className="text-red-500">*</span>
-                      </label>
-                      <select
-                        id="selectPenerima"
-                        required
-                        value={selectedPenerimaId}
-                        onChange={(e) => setSelectedPenerimaId(e.target.value)}
-                        className="w-full h-11 px-3 text-xs bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] text-[#111827]"
-                      >
-                        <option value="">-- Pilih Pegawai Penerima --</option>
-                        {profiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.nama_lengkap} — {p.jabatan || p.role.toUpperCase()} ({p.email})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <LokasiCascadeSelect
-                        onChange={(val) => setSelectedTargetLokasi(val)}
-                        required
-                        label="LOKASI TUJUAN PENYIMPANAN BARU (MASTER LOKASI BERTINGKAT)"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5" htmlFor="inputKet">
-                        Catatan Khusus / Keperluan Serah Terima (Opsional)
-                      </label>
-                      <textarea
-                        id="inputKet"
-                        rows={2}
-                        value={keterangan}
-                        onChange={(e) => setKeterangan(e.target.value)}
-                        placeholder="Contoh: Dokumen diserahkan untuk proses audit neraca..."
-                        className="w-full p-3 text-xs bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] text-[#111827]"
-                      />
-                    </div>
-
-                    <div className="pt-2 flex items-center justify-between border-t border-[#CBD7E3]">
-                      <button
-                        type="button"
-                        onClick={() => setScannedDoc(null)}
-                        className="px-4 py-2 text-xs font-medium text-[#64748B] hover:text-[#111827]"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="px-5 py-2.5 bg-[#1E3A5F] hover:bg-[#162A45] text-white text-xs font-medium rounded-lg flex items-center gap-2 disabled:opacity-50 cursor-pointer shadow-2xs"
-                      >
-                        {isSubmitting ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            <span>Mengajukan...</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Ajukan Serah Terima</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                  )}
                 </div>
               ) : capturedPhotos.length > 0 ? (
                 <div className="rounded-xl border border-[#BAE6FD] bg-white p-6 shadow-xs space-y-5 animate-in fade-in zoom-in-95 duration-150">
