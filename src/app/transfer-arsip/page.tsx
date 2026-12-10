@@ -43,6 +43,7 @@ interface TransferDoc {
   jumlah_halaman: number | null
   tanggal_dokumen: string
   tanggal_kadaluarsa: string | null
+  created_at: string
   lokasi_saat_ini: string
   sisa_hari: number
   kategori_retensi: 'H-7' | 'H-30' | 'H-90' | 'Lewat Retensi' | 'Aman'
@@ -126,6 +127,7 @@ function TransferArsipContent() {
           jumlah_halaman,
           tanggal_dokumen,
           tanggal_kadaluarsa,
+          created_at,
           lokasi_saat_ini,
           kategori_dokumen:kategori_id(nama)
         `)
@@ -214,6 +216,7 @@ function TransferArsipContent() {
           jumlah_halaman: d.jumlah_halaman || 1,
           tanggal_dokumen: d.tanggal_dokumen,
           tanggal_kadaluarsa: d.tanggal_kadaluarsa,
+          created_at: d.created_at || '',
           lokasi_saat_ini: d.lokasi_saat_ini || 'Unit Pengolah',
           sisa_hari: sisaHari,
           kategori_retensi: kategoriRetensi,
@@ -303,7 +306,8 @@ function TransferArsipContent() {
     return [...result].sort((a, b) => {
       if (sortBy === 'lembar_banyak') return (b.jumlah_halaman || 1) - (a.jumlah_halaman || 1)
       if (sortBy === 'lembar_sedikit') return (a.jumlah_halaman || 1) - (b.jumlah_halaman || 1)
-      if (sortBy === 'terbaru') return (b.tanggal_dokumen || '').localeCompare(a.tanggal_dokumen || '')
+      if (sortBy === 'terbaru') return (b.created_at || b.tanggal_dokumen || '').localeCompare(a.created_at || a.tanggal_dokumen || '')
+      if (filterTab === 'semua') return (b.created_at || '').localeCompare(a.created_at || '')
       return a.sisa_hari - b.sisa_hari
     })
   }, [
