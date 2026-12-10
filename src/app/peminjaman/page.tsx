@@ -56,6 +56,7 @@ interface PeminjamanRow {
   pic_inaktif_id?: string
   tanggal_pinjam: string
   tanggal_kembali?: string
+  pengembalian_diajukan_at?: string | null
   status: PeminjamanStatus
   keperluan: string
   created_at: string
@@ -312,9 +313,12 @@ function PeminjamanContent() {
     }
   }
 
-  // Handle Pengembalian Dokumen
-  const handleReturnLoan = async (loanId: string) => {
-    if (!confirm('Konfirmasi bahwa dokumen inaktif telah dikembalikan ke Gudang Inaktif?')) {
+  // Handle Pengembalian Dokumen (2 tahap: Peminjam ajukan kembali -> PIC terima & terbitkan BA Pengembalian)
+  const handleReturnLoan = async (loanId: string, isPicReceiving = false) => {
+    const confirmText = isPicReceiving
+      ? 'Konfirmasi penerimaan dan penyimpanan kembali berkas fisik ke arsip? Berita Acara Pengembalian (PDF) akan diterbitkan.'
+      : 'Kembalikan berkas fisik ini ke PIC Arsip? Setelah dikonfirmasi, PIC Arsip akan memproses penerimaan dokumen.'
+    if (!confirm(confirmText)) {
       return
     }
 
@@ -330,7 +334,7 @@ function PeminjamanContent() {
         throw new Error(data.error || 'Gagal memproses pengembalian')
       }
 
-      showToast('success', 'Dokumen berhasil dikembalikan ke Gudang Inaktif.')
+      showToast('success', data.message || 'Proses pengembalian berhasil.')
       loadData()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Terjadi kesalahan'
@@ -380,7 +384,7 @@ function PeminjamanContent() {
   const statusTabs = [
     { id: 'semua', label: 'Semua' },
     { id: 'diajukan', label: 'Diajukan' },
-    { id: 'disetujui', label: 'Disetujui Atasan' },
+    { id: 'disetujui', label: 'Siap Dipinjamkan' },
     { id: 'dipinjam', label: 'Dipinjam' },
     { id: 'dikembalikan', label: 'Dikembalikan' },
     { id: 'ditolak', label: 'Ditolak' },
@@ -393,27 +397,41 @@ function PeminjamanContent() {
 
   const cardClass = 'bg-white rounded-xl border border-[#ECEEF5] shadow-[0_1px_2px_rgba(16,24,40,0.04)]'
 
-  const renderStatusBadge = (status: PeminjamanStatus) => {
+  const renderStatusBadge = (status: PeminjamanStatus, pengembalianDiajukanAt?: string | null) => {
+    if (status === 'Dipinjam' && pengembalianDiajukanAt) {
+      return (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
+          <RotateCcw className="h-3.5 w-3.5" />
+          Menunggu Penerimaan PIC
+        </span>
+      )
+    }
     const s = STATUS_STYLE[status] || STATUS_STYLE.Diajukan
     const Icon = s.icon
+    const label = status === 'Disetujui' ? 'Siap Dipinjamkan' : status
     return (
       <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${s.className}`}>
         <Icon className="h-3.5 w-3.5" />
-        {status}
+        {label}
       </span>
     )
   }
 
   const renderActions = (loan: PeminjamanRow, fullWidth = false) => {
     const isBorrower = loan.peminjam_id === currentUserId
-    const canHandover =
-      isPicArsip ||
+    const docStatus = loan.dokumen?.status
+    const canApproveAtasan =
       currentUserRole === 'superadmin' ||
-      (loan.dokumen?.status === 'aktif' && currentUserRole === 'pic_aktif')
+      (docStatus === 'aktif' && currentUserRole === 'atasan_aktif') ||
+      (docStatus === 'inaktif' && currentUserRole === 'atasan_inaktif')
+    const isPicPengelola =
+      (docStatus === 'inaktif' && isPicArsip) ||
+      (docStatus === 'aktif' && currentUserRole === 'pic_aktif')
+    const canHandover = isPicPengelola || currentUserRole === 'superadmin'
     const busy = processingId === loan.id
     const w = fullWidth ? 'flex-1 justify-center' : ''
 
-    if (loan.status === 'Diajukan' && isAtasanApprover) {
+    if (loan.status === 'Diajukan' && canApproveAtasan) {
       return (
         <div className={`flex items-center gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
           <button
@@ -438,21 +456,7 @@ function PeminjamanContent() {
       )
     }
 
-    if (loan.status === 'Disetujui' && canHandover) {
-      return (
-        <button
-          type="button"
-          onClick={() => handleHandoverLoan(loan.id)}
-          disabled={busy}
-          className={`inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
-        >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-          Serahkan &amp; Terbitkan BA
-        </button>
-      )
-    }
-
-    if (loan.status === 'Dipinjam') {
+    if (loan.status === 'Disetujui') {
       return (
         <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
           <a
@@ -462,18 +466,65 @@ function PeminjamanContent() {
             className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
           >
             <Download className="h-3.5 w-3.5" />
-            BA (PDF)
+            BA Pinjam (PDF)
           </a>
-          {(isPicArsip || isBorrower) && (
+          {canHandover ? (
             <button
               type="button"
-              onClick={() => handleReturnLoan(loan.id)}
+              onClick={() => handleHandoverLoan(loan.id)}
+              disabled={busy}
+              className={`inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
+            >
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+              Serahkan Berkas
+            </button>
+          ) : (
+            <span className="text-xs text-[#137333]">Menunggu penyerahan PIC</span>
+          )}
+        </div>
+      )
+    }
+
+    if (loan.status === 'Dipinjam') {
+      const sudahAjukanKembali = Boolean(loan.pengembalian_diajukan_at)
+      return (
+        <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
+          <a
+            href={`/api/peminjaman/${loan.id}/ba-pdf`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            BA Pinjam (PDF)
+          </a>
+          {!sudahAjukanKembali && isBorrower && (
+            <button
+              type="button"
+              onClick={() => handleReturnLoan(loan.id, false)}
               disabled={busy}
               className={`inline-flex items-center gap-1 rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-              {isPicArsip ? 'Konfirmasi Kembali' : 'Kembalikan'}
+              Kembalikan Berkas
             </button>
+          )}
+          {!sudahAjukanKembali && !isBorrower && (
+            <span className="text-xs text-[#64748B]">Dipinjam user</span>
+          )}
+          {sudahAjukanKembali && isPicPengelola && (
+            <button
+              type="button"
+              onClick={() => handleReturnLoan(loan.id, true)}
+              disabled={busy}
+              className={`inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
+            >
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              Terima &amp; Simpan Kembali
+            </button>
+          )}
+          {sudahAjukanKembali && !isPicPengelola && (
+            <span className="text-xs font-medium text-[#B45309]">Menunggu penerimaan PIC</span>
           )}
         </div>
       )
@@ -481,24 +532,31 @@ function PeminjamanContent() {
 
     if (loan.status === 'Dikembalikan') {
       return (
-        <a
-          href={`/api/peminjaman/${loan.id}/ba-pdf`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5163] hover:bg-[#F7F8FC]"
-        >
-          <Download className="h-3.5 w-3.5" />
-          BA (PDF)
-        </a>
+        <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
+          <a
+            href={`/api/peminjaman/${loan.id}/ba-pdf`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5163] hover:bg-[#F7F8FC]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            BA Pinjam
+          </a>
+          <a
+            href={`/api/peminjaman/${loan.id}/ba-pdf?jenis=pengembalian`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-2.5 py-1.5 text-xs font-semibold text-[#137333] hover:bg-[#D1FAE5]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            BA Kembali
+          </a>
+        </div>
       )
     }
 
     if (loan.status === 'Ditolak') {
       return <span className="text-xs text-[#9AA0B2]">Ditolak</span>
-    }
-
-    if (loan.status === 'Disetujui') {
-      return <span className="text-xs text-[#137333]">Menunggu penyerahan PIC</span>
     }
 
     return <span className="text-xs text-[#9AA0B2]">Menunggu persetujuan Atasan</span>
@@ -738,7 +796,7 @@ function PeminjamanContent() {
                               </p>
                             )}
                           </td>
-                          <td className="px-5 py-4">{renderStatusBadge(loan.status)}</td>
+                          <td className="px-5 py-4">{renderStatusBadge(loan.status, loan.pengembalian_diajukan_at)}</td>
                           <td className="px-5 py-4">
                             <div className="flex justify-end">{renderActions(loan)}</div>
                           </td>
@@ -771,7 +829,7 @@ function PeminjamanContent() {
                             <span className="text-xs italic text-[#D64545]">Dokumen telah dihapus</span>
                           )}
                         </div>
-                        {renderStatusBadge(loan.status)}
+                        {renderStatusBadge(loan.status, loan.pengembalian_diajukan_at)}
                       </div>
 
                       <div className="mt-3 flex items-center gap-2.5 rounded-lg bg-[#F8FAFC] p-2.5">
