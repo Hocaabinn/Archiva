@@ -35,11 +35,18 @@ export async function GET(request: NextRequest) {
     const role = profile?.role || 'staff'
 
     const admin = createAdminClient()
-    let query = admin
-      .from('peminjaman')
-      .select(`
+    const buildQuery = (withPengembalianCol: boolean) => {
+      const cols = withPengembalianCol
+        ? `
         id, dokumen_id, peminjam_id, pic_inaktif_id,
-        tanggal_pinjam, tanggal_kembali, status, keperluan, created_at,
+        tanggal_pinjam, tanggal_kembali, pengembalian_diajukan_at, status, keperluan, created_at,`
+        : `
+        id, dokumen_id, peminjam_id, pic_inaktif_id,
+        tanggal_pinjam, tanggal_kembali, status, keperluan, created_at,`
+
+      let query = admin
+        .from('peminjaman')
+        .select(`${cols}
         dokumen:dokumen (
           id, kode_arsip, judul, status, lokasi_saat_ini, bucket,
           kategori_dokumen ( nama )
@@ -51,28 +58,52 @@ export async function GET(request: NextRequest) {
           id, nama_lengkap, email
         )
       `)
-      .order('created_at', { ascending: false })
+        .order('created_at', { ascending: false })
 
-    // Pengguna non-pengelola/atasan hanya melihat peminjamannya sendiri
-    if (
-      role !== 'superadmin' &&
-      role !== 'pic_inaktif' &&
-      role !== 'atasan_inaktif' &&
-      role !== 'atasan_aktif'
-    ) {
-      query = query.eq('peminjam_id', user.id)
+      // Pengguna non-pengelola/atasan hanya melihat peminjamannya sendiri
+      if (
+        role !== 'superadmin' &&
+        role !== 'pic_inaktif' &&
+        role !== 'pic_aktif' &&
+        role !== 'atasan_inaktif' &&
+        role !== 'atasan_aktif'
+      ) {
+        query = query.eq('peminjam_id', user.id)
+      }
+
+      return query
     }
 
-    const { data: list, error: qError } = await query
+    let { data: list, error: qError } = await buildQuery(true)
+
+    if (qError && qError.message?.includes('pengembalian_diajukan_at')) {
+      const fallback = await buildQuery(false)
+      list = fallback.data
+      qError = fallback.error
+    }
 
     if (qError) {
       console.error('Error fetching peminjaman:', qError)
       return NextResponse.json({ error: qError.message }, { status: 500 })
     }
 
+    // Pisahkan ruang lingkup Aktif vs Inaktif per role (tetap tampilkan jika user adalah peminjamnya sendiri)
+    let filteredList = list || []
+    if (role === 'pic_aktif' || role === 'atasan_aktif') {
+      filteredList = filteredList.filter((item: any) => {
+        const doc = Array.isArray(item.dokumen) ? item.dokumen[0] : item.dokumen
+        return doc?.status === 'aktif' || item.peminjam_id === user.id
+      })
+    } else if (role === 'pic_inaktif' || role === 'atasan_inaktif') {
+      filteredList = filteredList.filter((item: any) => {
+        const doc = Array.isArray(item.dokumen) ? item.dokumen[0] : item.dokumen
+        return doc?.status === 'inaktif' || item.peminjam_id === user.id
+      })
+    }
+
     return NextResponse.json({
       success: true,
-      data: list || [],
+      data: filteredList,
     })
   } catch (err: unknown) {
     console.error('Error in GET /api/peminjaman:', err)
