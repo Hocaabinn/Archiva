@@ -18,6 +18,8 @@ import {
   Loader2,
   Layers,
   ArrowRight,
+  ArrowDown,
+  ArrowUp,
   ShieldAlert,
   Archive,
 } from 'lucide-react'
@@ -476,6 +478,18 @@ function TransferArsipContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {recentTransfers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('riwayat-bast')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  title="Lompat ke Riwayat Pengajuan & Berita Acara (BAST)"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#CBD7E3] bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#1E3A5F] shadow-xs hover:bg-[#F8FAFC] cursor-pointer"
+                >
+                  <FileText className="h-4 w-4 text-[#3BA4E8] shrink-0" />
+                  <span>Riwayat BAST ({recentTransfers.length})</span>
+                  <ArrowDown className="h-3.5 w-3.5 text-[#64748B] shrink-0" />
+                </button>
+              )}
               {filteredDocs.length > 0 && (
                 <button
                   type="button"
@@ -827,20 +841,30 @@ function TransferArsipContent() {
 
       {/* Riwayat Pengajuan & Unduh Berita Acara (BAST) */}
       {recentTransfers.length > 0 && (
-        <div className="bg-white rounded-xl border border-[#ECEEF5] p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-3">
+        <div id="riwayat-bast" className="scroll-mt-44 bg-white rounded-xl border border-[#ECEEF5] p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-3">
             <div className="flex items-center gap-2">
               <Archive className="h-4 w-4 text-[#3BA4E8]" />
               <h2 className="text-sm font-bold text-[#1F2333]">
                 Riwayat Pengajuan &amp; Berita Acara (BAST)
               </h2>
             </div>
-            <Link
-              href="/verifikasi-transfer"
-              className="text-xs font-semibold text-[#3BA4E8] hover:underline inline-flex items-center gap-1"
-            >
-              Ke Halaman Verifikasi PIC Inaktif &rarr;
-            </Link>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E3E6F0] bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1E86C8] cursor-pointer"
+              >
+                <ArrowUp className="h-3 w-3" />
+                <span>Ke Atas</span>
+              </button>
+              <Link
+                href="/verifikasi-transfer"
+                className="text-xs font-semibold text-[#3BA4E8] hover:underline inline-flex items-center gap-1"
+              >
+                Ke Halaman Verifikasi PIC Inaktif &rarr;
+              </Link>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
