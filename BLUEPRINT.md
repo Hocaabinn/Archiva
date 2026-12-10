@@ -218,13 +218,12 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 4. Melarang perubahan kode setelah dibuat dan melarang pemakaian ulang kode yang sama.
 5. Menggunakan nomor dokumennya sendiri untuk penomoran dokumen arsip yang tidak memiliki nomor payment / doc voucher, misalnya nomor sertifikat atau nomor kontrak. Mencatat nomor tersebut sebagai kode arsip setelah Atasan Arsip Aktif menyetujuinya.
 
-### 3.3 Pengajuan dan Persetujuan Dokumen
+### 3.3 Pengajuan, Penyimpanan Hardcopy, dan Persetujuan Dokumen
 
-1. Mengentri dokumen oleh PIC Arsip Aktif unitnya melalui upload beserta metadata dan kategori. Menetapkan status dokumen menjadi `menunggu_persetujuan` saat dientri.
-2. Meminta persetujuan dari Atasan Arsip Aktif unit yang sama. Menghapus tahap verifikasi PIC terpisah, karena PIC Arsip Aktif adalah pengentri dokumennya sendiri dan tidak dapat memverifikasi entrinya sendiri.
-3. Mengembalikan dokumen yang ditolak Atasan Arsip Aktif kepada PIC Arsip Aktif beserta alasan, untuk diperbaiki dan diajukan ulang.
-4. Mengaktifkan dokumen yang disetujui selama 3 tahun, dengan tanggal kadaluarsa = tanggal disetujui + 3 tahun, dan menerbitkan QR / barcode label dari kode arsip yang sudah disusun otomatis saat entri.
-5. Menyediakan hasil akhir berupa file dokumen asli dan lembar arsip PDF (metadata, kode arsip, QR, dan riwayat singkat) yang dapat diunduh oleh yang berhak.
+1. **Upload Softcopy (Daftar Dokumen):** PIC Arsip Aktif mengunggah berkas PDF beserta metadata dan kategori; dokumen langsung berstatus `aktif` dengan penanda **`SOFTCOPY`**.
+2. **Penyimpanan Hardcopy (Kamera Scan):** Saat berkas fisik (hardcopy) ditempatkan ke Rak/Box melalui menu **Penyimpanan Dokumen** (scan kamera QR / barcode scanner), status dokumen beralih menjadi **`menunggu_persetujuan` (`Draft · Menunggu Atasan`)** dan mengirimkan notifikasi ke Atasan Arsip Aktif unit terkait.
+3. **Persetujuan Atasan:** Atasan Arsip Aktif menyetujui (status kembali **`aktif`** selama 3 tahun dengan penanda **`HARDCOPY`**) atau menolak beserta alasan untuk diperbaiki PIC.
+4. Menyediakan hasil akhir berupa file dokumen asli dan lembar arsip PDF (metadata, kode arsip, QR, dan riwayat singkat) yang dapat diunduh oleh yang berhak.
 
 ### 3.4 Masa Aktif dan Inaktif
 

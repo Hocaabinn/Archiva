@@ -104,6 +104,10 @@ export default function SerahTerimaPage() {
   const [isCameraActive, setIsCameraActive] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
 
+  // Mode Penyimpanan Fisik Hardcopy (Default) vs Serah Terima ke Pemegang Lain
+  const [scanMode, setScanMode] = useState<'hardcopy' | 'serah_terima'>('hardcopy')
+  const [isSavingHardcopy, setIsSavingHardcopy] = useState(false)
+
   // Form Pengajuan Serah Terima
   const [profiles, setProfiles] = useState<ProfileOption[]>([])
   const [selectedPenerimaId, setSelectedPenerimaId] = useState('')
@@ -344,6 +348,49 @@ export default function SerahTerimaPage() {
       streamRef.current = null
     }
     setIsCameraActive(false)
+  }
+
+  // 4B. Simpan Hardcopy ke Box (Scan Kamera -> Status Draft Menunggu Persetujuan Atasan)
+  const handleSubmitHardcopy = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!scannedDoc) return
+    if (!selectedTargetLokasi?.rakId) {
+      setScanError('Pilih lokasi penyimpanan (Gedung > Ruangan > Rak) terlebih dahulu.')
+      return
+    }
+
+    setIsSavingHardcopy(true)
+    setScanError(null)
+    try {
+      const res = await fetch(`/api/dokumen/${scannedDoc.id}/simpan-fisik`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rak_id: selectedTargetLokasi.rakId,
+          lokasi_label: selectedTargetLokasi.lokasiString,
+          catatan: keterangan.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setScanError(json.error || 'Gagal mencatat penyimpanan hardcopy.')
+        return
+      }
+
+      showToast(
+        'success',
+        json.message || 'Hardcopy dicatat & status menjadi Draft (Menunggu Persetujuan Atasan).'
+      )
+      setScannedDoc(null)
+      setScanCode('')
+      setSelectedTargetLokasi(null)
+      setKeterangan('')
+      loadLists()
+    } catch {
+      setScanError('Terjadi kesalahan jaringan saat menyimpan hardcopy.')
+    } finally {
+      setIsSavingHardcopy(false)
+    }
   }
 
   // 5. Ajukan Serah Terima Dokumen
@@ -721,7 +768,94 @@ export default function SerahTerimaPage() {
                     </div>
                   </div>
 
-                  {/* Formulir Penyerahan */}
+                  {/* Pilih Mode Aksi: Simpan Hardcopy ke Box (Kamera) vs Serah Terima Pemegang */}
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-[#F1F5F9] p-1 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setScanMode('hardcopy')}
+                      className={`rounded-md px-3 py-2 transition-all cursor-pointer ${
+                        scanMode === 'hardcopy'
+                          ? 'bg-white text-[#0284C7] shadow-2xs'
+                          : 'text-[#64748B] hover:text-[#1F2333]'
+                      }`}
+                    >
+                      Simpan Hardcopy (Box)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScanMode('serah_terima')}
+                      className={`rounded-md px-3 py-2 transition-all cursor-pointer ${
+                        scanMode === 'serah_terima'
+                          ? 'bg-white text-[#1E3A5F] shadow-2xs'
+                          : 'text-[#64748B] hover:text-[#1F2333]'
+                      }`}
+                    >
+                      Serah Terima Pemegang
+                    </button>
+                  </div>
+
+                  {scanMode === 'hardcopy' ? (
+                    <form onSubmit={handleSubmitHardcopy} className="space-y-4 pt-1">
+                      <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
+                        <p className="font-semibold">Alur Simpan Hardcopy:</p>
+                        <p>
+                          Setelah berkas fisik dipindai dan ditempatkan ke Rak/Box, status dokumen berubah menjadi{' '}
+                          <strong>Draft (Menunggu Persetujuan Atasan)</strong>. Setelah disetujui Atasan, status kembali{' '}
+                          <strong>Aktif</strong> dengan label <strong>HARDCOPY</strong>.
+                        </p>
+                      </div>
+
+                      <div>
+                        <LokasiCascadeSelect
+                          onChange={(val) => setSelectedTargetLokasi(val)}
+                          required
+                          label="LOKASI RAK PENYIMPANAN HARDCOPY (MASTER LOKASI)"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5" htmlFor="inputKetHardcopy">
+                          Catatan Penempatan Fisik (Opsional)
+                        </label>
+                        <textarea
+                          id="inputKetHardcopy"
+                          rows={2}
+                          value={keterangan}
+                          onChange={(e) => setKeterangan(e.target.value)}
+                          placeholder="Contoh: Berkas fisik lengkap & dimasukkan ke dalam map arsip..."
+                          className="w-full p-3 text-xs bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#3BA4E8] text-[#111827]"
+                        />
+                      </div>
+
+                      <div className="pt-2 flex items-center justify-between border-t border-[#CBD7E3]">
+                        <button
+                          type="button"
+                          onClick={() => setScannedDoc(null)}
+                          className="px-4 py-2 text-xs font-medium text-[#64748B] hover:text-[#111827]"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isSavingHardcopy}
+                          className="px-5 py-2.5 bg-[#3BA4E8] hover:bg-[#2A92D6] text-white text-xs font-semibold rounded-lg flex items-center gap-2 disabled:opacity-50 cursor-pointer shadow-2xs"
+                        >
+                          {isSavingHardcopy ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Simpan Hardcopy &amp; Ajukan Atasan</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                  /* Formulir Penyerahan */
                   <form onSubmit={handleSubmitTransfer} className="space-y-4 pt-2">
                     <div>
                       <label className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5" htmlFor="selectPenerima">
@@ -792,6 +926,7 @@ export default function SerahTerimaPage() {
                       </button>
                     </div>
                   </form>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed border-[#CBD7E3] bg-white p-12 text-center text-xs text-[#64748B]">

@@ -61,6 +61,7 @@ interface DocRow {
   pemegang_nama?: string
   pemilik_nama?: string
   boks_nomor?: string
+  isHardcopy: boolean
   tanggal_dokumen: string // yyyy-mm-dd
   tanggal_kadaluarsa: string | null // yyyy-mm-dd
   created_at: string // ISO timestamp waktu upload
@@ -102,7 +103,7 @@ const blueprintKategori: Kategori[] = [
 
 const statusPill: Record<DokumenStatus, { label: string; className: string }> = {
   aktif: { label: 'Aktif', className: 'bg-[#E7F6EC] text-[#2F9E5B]' },
-  menunggu_persetujuan: { label: 'Menunggu', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
+  menunggu_persetujuan: { label: 'Draft (Menunggu Atasan)', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
   inaktif: { label: 'Inaktif', className: 'bg-[#EEF0F4] text-[#6B7185]' },
   ditolak: { label: 'Ditolak', className: 'bg-[#FDECEC] text-[#D64545]' },
   dibatalkan: { label: 'Dibatalkan', className: 'bg-[#FDECEC] text-[#800000]' },
@@ -151,7 +152,7 @@ const roleHeaderConfig: Record<
 const DOC_SELECT = `
   id, kode_arsip, nomor_dokumen, nomor_ppl, judul, deskripsi, status, kategori_id,
   file_path, bucket, ukuran_file, jumlah_halaman, lokasi_saat_ini, tanggal_dokumen,
-  tanggal_kadaluarsa, tanggal_masuk, created_at, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
+  tanggal_kadaluarsa, tanggal_masuk, created_at, disetujui_oleh, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
   kategori_dokumen ( id, nama, kode ),
   unit_organisasi:unit_id ( id, nama, kode_perusahaan ),
   boks:boks_id ( id, nomor_boks, status ),
@@ -235,6 +236,7 @@ function mapRow(d: any): DocRow {
     pemegang_nama: (d.pemegang as any)?.nama_lengkap || (d.pemegang as any)?.email || (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Unit',
     pemilik_nama: (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Arsip Aktif',
     boks_nomor: boksDisplay,
+    isHardcopy: Boolean(d.disetujui_oleh),
     tanggal_dokumen: d.tanggal_dokumen || '',
     tanggal_kadaluarsa: d.tanggal_kadaluarsa || null,
     created_at: d.created_at || d.tanggal_masuk || '',
@@ -990,7 +992,7 @@ function DaftarDokumenContent() {
           d.pemegang_nama || d.pemilik_nama || 'PIC Unit',
           [d.lokasi_saat_ini, d.boks_nomor && `Box ${d.boks_nomor}`].filter(Boolean).join('\n'),
           formatWaktuUpload(d.created_at).lengkap,
-          statusPill[d.status].label,
+          `${statusPill[d.status].label}${d.status === 'aktif' ? (d.isHardcopy ? ' (Hardcopy)' : ' (Softcopy)') : ''}`,
         ].map((value, c) => {
           const gaya = {
             ...garis,
@@ -1782,7 +1784,21 @@ function DaftarDokumenContent() {
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5">
-                          <StampBadge status={doc.status} className="!text-[10px] !px-2 !py-0.5" />
+                          <div className="flex flex-wrap items-center gap-1">
+                            <StampBadge status={doc.status} className="!text-[10px] !px-2 !py-0.5" />
+                            {doc.status === 'aktif' && (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                                  doc.isHardcopy
+                                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                    : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+                                }`}
+                                title={doc.isHardcopy ? 'Berkas fisik (Hardcopy) sudah dipindai & disetujui Atasan' : 'Softcopy terunggah; pindai di Penyimpanan Dokumen untuk pengesahan Hardcopy'}
+                              >
+                                {doc.isHardcopy ? 'Hardcopy' : 'Softcopy'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-2.5 text-right whitespace-nowrap">
                           <ActionButtons doc={doc} />
