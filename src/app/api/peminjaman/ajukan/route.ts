@@ -133,9 +133,14 @@ export async function POST(request: NextRequest) {
       keterangan: `Pengajuan peminjaman dokumen ${doc.status.toUpperCase()} "${doc.judul}" (${doc.kode_arsip}) oleh ${peminjamNama}. Keperluan: "${keperluan}". Menunggu persetujuan Atasan.`,
     })
 
-    // Kirim notifikasi ke Atasan (untuk persetujuan) dan PIC Arsip Inaktif (sebagai informasi)
+    // Kirim notifikasi sesuai status arsip: Aktif -> atasan_aktif & pic_aktif; Inaktif -> atasan_inaktif & pic_inaktif
+    const targetRoles: ('atasan_aktif' | 'pic_aktif' | 'atasan_inaktif' | 'pic_inaktif')[] =
+      doc.status === 'aktif'
+        ? ['atasan_aktif', 'pic_aktif']
+        : ['atasan_inaktif', 'pic_inaktif']
+
     await kirimNotifikasiKePeran({
-      roles: ['atasan_aktif', 'atasan_inaktif', 'pic_inaktif'],
+      roles: targetRoles,
       judul: 'Pengajuan Peminjaman Dokumen (Menunggu Persetujuan Atasan)',
       isi: `${peminjamNama} mengajukan peminjaman dokumen ${doc.status.toUpperCase()} "${doc.judul}" (${doc.kode_arsip}). Keperluan: "${keperluan}".`,
       dokumenId: doc.id,
