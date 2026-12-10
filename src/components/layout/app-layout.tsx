@@ -417,7 +417,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                                   key={subItem.href}
                                   href={subItem.href}
                                   onClick={() => setIsMobileMenuOpen(false)}
-                                  className={`sidebar-nav-item flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium ${
+                                  className={`sidebar-nav-item flex items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-[13px] font-medium ${
                                     isSubActive
                                       ? 'bg-[#3BA4E8] text-white'
                                       : 'text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]'
@@ -543,7 +543,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                             <Link
                               key={subItem.href}
                               href={subItem.href}
-                              className={`sidebar-nav-item flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium ${
+                              className={`sidebar-nav-item flex items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-[13px] font-medium ${
                                 isSubActive
                                   ? 'bg-[#3BA4E8] text-white'
                                   : 'text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]'
