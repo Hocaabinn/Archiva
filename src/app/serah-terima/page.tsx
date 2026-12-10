@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   ChevronRight,
   X,
+  QrCode,
 } from 'lucide-react'
 
 interface ScannedDoc {
@@ -103,7 +104,14 @@ export default function SerahTerimaPage() {
   const [scannedDoc, setScannedDoc] = useState<ScannedDoc | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const [isCameraActive, setIsCameraActive] = useState(false)
+  const [cameraMode, setCameraMode] = useState<'qr' | 'foto'>('qr')
+  const cameraModeRef = useRef<'qr' | 'foto'>('qr')
   const [cameraError, setCameraError] = useState<string | null>(null)
+
+  const switchCameraMode = (mode: 'qr' | 'foto') => {
+    cameraModeRef.current = mode
+    setCameraMode(mode)
+  }
 
   // Mode Penyimpanan Fisik Hardcopy (Default) vs Serah Terima ke Pemegang Lain
   const [scanMode, setScanMode] = useState<'hardcopy' | 'serah_terima'>('hardcopy')
@@ -320,7 +328,7 @@ export default function SerahTerimaPage() {
         const decodeLoop = () => {
           const video = videoRef.current
           if (!streamRef.current || !video || !ctx) return
-          if (video.readyState >= 2 && video.videoWidth > 0) {
+          if (cameraModeRef.current === 'qr' && video.readyState >= 2 && video.videoWidth > 0) {
             canvas.width = video.videoWidth
             canvas.height = video.videoHeight
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
@@ -342,17 +350,19 @@ export default function SerahTerimaPage() {
 
         const detectLoop = async () => {
           if (!streamRef.current || !videoRef.current) return
-          try {
-            const barcodes = await barcodeDetector.detect(videoRef.current)
-            if (barcodes.length > 0) {
-              const detectedValue = barcodes[0].rawValue
-              if (detectedValue) {
-                onDetected(detectedValue)
-                return
+          if (cameraModeRef.current === 'qr') {
+            try {
+              const barcodes = await barcodeDetector.detect(videoRef.current)
+              if (barcodes.length > 0) {
+                const detectedValue = barcodes[0].rawValue
+                if (detectedValue) {
+                  onDetected(detectedValue)
+                  return
+                }
               }
+            } catch {
+              // Ignore frame detection failures
             }
-          } catch (e) {
-            // Ignore frame detection failures
           }
           if (streamRef.current) {
             requestAnimationFrame(detectLoop)
@@ -795,42 +805,79 @@ export default function SerahTerimaPage() {
                   </button>
                 </div>
 
-                {/* Tampilan Kamera Live Scanner jika aktif */}
+                {/* Tampilan Kamera 1 Kamera 2 Fungsi (Scan Barcode/QR vs Foto Berkas Fisik) */}
                 {isCameraActive && (
                   <div className="mb-5 space-y-2.5">
+                    {/* Pilihan 2 Mode Kamera dengan Ikon */}
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F1F5F9] p-1 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => switchCameraMode('qr')}
+                        className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
+                          cameraMode === 'qr'
+                            ? 'bg-white text-[#1E3A5F] shadow-2xs'
+                            : 'text-[#64748B] hover:text-[#1F2333]'
+                        }`}
+                      >
+                        <QrCode className="h-4 w-4 text-[#0284C7] shrink-0" />
+                        <span className="truncate">Scan QR (Softcopy &rarr; Hardcopy)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchCameraMode('foto')}
+                        className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
+                          cameraMode === 'foto'
+                            ? 'bg-white text-[#0284C7] shadow-2xs'
+                            : 'text-[#64748B] hover:text-[#1F2333]'
+                        }`}
+                      >
+                        <Camera className="h-4 w-4 text-[#0284C7] shrink-0" />
+                        <span className="truncate">Foto Fisik (Hardcopy &rarr; Softcopy)</span>
+                      </button>
+                    </div>
+
                     <div className="relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
                       <video ref={videoRef} className="h-64 w-full object-cover" />
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="h-48 w-64 rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5" />
+                        <div
+                          className={`rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all ${
+                            cameraMode === 'qr' ? 'h-44 w-44 animate-pulse' : 'h-52 w-72'
+                          }`}
+                        />
                       </div>
                       <div className="absolute bottom-2 left-0 right-0 text-center">
                         <span className="rounded-md bg-black/70 px-3 py-1 text-[11px] font-mono text-white">
-                          Arahkan ke QR Code ATAU arahkan ke berkas fisik lalu klik Foto di bawah
+                          {cameraMode === 'qr'
+                            ? 'Mode QR/Barcode: Arahkan ke label QR dokumen (deteksi otomatis)'
+                            : 'Mode Kamera Dokumen: Arahkan ke berkas fisik lalu klik Foto di bawah'}
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={isOcrReading}
-                      onClick={handleCaptureHardcopyPhoto}
-                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
-                    >
-                      {isOcrReading ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>Membaca Teks Berkas Fisik (OCR)...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Camera className="h-4 w-4" />
-                          <span>
-                            {capturedPhotos.length > 0
-                              ? `Tambah Foto Halaman ${capturedPhotos.length + 1} (Hardcopy)`
-                              : 'Foto Berkas Fisik (Hardcopy Baru · OCR Otomatis)'}
-                          </span>
-                        </>
-                      )}
-                    </button>
+
+                    {cameraMode === 'foto' && (
+                      <button
+                        type="button"
+                        disabled={isOcrReading}
+                        onClick={handleCaptureHardcopyPhoto}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
+                      >
+                        {isOcrReading ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Membaca Teks Berkas Fisik (OCR)...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Camera className="h-4 w-4" />
+                            <span>
+                              {capturedPhotos.length > 0
+                                ? `Tambah Foto Halaman ${capturedPhotos.length + 1} (Hardcopy)`
+                                : 'Foto Berkas Fisik (Hardcopy Baru · OCR Otomatis)'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 )}
 
