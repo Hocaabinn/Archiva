@@ -10,6 +10,12 @@ import { KodeArsip } from '@/components/documents/kode-arsip'
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { bacaGambarOcrDiBrowser, buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
 import {
+  CameraCapabilitiesInfo,
+  applyCameraEnhancements,
+  getFallbackCameraConstraints,
+  getOptimalCameraConstraints,
+} from '@/lib/camscanner'
+import {
   Scan,
   Camera,
   Search,
@@ -107,6 +113,11 @@ export default function SerahTerimaPage() {
   const [cameraMode, setCameraMode] = useState<'qr' | 'foto'>('qr')
   const cameraModeRef = useRef<'qr' | 'foto'>('qr')
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [cameraCapabilities, setCameraCapabilities] = useState<CameraCapabilitiesInfo>({
+    hasTorch: false,
+    hasFocusMode: false,
+    maxZoom: null,
+  })
 
   const switchCameraMode = (mode: 'qr' | 'foto') => {
     cameraModeRef.current = mode
@@ -297,19 +308,32 @@ export default function SerahTerimaPage() {
     }
   }
 
-  // 4. Kamera HP Pemindai Barcode / QR
+  // Pastikan stream tetap terpasang ke elemen <video> saat berganti mode QR <-> CamScanner
+  useEffect(() => {
+    if (!isCameraActive || !streamRef.current || !videoRef.current) return
+    if (videoRef.current.srcObject !== streamRef.current) {
+      videoRef.current.srcObject = streamRef.current
+      videoRef.current.play().catch(() => {})
+    }
+  }, [isCameraActive, cameraMode])
+
+  // 4. Kamera HP Pemindai Barcode / QR (Full HD + Continuous Autofocus)
   const startCamera = async () => {
     setIsCameraActive(true)
     setCameraError(null)
     try {
-      const constraints: MediaStreamConstraints = {
-        video: { facingMode: { ideal: 'environment' } },
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(getOptimalCameraConstraints())
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia(getFallbackCameraConstraints())
       }
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
       streamRef.current = stream
+      const caps = await applyCameraEnhancements(stream)
+      setCameraCapabilities(caps)
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        videoRef.current.play()
+        videoRef.current.play().catch(() => {})
       }
 
       const onDetected = (value: string) => {
@@ -427,29 +451,21 @@ export default function SerahTerimaPage() {
     }
   }
 
-  // 4C. Tangkap Foto Berkas Fisik dari Kamera & Jalankan OCR Otomatis
-  const handleCaptureHardcopyPhoto = async () => {
-    const video = videoRef.current
-    if (!video || video.readyState < 2 || video.videoWidth === 0) {
-      setCameraError('Kamera belum siap. Tunggu sebentar lalu coba lagi.')
-      return
-    }
-
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.88)
-
+  // 4C. Terima Hasil Scan CamScanner (Perspektif Lurus + Filter Jernih) & Jalankan OCR Otomatis
+  const handleConfirmCamScanner = async ({
+    dataUrl,
+    ocrCanvas,
+  }: {
+    dataUrl: string
+    ocrCanvas: HTMLCanvasElement
+  }) => {
     setScannedDoc(null)
     setScanError(null)
     setCapturedPhotos((prev) => [...prev, dataUrl])
     setIsOcrReading(true)
 
     try {
-      const { metadata } = await bacaGambarOcrDiBrowser(canvas)
+      const { metadata } = await bacaGambarOcrDiBrowser(ocrCanvas)
       setNewDocForm((prev) => ({
         ...prev,
         judul: prev.judul || metadata.judul || `Berkas Fisik ${new Date().toLocaleDateString('id-ID')}`,
@@ -460,13 +476,15 @@ export default function SerahTerimaPage() {
           (metadata.tahun ? `${metadata.tahun}-01-01` : prev.tanggalDokumen),
       }))
       if (metadata.nomorPpl || metadata.docVoucher || metadata.judul) {
-        showToast('success', 'Teks berkas fisik berhasil dibaca otomatis dari kamera (OCR). Silakan periksa lalu simpan.')
+        showToast('success', 'Dokumen berhasil dirapikan & teks terbaca otomatis (OCR). Silakan periksa lalu simpan.')
+      } else {
+        showToast('success', 'Hasil scan dokumen berhasil ditambahkan.')
       }
     } catch (err) {
       console.warn('OCR kamera gagal membaca teks:', err)
     } finally {
-      canvas.width = 0
-      canvas.height = 0
+      ocrCanvas.width = 0
+      ocrCanvas.height = 0
       setIsOcrReading(false)
     }
   }
@@ -836,7 +854,7 @@ export default function SerahTerimaPage() {
                     </div>
 
                     <div className="relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
-                      <video ref={videoRef} className="h-64 w-full object-cover" />
+                      <video ref={videoRef} playsInline muted className="h-64 w-full object-cover" />
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                         <div
                           className={`rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all ${
@@ -852,31 +870,6 @@ export default function SerahTerimaPage() {
                         </span>
                       </div>
                     </div>
-
-                    {cameraMode === 'foto' && (
-                      <button
-                        type="button"
-                        disabled={isOcrReading}
-                        onClick={handleCaptureHardcopyPhoto}
-                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
-                      >
-                        {isOcrReading ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Membaca Teks Berkas Fisik (OCR)...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Camera className="h-4 w-4" />
-                            <span>
-                              {capturedPhotos.length > 0
-                                ? `Tambah Foto Halaman ${capturedPhotos.length + 1} (Hardcopy)`
-                                : 'Foto Berkas Fisik (Hardcopy Baru · OCR Otomatis)'}
-                            </span>
-                          </>
-                        )}
-                      </button>
-                    )}
                   </div>
                 )}
 
