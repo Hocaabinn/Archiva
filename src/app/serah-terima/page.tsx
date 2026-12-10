@@ -1072,9 +1072,17 @@ export default function SerahTerimaPage() {
                   {/* Preview Thumbnail Foto */}
                   <div className="flex gap-2 overflow-x-auto pb-1">
                     {capturedPhotos.map((src, i) => (
-                      <div key={i} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#CBD7E3] bg-[#F8FAFC]">
+                      <div key={i} className="group relative h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#CBD7E3] bg-[#F8FAFC]">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={src} alt={`Halaman ${i + 1}`} className="h-full w-full object-cover" />
+                        <button
+                          type="button"
+                          title={`Hapus halaman ${i + 1}`}
+                          onClick={() => setCapturedPhotos((prev) => prev.filter((_, idx) => idx !== i))}
+                          className="absolute top-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-white opacity-90 hover:bg-[#D64545] cursor-pointer"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
                         <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[9px] font-bold text-white">
                           {i + 1}
                         </span>
