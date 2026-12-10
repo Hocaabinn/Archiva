@@ -999,11 +999,10 @@ export default function SerahTerimaPage() {
 
                   <form onSubmit={handleSubmitHardcopy} className="space-y-4 pt-1">
                       <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
-                        <p className="font-semibold">Alur Simpan Hardcopy:</p>
+                        <p className="font-semibold">Konfirmasi Penyimpanan Hardcopy ke Box:</p>
                         <p>
-                          Setelah berkas fisik dipindai dan ditempatkan ke Rak/Box, status dokumen berubah menjadi{' '}
-                          <strong>Draft (Menunggu Persetujuan Atasan)</strong>. Setelah disetujui Atasan, status kembali{' '}
-                          <strong>Aktif</strong> dengan label <strong>HARDCOPY</strong>.
+                          Dokumen yang sudah <strong>Aktif (Softcopy)</strong> akan langsung ditempatkan ke Rak/Box pilihan Anda. Status{' '}
+                          <strong>tetap Aktif</strong> (tanpa turun ke Draft) dan labelnya otomatis naik menjadi <strong>HARDCOPY</strong>.
                         </p>
                       </div>
 
@@ -1049,7 +1048,7 @@ export default function SerahTerimaPage() {
                             </>
                           ) : (
                             <>
-                              <span>Simpan Hardcopy &amp; Ajukan Atasan</span>
+                              <span>Simpan ke Box (Konfirmasi Hardcopy)</span>
                               <ArrowRight className="h-3.5 w-3.5" />
                             </>
                           )}

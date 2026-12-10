@@ -221,8 +221,8 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 ### 3.3 Pengajuan, Penyimpanan Hardcopy, dan Persetujuan Dokumen
 
 1. **Upload Softcopy (Daftar Dokumen):** PIC Arsip Aktif mengunggah berkas PDF beserta metadata dan kategori; dokumen langsung berstatus `aktif` dengan penanda **`SOFTCOPY`**.
-2. **Penyimpanan Hardcopy (Kamera Scan):** Saat berkas fisik (hardcopy) ditempatkan ke Rak/Box melalui menu **Penyimpanan Dokumen** (scan kamera QR / barcode scanner), status dokumen beralih menjadi **`menunggu_persetujuan` (`Draft · Menunggu Atasan`)** dan mengirimkan notifikasi ke Atasan Arsip Aktif unit terkait.
-3. **Persetujuan Atasan:** Atasan Arsip Aktif menyetujui (status kembali **`aktif`** selama 3 tahun dengan penanda **`HARDCOPY`**) atau menolak beserta alasan untuk diperbaiki PIC.
+2. **Konfirmasi Hardcopy dari QR (Penyimpanan Dokumen):** Saat berkas fisik dari dokumen `aktif` dipindai QR-nya dan ditempatkan ke Rak/Box di menu **Penyimpanan Dokumen**, statusnya **tetap `aktif`** (tanpa turun ke Draft) dan penandanya naik menjadi **`HARDCOPY`**.
+3. **Foto Berkas Fisik Baru via Kamera (Hardcopy Belum Pernah Upload):** Saat PIC memotret berkas fisik baru di menu **Penyimpanan Dokumen** (OCR otomatis + kemas PDF), dokumen masuk dengan status **`menunggu_persetujuan` (`Draft · Menunggu Atasan`)**. Setelah disetujui Atasan Arsip Aktif, statusnya menjadi **`aktif`** selama 3 tahun dengan penanda **`HARDCOPY`**.
 4. Menyediakan hasil akhir berupa file dokumen asli dan lembar arsip PDF (metadata, kode arsip, QR, dan riwayat singkat) yang dapat diunduh oleh yang berhak.
 
 ### 3.4 Masa Aktif dan Inaktif

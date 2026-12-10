@@ -8,10 +8,11 @@ export const dynamic = 'force-dynamic'
 
 /**
  * POST /api/dokumen/[id]/simpan-fisik
- * PIC memindai QR / barcode berkas fisik (hardcopy) di menu Penyimpanan Dokumen:
+ * PIC memindai QR / barcode berkas fisik (hardcopy) di menu Penyimpanan Dokumen (Opsi 2):
  * 1. Mengalokasikan berkas ke Box pada Rak tujuan di Master Lokasi.
- * 2. Mengubah status dokumen menjadi 'menunggu_persetujuan' (Draft Menunggu Persetujuan Atasan).
- * 3. Mengirim notifikasi ke Atasan Arsip Aktif; setelah di-approve, status kembali 'aktif' dengan label HARDCOPY.
+ * 2. Jika dokumen sudah berstatus 'aktif' (Softcopy), status TETAP 'aktif' (tanpa turun jadi Draft / tanpa approve ulang)
+ *    dan langsung naik menjadi HARDCOPY.
+ * 3. Jika dokumen berstatus 'menunggu_persetujuan' / 'ditolak', tetap diajukan sebagai 'menunggu_persetujuan' ke Atasan.
  */
 export async function POST(
   request: NextRequest,
@@ -113,17 +114,16 @@ export async function POST(
     }
 
     const nowISO = new Date().toISOString()
+    const sudahAktif = doc.status === 'aktif'
 
-    // Ubah status menjadi 'menunggu_persetujuan' (Draft Menunggu Persetujuan Atasan)
-    // dan reset disetujui_oleh agar baru berlabel HARDCOPY setelah disetujui Atasan
     const { error: upErr } = await admin
       .from('dokumen')
       .update({
-        status: 'menunggu_persetujuan',
+        status: sudahAktif ? 'aktif' : 'menunggu_persetujuan',
         boks_id: allocatedBoksId,
         lokasi_saat_ini: targetLokasiLabel,
-        disetujui_oleh: null,
-        tanggal_disetujui: null,
+        disetujui_oleh: sudahAktif ? user.id : null,
+        tanggal_disetujui: sudahAktif ? nowISO : null,
         pemegang_saat_ini: user.id,
         updated_at: nowISO,
       })
@@ -138,19 +138,25 @@ export async function POST(
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'serah_terima',
-      keterangan: `Penyimpanan fisik (Hardcopy) dipindai oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status: Draft / Menunggu Persetujuan Atasan.`,
+      keterangan: sudahAktif
+        ? `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status tetap Aktif dengan label HARDCOPY.`
+        : `Penyimpanan fisik (Hardcopy) dipindai oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status: Draft / Menunggu Persetujuan Atasan.`,
     })
 
-    await kirimNotifikasiKePeran({
-      roles: ['atasan_aktif'],
-      judul: 'Persetujuan Penyimpanan Hardcopy Dokumen',
-      isi: `${picNama} telah memindai & menyimpan berkas fisik "${doc.judul}" (${doc.kode_arsip}) di ${targetLokasiLabel}${allocatedNomorBoks ? ` Box ${allocatedNomorBoks}` : ''}. Menunggu persetujuan Atasan untuk menjadi Aktif (Hardcopy).`,
-      dokumenId: doc.id,
-    })
+    if (!sudahAktif) {
+      await kirimNotifikasiKePeran({
+        roles: ['atasan_aktif'],
+        judul: 'Persetujuan Penyimpanan Hardcopy Dokumen',
+        isi: `${picNama} telah memindai & menyimpan berkas fisik "${doc.judul}" (${doc.kode_arsip}) di ${targetLokasiLabel}${allocatedNomorBoks ? ` Box ${allocatedNomorBoks}` : ''}. Menunggu persetujuan Atasan untuk menjadi Aktif (Hardcopy).`,
+        dokumenId: doc.id,
+      })
+    }
 
     return NextResponse.json({
       success: true,
-      message: `Berkas fisik ${doc.kode_arsip} berhasil dicatat${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Draft (Menunggu Persetujuan Atasan).`,
+      message: sudahAktif
+        ? `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status tetap Aktif dengan label HARDCOPY.`
+        : `Berkas fisik ${doc.kode_arsip} berhasil dicatat${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Draft (Menunggu Persetujuan Atasan).`,
       boksNomor: allocatedNomorBoks || null,
       lokasi: targetLokasiLabel,
     })
