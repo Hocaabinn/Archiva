@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
+import { createClient } from '@/lib/supabase/client'
 import {
   RotateCcw,
   Search,
@@ -15,13 +16,16 @@ import {
 
 interface PeminjamanItem {
   id: string
+  peminjam_id: string
   status: string
+  pengembalian_diajukan_at?: string | null
   keperluan?: string | null
   tanggal_pinjam?: string | null
   dokumen?: {
     id: string
     kode_arsip: string
     judul: string
+    status?: string
     lokasi_saat_ini?: string | null
   } | null
   peminjam?: {
@@ -37,16 +41,30 @@ export default function PengembalianArsipPage() {
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [currentUserId, setCurrentUserId] = useState<string>('')
+  const [currentUserRole, setCurrentUserRole] = useState<string>('staff')
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setErrorMsg(null)
     try {
+      const supabase = createClient()
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user) {
+        setCurrentUserId(user.id)
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .single()
+        if (profile?.role) setCurrentUserRole(profile.role)
+      }
+
       const res = await fetch('/api/peminjaman')
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat daftar peminjaman.')
       const list: PeminjamanItem[] = json.data || json.peminjaman || []
-      setItems(list.filter((i) => i.status === 'dipinjam'))
+      setItems(list.filter((i) => i.status?.toLowerCase() === 'dipinjam'))
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal memuat data pengembalian arsip.')
     } finally {
@@ -81,8 +99,8 @@ export default function PengembalianArsipPage() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memproses pengembalian arsip.')
 
-      setSuccessMsg(`Arsip "${judul || id}" berhasil dikembalikan.`)
-      setItems((prev) => prev.filter((item) => item.id !== id))
+      setSuccessMsg(json.message || `Arsip "${judul || id}" berhasil diproses.`)
+      await loadData()
     } catch (err: any) {
       setErrorMsg(err?.message || 'Terjadi kesalahan saat mengembalikan arsip.')
     } finally {
@@ -170,19 +188,63 @@ export default function PengembalianArsipPage() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={processingId === item.id}
-                    onClick={() => handleKembalikan(item.id, item.dokumen?.judul)}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    {processingId === item.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    )}
-                    <span>{processingId === item.id ? 'Memproses...' : 'Kembalikan Arsip'}</span>
-                  </button>
+                  {(() => {
+                    const isBorrower = item.peminjam_id === currentUserId
+                    const isPicPengelola =
+                      (item.dokumen?.status === 'inaktif' && currentUserRole === 'pic_inaktif') ||
+                      (item.dokumen?.status === 'aktif' && currentUserRole === 'pic_aktif')
+                    const sudahAjukanKembali = Boolean(item.pengembalian_diajukan_at)
+
+                    if (!sudahAjukanKembali && isBorrower) {
+                      return (
+                        <button
+                          type="button"
+                          disabled={processingId === item.id}
+                          onClick={() => handleKembalikan(item.id, item.dokumen?.judul)}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          {processingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          )}
+                          <span>{processingId === item.id ? 'Memproses...' : 'Kembalikan Arsip'}</span>
+                        </button>
+                      )
+                    }
+
+                    if (sudahAjukanKembali && isPicPengelola) {
+                      return (
+                        <button
+                          type="button"
+                          disabled={processingId === item.id}
+                          onClick={() => handleKembalikan(item.id, item.dokumen?.judul)}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg bg-[#2F9E5B] hover:bg-[#238148] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          {processingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>{processingId === item.id ? 'Memproses...' : 'Terima & Simpan Kembali'}</span>
+                        </button>
+                      )
+                    }
+
+                    if (sudahAjukanKembali) {
+                      return (
+                        <span className="shrink-0 rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-3 py-1.5 text-xs font-semibold text-[#B45309]">
+                          Menunggu Penerimaan PIC
+                        </span>
+                      )
+                    }
+
+                    return (
+                      <span className="shrink-0 text-xs text-[#64748B]">
+                        Menunggu pengembalian dari peminjam
+                      </span>
+                    )
+                  })()}
                 </div>
               ))}
             </div>
