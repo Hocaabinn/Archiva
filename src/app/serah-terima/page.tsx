@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { bacaGambarOcrDiBrowser, buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
+import { CamScannerView } from '@/components/serah-terima/camscanner-view'
 import {
   CameraCapabilitiesInfo,
   applyCameraEnhancements,
@@ -853,23 +854,28 @@ export default function SerahTerimaPage() {
                       </button>
                     </div>
 
-                    <div className="relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
-                      <video ref={videoRef} playsInline muted className="h-64 w-full object-cover" />
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div
-                          className={`rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all ${
-                            cameraMode === 'qr' ? 'h-44 w-44 animate-pulse' : 'h-52 w-72'
-                          }`}
-                        />
+                    {cameraMode === 'qr' ? (
+                      <div className="relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
+                        <video ref={videoRef} playsInline muted className="h-64 w-full object-cover" />
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="h-44 w-44 animate-pulse rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
+                        </div>
+                        <div className="absolute bottom-2 left-0 right-0 text-center">
+                          <span className="rounded-md bg-black/70 px-3 py-1 text-[11px] font-mono text-white">
+                            Mode QR/Barcode: Arahkan ke label QR dokumen (deteksi otomatis)
+                          </span>
+                        </div>
                       </div>
-                      <div className="absolute bottom-2 left-0 right-0 text-center">
-                        <span className="rounded-md bg-black/70 px-3 py-1 text-[11px] font-mono text-white">
-                          {cameraMode === 'qr'
-                            ? 'Mode QR/Barcode: Arahkan ke label QR dokumen (deteksi otomatis)'
-                            : 'Mode Kamera Dokumen: Arahkan ke berkas fisik lalu klik Foto di bawah'}
-                        </span>
-                      </div>
-                    </div>
+                    ) : (
+                      <CamScannerView
+                        videoRef={videoRef}
+                        streamRef={streamRef}
+                        capabilities={cameraCapabilities}
+                        isOcrReading={isOcrReading}
+                        capturedCount={capturedPhotos.length}
+                        onConfirmScan={handleConfirmCamScanner}
+                      />
+                    )}
                   </div>
                 )}
 
