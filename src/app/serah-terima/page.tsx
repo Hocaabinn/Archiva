@@ -509,22 +509,22 @@ export default function SerahTerimaPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          utama: { nama: pdfFile.name, ukuran: pdfFile.size },
-          lampiran: [],
+          berkas: [{ jenis: 'utama', nama: pdfFile.name, ukuran: pdfFile.size }],
         }),
       })
-      const sesiJson = await sesiRes.json()
+      const sesiJson = await sesiRes.json().catch(() => ({}))
       if (!sesiRes.ok) throw new Error(sesiJson.error || 'Gagal menyiapkan sesi unggah.')
 
-      const upRes = await fetch(sesiJson.utama.signedUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: pdfFile,
-      })
-      if (!upRes.ok) throw new Error('Gagal mengunggah hasil foto berkas fisik ke penyimpanan.')
+      const { path: utamaPath, token: utamaToken } = sesiJson.berkas[0] as { path: string; token: string }
+      const { error: upErr } = await supabase.storage
+        .from('arsip-aktif')
+        .uploadToSignedUrl(utamaPath, utamaToken, pdfFile, {
+          contentType: 'application/pdf',
+        })
+      if (upErr) throw new Error(`Gagal mengunggah hasil foto berkas fisik: ${upErr.message}`)
 
       const fd = new FormData()
-      fd.set('utama_path', sesiJson.utama.path)
+      fd.set('utama_path', utamaPath)
       fd.set('judul', newDocForm.judul.trim())
       fd.set('kategori_id', newDocForm.kategoriId)
       fd.set('tanggal_dokumen', newDocForm.tanggalDokumen)
