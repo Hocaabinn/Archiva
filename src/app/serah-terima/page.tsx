@@ -1266,9 +1266,9 @@ export default function SerahTerimaPage() {
                       <th className="py-3 px-3 w-12 text-center">No.</th>
                       <th className="py-3 px-3">Tanggal</th>
                       <th className="py-3 px-3">Kode Arsip &amp; Judul</th>
-                      <th className="py-3 px-3">Pihak Penyerah</th>
-                      <th className="py-3 px-3">Pihak Penerima</th>
-                      <th className="py-3 px-3">Lokasi Baru</th>
+                      <th className="py-3 px-3">Petugas</th>
+                      <th className="py-3 px-3">Asal / Sumber</th>
+                      <th className="py-3 px-3">Lokasi Rak &amp; Box</th>
                       <th className="py-3 px-3 text-right">Status</th>
                     </tr>
                   </thead>
@@ -1279,11 +1279,11 @@ export default function SerahTerimaPage() {
                           {idx + 1}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap text-[#64748B]">
-                          {new Date(item.tanggal_serah).toLocaleDateString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
+                          {(() => {
+                            const d = new Date(item.tanggal_serah)
+                            if (Number.isNaN(d.getTime())) return '-'
+                            return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+                          })()}
                         </td>
                         <td className="py-3 px-3">
                           <Link
@@ -1298,11 +1298,10 @@ export default function SerahTerimaPage() {
                         </td>
                         <td className="py-3 px-3 text-[#111827]">
                           <span className="font-medium block">{item.penyerah?.nama_lengkap || '-'}</span>
-                          <span className="text-[10px] text-[#64748B]">{item.dari_lokasi}</span>
+                          <span className="text-[10px] text-[#64748B]">{item.penyerah?.jabatan || 'PIC Arsip'}</span>
                         </td>
-                        <td className="py-3 px-3 text-[#111827]">
-                          <span className="font-medium block">{item.penerima?.nama_lengkap || '-'}</span>
-                          <span className="text-[10px] text-[#64748B]">{item.penerima?.jabatan}</span>
+                        <td className="py-3 px-3 text-[#4B5E76]">
+                          <span className="block">{item.dari_lokasi || '-'}</span>
                         </td>
                         <td className="py-3 px-3 text-[#4B5E76] whitespace-nowrap">
                           {item.ke_lokasi}

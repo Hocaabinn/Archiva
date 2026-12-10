@@ -134,6 +134,20 @@ export async function POST(
     }
 
     const picNama = profile.nama_lengkap || profile.email || 'PIC Arsip'
+    const keLokasiLengkap = `${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}`
+
+    await admin.from('serah_terima').insert({
+      dokumen_id: doc.id,
+      dari_user_id: user.id,
+      ke_user_id: user.id,
+      dari_lokasi: doc.lokasi_saat_ini || 'Softcopy (Belum Masuk Box)',
+      ke_lokasi: keLokasiLengkap,
+      status_serah: 'Diterima',
+      tanggal_serah: nowISO,
+      tanggal_terima: nowISO,
+      keterangan: `PENYIMPANAN_HARDCOPY | ${catatan || 'Konfirmasi penyimpanan fisik ke Box'}`,
+    })
+
     await catatLogAktivitas({
       dokumen_id: doc.id,
       user_id: user.id,

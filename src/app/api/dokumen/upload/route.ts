@@ -388,6 +388,24 @@ export async function POST(request: NextRequest) {
       postInsertTasks.push(simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi))
     }
 
+    if (isHardcopyKamera) {
+      postInsertTasks.push(
+        Promise.resolve(
+          adminClient.from('serah_terima').insert({
+            dokumen_id: newDoc.id,
+            dari_user_id: user.id,
+            ke_user_id: user.id,
+            dari_lokasi: 'Kamera Dokumen (Hardcopy Baru)',
+            ke_lokasi: `${lokasiFisikFinal} (Box ${allocatedBoks.nomor_boks})`,
+            status_serah: 'Diterima',
+            tanggal_serah: nowISO,
+            tanggal_terima: nowISO,
+            keterangan: `PENYIMPANAN_HARDCOPY | Foto kamera berkas fisik baru -> Draft Menunggu Atasan`,
+          })
+        )
+      )
+    }
+
     for (const lamp of lampiranInfo) {
       postInsertTasks.push(
         (async () => {
