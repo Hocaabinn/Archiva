@@ -287,10 +287,10 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
       ],
     },
     {
-      label: 'Peminjaman Inaktif',
+      label: 'Peminjaman Arsip',
       href: '/peminjaman',
       icon: BookOpenCheck,
-      roles: ['pic_inaktif', 'atasan_inaktif'],
+      roles: ['pic_inaktif', 'atasan_inaktif', 'atasan_aktif'],
     },
     {
       label: 'Peminjam',
