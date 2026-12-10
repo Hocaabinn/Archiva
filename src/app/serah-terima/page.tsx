@@ -930,12 +930,12 @@ export default function SerahTerimaPage() {
                   </div>
                 </form>
 
-                {/* Pesan Kesalahan Scan */}
+                {/* Pesan Kesalahan Scan / Simpan */}
                 {scanError && (
                   <div className="mt-5 rounded-lg border-l-4 border-[#B42318] bg-[#FEF3F2] p-4 text-xs text-[#B42318] flex items-start gap-3">
                     <XCircle className="h-5 w-5 shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-semibold">Dokumen Tidak Dapat Diserahterimakan</p>
+                      <p className="font-semibold">Gagal Memproses Penyimpanan Dokumen</p>
                       <p className="mt-0.5 leading-relaxed">{scanError}</p>
                     </div>
                   </div>
@@ -1175,6 +1175,13 @@ export default function SerahTerimaPage() {
                       required
                       label="LOKASI RAK PENYIMPANAN HARDCOPY (MASTER LOKASI)"
                     />
+
+                    {scanError && (
+                      <div className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs text-[#B42318] flex items-start gap-2">
+                        <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                        <span>{scanError}</span>
+                      </div>
+                    )}
 
                     <div className="pt-2 flex items-center justify-between border-t border-[#ECEEF5]">
                       <button
