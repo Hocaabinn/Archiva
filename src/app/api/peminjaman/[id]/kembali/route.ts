@@ -97,8 +97,8 @@ export async function POST(
     const userNama = profile?.nama_lengkap || profile?.nama || user.email || 'Pengguna'
     const nowIso = new Date().toISOString()
 
-    // LANGKAH 1: Peminjam mengklik "Kembalikan Berkas" -> menunggu penerimaan PIC
-    if (isBorrower && !loan.pengembalian_diajukan_at) {
+    // LANGKAH 1: Peminjam (staff) mengklik "Kembalikan Berkas" -> menunggu penerimaan PIC
+    if (isBorrower && profile?.role === 'staff' && !loan.pengembalian_diajukan_at) {
       const { data: updatedLoan, error: upError } = await admin
         .from('peminjaman')
         .update({
