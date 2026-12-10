@@ -207,7 +207,7 @@ export default function PengembalianArsipPage() {
                       (item.dokumen?.status === 'aktif' && currentUserRole === 'pic_aktif')
                     const sudahAjukanKembali = Boolean(item.pengembalian_diajukan_at)
 
-                    if (!sudahAjukanKembali && isBorrower) {
+                    if (!sudahAjukanKembali && isBorrower && currentUserRole === 'staff') {
                       return (
                         <button
                           type="button"
