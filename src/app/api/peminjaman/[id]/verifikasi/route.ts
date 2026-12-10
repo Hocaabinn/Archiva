@@ -79,11 +79,14 @@ export async function POST(
 
     const aktorNama = profile.nama_lengkap || profile.nama || user.email || 'Petugas'
     const doc = Array.isArray(loan.dokumen) ? loan.dokumen[0] : loan.dokumen
-    const isAtasan = profile.role === 'atasan_aktif' || profile.role === 'atasan_inaktif' || profile.role === 'superadmin'
-    const isPenyerah =
-      profile.role === 'pic_inaktif' ||
+    const isAtasan =
       profile.role === 'superadmin' ||
-      (doc?.status === 'aktif' && profile.role === 'pic_aktif')
+      (doc?.status === 'aktif' && profile.role === 'atasan_aktif') ||
+      (doc?.status === 'inaktif' && profile.role === 'atasan_inaktif')
+    const isPenyerah =
+      profile.role === 'superadmin' ||
+      (doc?.status === 'aktif' && profile.role === 'pic_aktif') ||
+      (doc?.status === 'inaktif' && profile.role === 'pic_inaktif')
 
     // TAHAP 1A: PERSETUJUAN ATASAN
     if (aksi === 'setujui_atasan') {
@@ -117,7 +120,7 @@ export async function POST(
       })
 
       await kirimNotifikasiKePeran({
-        roles: doc?.status === 'aktif' ? ['pic_aktif', 'pic_inaktif'] : ['pic_inaktif'],
+        roles: doc?.status === 'aktif' ? ['pic_aktif'] : ['pic_inaktif'],
         judul: 'Peminjaman Disetujui Atasan — Siap Diserahkan',
         isi: `Atasan (${aktorNama}) menyetujui peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}). Silakan serahkan berkas fisik dan terbitkan Berita Acara.`,
         dokumenId: loan.dokumen_id,
