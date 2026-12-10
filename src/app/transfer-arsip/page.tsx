@@ -330,7 +330,7 @@ function TransferArsipContent() {
       const { default: writeXlsxFile } = await import('write-excel-file/browser')
       const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
         { judul: 'No.', lebar: 6, tengah: true },
-        { judul: 'Kode Arsip & Judul', lebar: 54 },
+        { judul: 'Judul Arsip Dokumen', lebar: 54 },
         { judul: 'Kategori & Lembar', lebar: 20, tengah: true },
         { judul: 'Tanggal Dokumen', lebar: 24, tengah: true },
         { judul: 'Sisa Retensi', lebar: 20, tengah: true },
@@ -650,7 +650,7 @@ function TransferArsipContent() {
                       className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
                     />
                   </th>
-                  <th className="bg-[#F7F8FC] py-3 px-4">Kode Arsip &amp; Judul</th>
+                  <th className="bg-[#F7F8FC] py-3 px-4">Judul Arsip Dokumen</th>
                   <th className="bg-[#F7F8FC] py-3 px-4">
                     <FilterKolom label="Kategori & Lembar" aktif={filterKategori !== 'semua' || sortBy === 'lembar_banyak' || sortBy === 'lembar_sedikit'}>
                       <label className="block font-semibold">Kategori</label>

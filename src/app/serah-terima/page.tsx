@@ -1265,7 +1265,7 @@ export default function SerahTerimaPage() {
                     <tr className="border-b border-[#CBD7E3] bg-[#F8FAFC] text-[#1E3A5F] font-semibold uppercase tracking-wider text-[11px]">
                       <th className="py-3 px-3 w-12 text-center">No.</th>
                       <th className="py-3 px-3">Tanggal</th>
-                      <th className="py-3 px-3">Kode Arsip &amp; Judul</th>
+                      <th className="py-3 px-3">Judul Arsip Dokumen</th>
                       <th className="py-3 px-3">Petugas</th>
                       <th className="py-3 px-3">Asal / Sumber</th>
                       <th className="py-3 px-3">Lokasi Rak &amp; Box</th>
