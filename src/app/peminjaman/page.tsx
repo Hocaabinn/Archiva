@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo, Suspense } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams, usePathname } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
@@ -25,6 +25,9 @@ import {
   Hourglass,
   Download,
   ShieldCheck,
+  Filter,
+  ArrowUpDown,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -103,9 +106,53 @@ function PeminjamanContent() {
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-  // Filter & Search State
+  // Filter, Sort & Search State
   const [filterStatus, setFilterStatus] = useState<string>('semua')
+  const [filterPeminjam, setFilterPeminjam] = useState<string>('semua')
+  const [filterTanggalDari, setFilterTanggalDari] = useState<string>('')
+  const [filterTanggalSampai, setFilterTanggalSampai] = useState<string>('')
+  const [sortBy, setSortBy] = useState<'terbaru' | 'terlama' | 'judul_asc' | 'judul_desc'>('terbaru')
+  const [openHeaderFilter, setOpenHeaderFilter] = useState<'peminjam' | 'tanggal' | 'status' | null>(null)
+  const [filterPopoverPos, setFilterPopoverPos] = useState<{ top: number; left: number } | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const [searchQuery, setSearchQuery] = useState<string>('')
+
+  const toggleHeaderFilter = (
+    key: 'peminjam' | 'tanggal' | 'status',
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (openHeaderFilter === key) {
+      setOpenHeaderFilter(null)
+      setFilterPopoverPos(null)
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 280 : rect.left
+    setFilterPopoverPos({
+      top: rect.bottom + 6,
+      left: Math.max(12, Math.min(rect.left, maxLeft)),
+    })
+    setOpenHeaderFilter(key)
+  }
+
+  useEffect(() => {
+    if (!openHeaderFilter) return
+    const handleOutside = (e: MouseEvent) => {
+      if (popoverRef.current && popoverRef.current.contains(e.target as Node)) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('[data-header-filter-btn="true"]')) return
+      setOpenHeaderFilter(null)
+    }
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenHeaderFilter(null)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [openHeaderFilter])
 
   // Modal Ajukan Peminjaman
   const [isAjukanModalOpen, setIsAjukanModalOpen] = useState(false)
@@ -344,12 +391,39 @@ function PeminjamanContent() {
     }
   }
 
-  // Filtered Loans
+  // Daftar peminjam unik untuk filter kolom Peminjam
+  const peminjamOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    loans.forEach((l) => {
+      const nama = l.peminjam?.nama_lengkap || l.peminjam?.email
+      if (l.peminjam_id && nama) map.set(l.peminjam_id, nama)
+    })
+    return Array.from(map.entries()).map(([id, nama]) => ({ id, nama }))
+  }, [loans])
+
+  // Filtered & Sorted Loans
   const filteredLoans = useMemo(() => {
-    return loans.filter((item) => {
-      // Filter status tab
-      if (filterStatus !== 'semua' && item.status.toLowerCase() !== filterStatus.toLowerCase()) {
+    const list = loans.filter((item) => {
+      // Filter status (dari header tabel)
+      if (filterStatus !== 'semua') {
+        if (filterStatus === 'menunggu_penerimaan_pic') {
+          if (!(item.status === 'Dipinjam' && item.pengembalian_diajukan_at)) return false
+        } else if (item.status.toLowerCase() !== filterStatus.toLowerCase()) {
+          return false
+        }
+      }
+
+      // Filter peminjam
+      if (filterPeminjam !== 'semua' && item.peminjam_id !== filterPeminjam) {
         return false
+      }
+
+      // Filter rentang tanggal pinjam
+      if (filterTanggalDari || filterTanggalSampai) {
+        const rawDate = item.tanggal_pinjam || item.created_at
+        const ymd = rawDate ? new Date(rawDate).toISOString().slice(0, 10) : ''
+        if (filterTanggalDari && ymd < filterTanggalDari) return false
+        if (filterTanggalSampai && ymd > filterTanggalSampai) return false
       }
 
       // Filter search query
@@ -366,7 +440,86 @@ function PeminjamanContent() {
 
       return true
     })
-  }, [loans, filterStatus, searchQuery])
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'judul_asc') {
+        return (a.dokumen?.judul || '').localeCompare(b.dokumen?.judul || '', 'id')
+      }
+      if (sortBy === 'judul_desc') {
+        return (b.dokumen?.judul || '').localeCompare(a.dokumen?.judul || '', 'id')
+      }
+      const ta = new Date(a.tanggal_pinjam || a.created_at).getTime()
+      const tb = new Date(b.tanggal_pinjam || b.created_at).getTime()
+      return sortBy === 'terlama' ? ta - tb : tb - ta
+    })
+  }, [loans, filterStatus, filterPeminjam, filterTanggalDari, filterTanggalSampai, sortBy, searchQuery])
+
+  const exportExcel = async () => {
+    try {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+      const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
+        { judul: 'No.', lebar: 6, tengah: true },
+        { judul: 'Kode Arsip', lebar: 28, tengah: true },
+        { judul: 'Judul Dokumen', lebar: 40 },
+        { judul: 'Lokasi Penyimpanan', lebar: 32 },
+        { judul: 'Peminjam', lebar: 24 },
+        { judul: 'Email Peminjam', lebar: 26 },
+        { judul: 'Keperluan', lebar: 34 },
+        { judul: 'Tanggal Pinjam', lebar: 16, tengah: true },
+        { judul: 'Tanggal Kembali', lebar: 16, tengah: true },
+        { judul: 'Status', lebar: 24, tengah: true },
+      ]
+      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+      const kepala = kolom.map((k) => ({
+        ...garis,
+        type: String,
+        value: k.judul,
+        fontWeight: 'bold' as const,
+        backgroundColor: '#DBEAFE',
+        align: 'center' as const,
+        alignVertical: 'center' as const,
+      }))
+      const baris = filteredLoans.map((loan, i) => {
+        const statusLabel =
+          loan.status === 'Dipinjam' && loan.pengembalian_diajukan_at
+            ? 'Menunggu Penerimaan PIC'
+            : loan.status
+        const values = [
+          i + 1,
+          loan.dokumen?.kode_arsip || '-',
+          loan.dokumen?.judul || 'Dokumen telah dihapus',
+          loan.dokumen?.lokasi_saat_ini || '-',
+          loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna',
+          loan.peminjam?.email || '-',
+          loan.keperluan || '-',
+          formatDate(loan.tanggal_pinjam) || '-',
+          formatDate(loan.tanggal_kembali) || 'Belum kembali',
+          statusLabel,
+        ]
+        return values.map((value, c) => {
+          const gaya = {
+            ...garis,
+            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
+            alignVertical: 'top' as const,
+          }
+          return typeof value === 'number'
+            ? { ...gaya, type: Number, value }
+            : { ...gaya, type: String, value }
+        })
+      })
+      const today = new Date().toISOString().slice(0, 10)
+      await writeXlsxFile([kepala, ...baris], {
+        columns: kolom.map((k) => ({ width: k.lebar })),
+        sheet: 'Peminjaman Arsip',
+        stickyRowsCount: 1,
+        orientation: 'landscape',
+      }).toFile(`peminjaman-arsip-${today}.xlsx`)
+      showToast('success', `Berhasil mengunduh ${filteredLoans.length} data peminjaman ke Excel.`)
+    } catch (err) {
+      console.error('Gagal membuat Excel peminjaman:', err)
+      showToast('error', 'Gagal mengekspor data peminjaman ke Excel.')
+    }
+  }
 
   const isPicArsip = currentUserRole === 'pic_inaktif'
   const isAtasanApprover =
@@ -384,7 +537,7 @@ function PeminjamanContent() {
   const statusTabs = [
     { id: 'semua', label: 'Semua' },
     { id: 'diajukan', label: 'Diajukan' },
-    { id: 'disetujui', label: 'Siap Dipinjamkan' },
+    { id: 'disetujui', label: 'Disetujui' },
     { id: 'dipinjam', label: 'Dipinjam' },
     { id: 'dikembalikan', label: 'Dikembalikan' },
     { id: 'ditolak', label: 'Ditolak' },
@@ -392,7 +545,7 @@ function PeminjamanContent() {
 
   const formatDate = (value?: string) =>
     value
-      ? new Date(value).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+      ? new Date(value).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
       : null
 
   const cardClass = 'bg-white rounded-xl border border-[#ECEEF5] shadow-[0_1px_2px_rgba(16,24,40,0.04)]'
@@ -408,11 +561,10 @@ function PeminjamanContent() {
     }
     const s = STATUS_STYLE[status] || STATUS_STYLE.Diajukan
     const Icon = s.icon
-    const label = status === 'Disetujui' ? 'Siap Dipinjamkan' : status
     return (
       <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${s.className}`}>
         <Icon className="h-3.5 w-3.5" />
-        {label}
+        {status}
       </span>
     )
   }
@@ -438,19 +590,19 @@ function PeminjamanContent() {
             type="button"
             onClick={() => handleAtasanApproveLoan(loan.id)}
             disabled={busy}
-            className={`inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
           >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-            Setujui Atasan
+            {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+            <span>Setujui Atasan</span>
           </button>
           <button
             type="button"
             onClick={() => setRejectingLoan(loan)}
             disabled={busy}
-            className={`inline-flex items-center gap-1 rounded-lg border border-[#F5C2C2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#D64545] transition-colors hover:bg-[#FDECEC] disabled:opacity-50 cursor-pointer ${w}`}
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#F5C2C2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#D64545] transition-colors hover:bg-[#FDECEC] disabled:opacity-50 cursor-pointer ${w}`}
           >
-            <XCircle className="h-3.5 w-3.5" />
-            Tolak
+            <XCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>Tolak</span>
           </button>
         </div>
       )
@@ -458,28 +610,28 @@ function PeminjamanContent() {
 
     if (loan.status === 'Disetujui') {
       return (
-        <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
+        <div className={`flex items-center justify-end gap-1.5 ${fullWidth ? 'w-full flex-wrap' : ''}`}>
           <a
             href={`/api/peminjaman/${loan.id}/ba-pdf`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
           >
-            <Download className="h-3.5 w-3.5" />
-            BA Pinjam (PDF)
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>BA Pinjam (PDF)</span>
           </a>
           {canHandover ? (
             <button
               type="button"
               onClick={() => handleHandoverLoan(loan.id)}
               disabled={busy}
-              className={`inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
             >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-              Serahkan Berkas
+              {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
+              <span>Serahkan Berkas</span>
             </button>
           ) : (
-            <span className="text-xs text-[#137333]">Menunggu penyerahan PIC</span>
+            <span className="whitespace-nowrap text-xs text-[#137333]">Menunggu penyerahan PIC</span>
           )}
         </div>
       )
@@ -488,43 +640,43 @@ function PeminjamanContent() {
     if (loan.status === 'Dipinjam') {
       const sudahAjukanKembali = Boolean(loan.pengembalian_diajukan_at)
       return (
-        <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
+        <div className={`flex items-center justify-end gap-1.5 ${fullWidth ? 'w-full flex-wrap' : ''}`}>
           <a
             href={`/api/peminjaman/${loan.id}/ba-pdf`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
           >
-            <Download className="h-3.5 w-3.5" />
-            BA Pinjam (PDF)
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>BA Pinjam (PDF)</span>
           </a>
           {!sudahAjukanKembali && isBorrower && (
             <button
               type="button"
               onClick={() => handleReturnLoan(loan.id, false)}
               disabled={busy}
-              className={`inline-flex items-center gap-1 rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-              Kembalikan Berkas
+              {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5 shrink-0" />}
+              <span>Kembalikan Berkas</span>
             </button>
           )}
           {!sudahAjukanKembali && !isBorrower && (
-            <span className="text-xs text-[#64748B]">Dipinjam user</span>
+            <span className="whitespace-nowrap text-xs text-[#64748B]">Dipinjam user</span>
           )}
           {sudahAjukanKembali && isPicPengelola && (
             <button
               type="button"
               onClick={() => handleReturnLoan(loan.id, true)}
               disabled={busy}
-              className={`inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
             >
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-              Terima &amp; Simpan Kembali
+              {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+              <span>Terima &amp; Simpan Kembali</span>
             </button>
           )}
           {sudahAjukanKembali && !isPicPengelola && (
-            <span className="text-xs font-medium text-[#B45309]">Menunggu penerimaan PIC</span>
+            <span className="whitespace-nowrap text-xs font-medium text-[#B45309]">Menunggu penerimaan PIC</span>
           )}
         </div>
       )
@@ -532,24 +684,24 @@ function PeminjamanContent() {
 
     if (loan.status === 'Dikembalikan') {
       return (
-        <div className={`flex flex-wrap items-center justify-end gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
+        <div className={`flex items-center justify-end gap-1.5 ${fullWidth ? 'w-full flex-wrap' : ''}`}>
           <a
             href={`/api/peminjaman/${loan.id}/ba-pdf`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5163] hover:bg-[#F7F8FC]"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5163] hover:bg-[#F7F8FC]"
           >
-            <Download className="h-3.5 w-3.5" />
-            BA Pinjam
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>BA Pinjam</span>
           </a>
           <a
             href={`/api/peminjaman/${loan.id}/ba-pdf?jenis=pengembalian`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-2.5 py-1.5 text-xs font-semibold text-[#137333] hover:bg-[#D1FAE5]"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-2.5 py-1.5 text-xs font-semibold text-[#137333] hover:bg-[#D1FAE5]"
           >
-            <Download className="h-3.5 w-3.5" />
-            BA Kembali
+            <Download className="h-3.5 w-3.5 shrink-0" />
+            <span>BA Kembali</span>
           </a>
         </div>
       )
@@ -564,7 +716,7 @@ function PeminjamanContent() {
 
   return (
     <AppLayout>
-      <div className="mx-auto max-w-7xl space-y-6 pb-16">
+      <div className="w-full space-y-6 pb-16">
         {/* Toast Notifikasi */}
         {toast && (
           <div
@@ -586,69 +738,84 @@ function PeminjamanContent() {
           </div>
         )}
 
-        {/* Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-[#1F2333] sm:text-[28px]">
-              {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
-                ? 'Peminjaman Arsip'
-                : 'Peminjaman Dokumen Arsip'}
-            </h1>
-            <p className="mt-1 text-sm text-[#4B5163]">
-              Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsAjukanModalOpen(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#2A92D6] active:scale-[0.98] sm:w-auto sm:py-2"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Ajukan Peminjaman</span>
-          </button>
-        </div>
-
-        {/* Kartu ringkasan */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {[
-            {
-              label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Total Pengajuan Saya' : 'Total Peminjaman',
-              value: counts.semua,
-              color: 'text-[#1F2333]',
-              bar: 'bg-[#3BA4E8]',
-            },
-            {
-              label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Menunggu Persetujuan' : 'Menunggu Verifikasi',
-              value: counts.diajukan,
-              color: 'text-[#B06000]',
-              bar: 'bg-[#FBBC04]',
-            },
-            {
-              label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Sedang Saya Pinjam' : 'Sedang Dipinjam',
-              value: counts.dipinjam,
-              color: 'text-[#1E86C8]',
-              bar: 'bg-[#7CC4F2]',
-            },
-            { label: 'Sudah Dikembalikan', value: counts.dikembalikan, color: 'text-[#137333]', bar: 'bg-[#34A853]' },
-          ].map((s) => (
-            <div
-              key={s.label}
-              className="relative overflow-hidden rounded-2xl border border-[#ECEEF5] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all hover:shadow-sm sm:p-5"
-            >
-              <span className={`absolute bottom-0 left-0 top-0 w-1 ${s.bar}`} />
-              <p className="truncate text-xs font-medium text-[#64748B] sm:text-sm">{s.label}</p>
-              <p className={`mt-1.5 text-2xl font-bold tracking-tight sm:mt-2 sm:text-[28px] ${s.color}`}>
-                {loading ? '–' : s.value}
+        {/* Bagian Atas Sticky (Freeze): Header + Kartu Ringkasan */}
+        <div className="sticky top-0 z-20 -mx-2 space-y-4 bg-[#F7F8FC]/95 px-2 pt-1 pb-3 backdrop-blur-xs">
+          {/* Header */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold tracking-tight text-[#1F2333] sm:text-[28px]">
+                {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
+                  ? 'Peminjaman Arsip'
+                  : 'Peminjaman Dokumen Arsip'}
+              </h1>
+              <p className="mt-1 text-sm text-[#4B5163]">
+                Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.
               </p>
             </div>
-          ))}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <button
+                type="button"
+                onClick={exportExcel}
+                disabled={loading || filteredLoans.length === 0}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#BBF7D0] bg-white px-4 py-2.5 text-sm font-semibold text-[#15803D] shadow-xs transition-all hover:bg-[#F0FDF4] disabled:opacity-50 sm:w-auto sm:py-2 cursor-pointer"
+                title="Unduh tabel sesuai filter sebagai Excel (.xlsx)"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                <span>Download Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAjukanModalOpen(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#2A92D6] active:scale-[0.98] sm:w-auto sm:py-2 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Ajukan Peminjaman</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Kartu ringkasan */}
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            {[
+              {
+                label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Total Pengajuan Saya' : 'Total Peminjaman',
+                value: counts.semua,
+                color: 'text-[#1F2333]',
+                bar: 'bg-[#3BA4E8]',
+              },
+              {
+                label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Menunggu Persetujuan' : 'Menunggu Verifikasi',
+                value: counts.diajukan,
+                color: 'text-[#B06000]',
+                bar: 'bg-[#FBBC04]',
+              },
+              {
+                label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Sedang Saya Pinjam' : 'Sedang Dipinjam',
+                value: counts.dipinjam,
+                color: 'text-[#1E86C8]',
+                bar: 'bg-[#7CC4F2]',
+              },
+              { label: 'Sudah Dikembalikan', value: counts.dikembalikan, color: 'text-[#137333]', bar: 'bg-[#34A853]' },
+            ].map((s) => (
+              <div
+                key={s.label}
+                className="relative overflow-hidden rounded-2xl border border-[#ECEEF5] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all hover:shadow-sm sm:p-5"
+              >
+                <span className={`absolute bottom-0 left-0 top-0 w-1 ${s.bar}`} />
+                <p className="truncate text-xs font-medium text-[#64748B] sm:text-sm">{s.label}</p>
+                <p className={`mt-1.5 text-2xl font-bold tracking-tight sm:mt-2 sm:text-[28px] ${s.color}`}>
+                  {loading ? '–' : s.value}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Daftar */}
         <div className={cardClass}>
-          {/* Toolbar */}
-          <div className="space-y-4 border-b border-[#ECEEF5] p-4 sm:p-5">
-            <div className="relative">
+          {/* Toolbar pencarian */}
+          <div className="flex flex-col gap-3 border-b border-[#ECEEF5] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div className="relative flex-1">
               <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9AA0B2]" />
               <input
                 type="text"
@@ -667,29 +834,23 @@ function PeminjamanContent() {
                 </button>
               )}
             </div>
-
-            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-              {statusTabs.map((tab) => {
-                const active = filterStatus === tab.id
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setFilterStatus(tab.id)}
-                    className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                      active
-                        ? 'bg-[#3BA4E8] text-white'
-                        : 'bg-[#F4F5FA] text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1E86C8]'
-                    }`}
-                  >
-                    {tab.label}
-                    <span className={`rounded-md px-1.5 text-xs ${active ? 'bg-white/25' : 'bg-white text-[#6B7185]'}`}>
-                      {counts[tab.id] ?? 0}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            {(filterStatus !== 'semua' || filterPeminjam !== 'semua' || filterTanggalDari || filterTanggalSampai || sortBy !== 'terbaru') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterStatus('semua')
+                  setFilterPeminjam('semua')
+                  setFilterTanggalDari('')
+                  setFilterTanggalSampai('')
+                  setSortBy('terbaru')
+                  setOpenHeaderFilter(null)
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+                Reset Filter Tabel ({filteredLoans.length}/{loans.length})
+              </button>
+            )}
           </div>
 
           {/* Konten */}
@@ -718,50 +879,105 @@ function PeminjamanContent() {
           ) : (
             <>
               {/* Tabel (desktop) */}
-              <div className="hidden overflow-x-auto lg:block">
+              <div className="hidden max-h-[62vh] overflow-auto lg:block">
                 <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[#ECEEF5] bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-                      <th className="px-5 py-3">Dokumen Arsip</th>
-                      <th className="px-5 py-3">Peminjam</th>
-                      <th className="px-5 py-3">Keperluan</th>
-                      <th className="px-5 py-3">Tanggal</th>
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Aksi</th>
+                  <thead className="sticky top-0 z-10 bg-[#F8FAFC] shadow-[0_1px_0_#ECEEF5]">
+                    <tr className="border-b border-[#ECEEF5] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+                      <th className="w-12 px-3 py-3 text-center whitespace-nowrap">No</th>
+                      <th className="px-4 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSortBy((prev) => (prev === 'judul_asc' ? 'judul_desc' : 'judul_asc'))}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Urutkan berdasarkan judul dokumen"
+                        >
+                          <span>DOKUMEN ARSIP</span>
+                          <ArrowUpDown className={`h-3.5 w-3.5 ${sortBy === 'judul_asc' || sortBy === 'judul_desc' ? 'text-[#1E86C8]' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 whitespace-nowrap">Lokasi</th>
+                      <th className="px-4 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('peminjam', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Filter peminjam"
+                        >
+                          <span>PEMINJAM</span>
+                          <Filter className={`h-3.5 w-3.5 ${filterPeminjam !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 whitespace-nowrap">Keperluan</th>
+                      <th className="px-4 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('tanggal', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Filter & urutkan tanggal pinjam"
+                        >
+                          <span>TANGGAL PINJAM</span>
+                          <Filter className={`h-3.5 w-3.5 ${filterTanggalDari || filterTanggalSampai || sortBy === 'terlama' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 whitespace-nowrap">Tanggal Kembali</th>
+                      <th className="px-4 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('status', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Filter status peminjaman"
+                        >
+                          <span>STATUS</span>
+                          <Filter className={`h-3.5 w-3.5 ${filterStatus !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECEEF5]">
-                    {filteredLoans.map((loan) => {
+                    {filteredLoans.map((loan, idx) => {
                       const doc = loan.dokumen
                       return (
                         <tr key={loan.id} className="align-top transition-colors hover:bg-[#F7FBFE]">
-                          <td className="max-w-xs px-5 py-4">
+                          <td className="px-3 py-3.5 text-center font-mono text-xs font-semibold text-[#64748B]">
+                            {idx + 1}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
                             {doc ? (
                               <div className="min-w-0">
                                 <Link
                                   href={`/dokumen/${doc.id}`}
-                                  className="group inline-flex items-start gap-1 font-semibold leading-snug text-[#1F2333] hover:text-[#1E86C8]"
+                                  className="group inline-flex items-center gap-1 font-semibold text-[#1F2333] hover:text-[#1E86C8]"
                                 >
-                                  <span className="line-clamp-2">{doc.judul}</span>
-                                  <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9AA0B2] group-hover:text-[#1E86C8]" />
+                                  <span>{doc.judul}</span>
+                                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9AA0B2] group-hover:text-[#1E86C8]" />
                                 </Link>
-                                <KodeArsip kode={doc.kode_arsip} className="block mt-1 font-mono text-xs text-[#1E86C8]" />
-                                <p className="mt-1 flex items-center gap-1 text-xs text-[#8A90A2]">
-                                  <MapPin className="h-3 w-3 text-[#3BA4E8]" />
-                                  {doc.lokasi_saat_ini || 'Gudang Inaktif'}
-                                </p>
+                                <KodeArsip kode={doc.kode_arsip} className="block mt-1 whitespace-nowrap font-mono text-xs text-[#1E86C8]" />
                               </div>
                             ) : (
                               <span className="text-xs italic text-[#D64545]">Dokumen telah dihapus</span>
                             )}
                           </td>
-                          <td className="px-5 py-4">
-                            <div className="flex items-start gap-2.5">
+                          <td className="px-4 py-3.5 whitespace-nowrap text-xs text-[#4B5163]">
+                            {doc ? (
+                              <p className="inline-flex items-center gap-1.5">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#3BA4E8]" />
+                                <span>{doc.lokasi_saat_ini || 'Gudang Inaktif'}</span>
+                              </p>
+                            ) : (
+                              <span className="text-[#9AA0B2]">-</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2.5">
                               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EAF5FD] text-xs font-semibold text-[#1E86C8]">
                                 {initials(loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'P')}
                               </span>
                               <div className="min-w-0">
-                                <p className="truncate font-medium text-[#1F2333]">
+                                <p className="font-medium text-[#1F2333]">
                                   {loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna'}
                                 </p>
                                 {(loan.peminjam?.jabatan || loan.peminjam?.nomor_pegawai) && (
@@ -771,23 +987,17 @@ function PeminjamanContent() {
                                     {loan.peminjam?.nomor_pegawai ? `NIP ${loan.peminjam.nomor_pegawai}` : ''}
                                   </p>
                                 )}
-                                <p className="truncate text-xs text-[#9AA0B2]">{loan.peminjam?.email}</p>
+                                <p className="text-xs text-[#9AA0B2]">{loan.peminjam?.email}</p>
                               </div>
                             </div>
                           </td>
-                          <td className="max-w-xs px-5 py-4 text-[#4B5163]">
-                            <p className="line-clamp-3 leading-relaxed">{loan.keperluan}</p>
+                          <td className="px-4 py-3.5 whitespace-nowrap text-[#4B5163]">
+                            <p>{loan.keperluan}</p>
                           </td>
-                          <td className="whitespace-nowrap px-5 py-4 text-xs">
+                          <td className="whitespace-nowrap px-4 py-3.5 text-xs">
                             <p className="flex items-center gap-1.5 text-[#4B5163]">
                               <Calendar className="h-3.5 w-3.5 text-[#3BA4E8]" />
                               <span className="font-medium text-[#1F2333]">{formatDate(loan.tanggal_pinjam) || '-'}</span>
-                            </p>
-                            <p className="mt-1.5 flex items-center gap-1.5">
-                              <RotateCcw className="h-3.5 w-3.5 text-[#9AA0B2]" />
-                              <span className={loan.tanggal_kembali ? 'font-medium text-[#137333]' : 'text-[#9AA0B2]'}>
-                                {formatDate(loan.tanggal_kembali) || 'Belum kembali'}
-                              </span>
                             </p>
                             {loan.pic_inaktif && (
                               <p className="mt-1.5 flex items-center gap-1.5 text-[#8A90A2]">
@@ -796,8 +1006,16 @@ function PeminjamanContent() {
                               </p>
                             )}
                           </td>
-                          <td className="px-5 py-4">{renderStatusBadge(loan.status, loan.pengembalian_diajukan_at)}</td>
-                          <td className="px-5 py-4">
+                          <td className="whitespace-nowrap px-4 py-3.5 text-xs">
+                            <p className="flex items-center gap-1.5">
+                              <RotateCcw className={`h-3.5 w-3.5 ${loan.tanggal_kembali ? 'text-[#137333]' : 'text-[#9AA0B2]'}`} />
+                              <span className={loan.tanggal_kembali ? 'font-medium text-[#137333]' : 'text-[#9AA0B2]'}>
+                                {formatDate(loan.tanggal_kembali) || 'Belum kembali'}
+                              </span>
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5">{renderStatusBadge(loan.status, loan.pengembalian_diajukan_at)}</td>
+                          <td className="whitespace-nowrap px-4 py-3.5">
                             <div className="flex justify-end">{renderActions(loan)}</div>
                           </td>
                         </tr>
@@ -806,6 +1024,140 @@ function PeminjamanContent() {
                   </tbody>
                 </table>
               </div>
+
+              {/* Popover Filter Header Tabel (fixed agar tidak terpotong overflow tabel) */}
+              {openHeaderFilter && filterPopoverPos && (
+                <div
+                  ref={popoverRef}
+                  style={{ top: filterPopoverPos.top, left: filterPopoverPos.left }}
+                  className="fixed z-50 w-64 rounded-xl border border-[#E3E6F0] bg-white p-3 text-xs text-[#1F2333] shadow-xl"
+                >
+                  {openHeaderFilter === 'peminjam' && (
+                    <div>
+                      <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Filter Peminjam</p>
+                      <div className="max-h-52 overflow-y-auto space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterPeminjam('semua')
+                            setOpenHeaderFilter(null)
+                          }}
+                          className={`w-full rounded-md px-2 py-1.5 text-left hover:bg-[#EEF7FD] ${filterPeminjam === 'semua' ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''}`}
+                        >
+                          Semua Peminjam
+                        </button>
+                        {peminjamOptions.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setFilterPeminjam(opt.id)
+                              setOpenHeaderFilter(null)
+                            }}
+                            className={`w-full truncate rounded-md px-2 py-1.5 text-left hover:bg-[#EEF7FD] ${filterPeminjam === opt.id ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''}`}
+                          >
+                            {opt.nama}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {openHeaderFilter === 'tanggal' && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <p className="mb-1 font-semibold text-[#64748B]">Urutkan Tanggal</p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSortBy('terbaru')}
+                            className={`rounded-md border px-2 py-1.5 text-center cursor-pointer ${sortBy === 'terbaru' ? 'border-[#3BA4E8] bg-[#EAF5FD] font-semibold text-[#1E86C8]' : 'border-[#E3E6F0]'}`}
+                          >
+                            Terbaru
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSortBy('terlama')}
+                            className={`rounded-md border px-2 py-1.5 text-center cursor-pointer ${sortBy === 'terlama' ? 'border-[#3BA4E8] bg-[#EAF5FD] font-semibold text-[#1E86C8]' : 'border-[#E3E6F0]'}`}
+                          >
+                            Terlama
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5 border-t border-[#ECEEF5] pt-2">
+                        <p className="font-semibold text-[#64748B]">Rentang Tanggal Pinjam</p>
+                        <div className="space-y-1">
+                          <label className="block text-[11px] text-[#64748B]">Dari</label>
+                          <input
+                            type="date"
+                            value={filterTanggalDari}
+                            onChange={(e) => setFilterTanggalDari(e.target.value)}
+                            className="w-full rounded-md border border-[#CBD7E3] px-2 py-1 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="block text-[11px] text-[#64748B]">Sampai</label>
+                          <input
+                            type="date"
+                            value={filterTanggalSampai}
+                            onChange={(e) => setFilterTanggalSampai(e.target.value)}
+                            className="w-full rounded-md border border-[#CBD7E3] px-2 py-1 text-xs"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterTanggalDari('')
+                            setFilterTanggalSampai('')
+                            setSortBy('terbaru')
+                          }}
+                          className="text-[#64748B] hover:text-[#1F2333] cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOpenHeaderFilter(null)}
+                          className="rounded-md bg-[#3BA4E8] px-3 py-1 font-semibold text-white cursor-pointer"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {openHeaderFilter === 'status' && (
+                    <div>
+                      <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Filter Status</p>
+                      <div className="space-y-0.5">
+                        {[
+                          { id: 'semua', label: 'Semua Status' },
+                          { id: 'diajukan', label: 'Diajukan' },
+                          { id: 'disetujui', label: 'Disetujui' },
+                          { id: 'dipinjam', label: 'Dipinjam' },
+                          { id: 'menunggu_penerimaan_pic', label: 'Menunggu Penerimaan PIC' },
+                          { id: 'dikembalikan', label: 'Dikembalikan' },
+                          { id: 'ditolak', label: 'Ditolak' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setFilterStatus(opt.id)
+                              setOpenHeaderFilter(null)
+                            }}
+                            className={`w-full rounded-md px-2 py-1.5 text-left hover:bg-[#EEF7FD] cursor-pointer ${filterStatus === opt.id ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''}`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Kartu (mobile & tablet) */}
               <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 lg:hidden">
