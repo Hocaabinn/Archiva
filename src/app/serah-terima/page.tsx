@@ -720,7 +720,7 @@ export default function SerahTerimaPage() {
               Penyimpanan Dokumen
             </h1>
             <p className="mt-1 text-sm text-[#4B5E76]">
-              Pencatatan perpindahan fisik dokumen arsip aktif menggunakan pemindaian QR / barcode scanner kasir &amp; mobile.
+              Pencatatan penempatan fisik (Hardcopy) ke Rak &amp; Box melalui pemindaian QR atau kamera berkas.
             </p>
           </div>
           <button
@@ -763,7 +763,7 @@ export default function SerahTerimaPage() {
             }`}
           >
             <Scan className="h-4 w-4" />
-            <span>Pindai & Serahkan Dokumen</span>
+            <span>Pindai &amp; Simpan Dokumen</span>
           </button>
         </div>
 
@@ -943,16 +943,16 @@ export default function SerahTerimaPage() {
                 )}
               </div>
 
-              {/* Petunjuk Alur Serah Terima */}
+              {/* Ketentuan Penyimpanan Dokumen */}
               <div className="rounded-xl border border-[#CBD7E3] bg-[#F8FAFC] p-5 text-xs text-[#4B5E76] space-y-3">
                 <div className="flex items-center gap-2 font-semibold text-[#1E3A5F]">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Ketentuan Kearsipan Serah Terima</span>
+                  <span>Ketentuan Penyimpanan Dokumen</span>
                 </div>
                 <ul className="space-y-1.5 pl-5 list-disc leading-relaxed">
-                  <li><strong>Hanya dokumen Aktif</strong> yang dapat diserahterimakan. Dokumen inaktif, menunggu persetujuan, atau ditolak dilarang diserahterimakan.</li>
-                  <li><strong>Pemegang dan lokasi fisik</strong> pada sistem <em>belum berpindah</em> sebelum pihak penerima mengonfirmasi terima.</li>
-                  <li>Setelah dikonfirmasi, sistem menerbitkan <strong>Berita Acara Serah Terima (BAST)</strong> resmi dalam bentuk PDF bertanda tangan digital.</li>
+                  <li><strong>Mode Scan QR (Softcopy &rarr; Hardcopy):</strong> Pindai label QR dokumen yang sudah aktif untuk menempatkan berkas fisik ke Rak/Box; status tetap <strong>Aktif</strong> dan berlabel <strong>HARDCOPY</strong>.</li>
+                  <li><strong>Mode Foto Fisik (Hardcopy Baru):</strong> Foto berkas fisik yang belum pernah diunggah; teks dibaca otomatis (OCR) dan masuk sebagai <strong>Draft &middot; Menunggu Atasan</strong> hingga disetujui.</li>
+                  <li><strong>Lokasi Terdaftar:</strong> Penempatan fisik wajib memilih <strong>Gedung &gt; Ruangan &gt; Rak</strong> dari Master Lokasi, dan sistem mengalokasikan nomor Box secara otomatis.</li>
                 </ul>
               </div>
             </div>
