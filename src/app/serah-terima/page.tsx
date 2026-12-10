@@ -118,6 +118,7 @@ export default function SerahTerimaPage() {
     hasTorch: false,
     hasFocusMode: false,
     maxZoom: null,
+    minZoom: null,
   })
 
   const switchCameraMode = (mode: 'qr' | 'foto') => {

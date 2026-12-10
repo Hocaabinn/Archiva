@@ -9,16 +9,21 @@ import {
   Focus,
   Loader2,
   RotateCcw,
+  RotateCw,
   Sparkles,
   Zap,
+  ZoomIn,
 } from 'lucide-react'
 import {
   CameraCapabilitiesInfo,
   NormalizedQuad,
   QuadTracker,
   ScanEnhanceMode,
+  captureHighResCanvas,
   detectDocumentQuad,
+  rotateCanvas90,
   setCameraTorch,
+  setCameraZoom,
   triggerCameraRefocus,
   warpAndEnhanceDocument,
 } from '@/lib/camscanner'
@@ -36,10 +41,10 @@ interface CamScannerViewProps {
 }
 
 const DEFAULT_QUAD: NormalizedQuad = [
-  { x: 0.1, y: 0.1 },
-  { x: 0.9, y: 0.1 },
-  { x: 0.9, y: 0.9 },
-  { x: 0.1, y: 0.9 },
+  { x: 0.08, y: 0.08 },
+  { x: 0.92, y: 0.08 },
+  { x: 0.92, y: 0.92 },
+  { x: 0.08, y: 0.92 },
 ]
 
 const FULL_QUAD: NormalizedQuad = [
@@ -62,7 +67,9 @@ export function CamScannerView({
   const [isLocked, setIsLocked] = useState(false)
   const [autoCapture, setAutoCapture] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
+  const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [enhanceMode, setEnhanceMode] = useState<ScanEnhanceMode>('magic')
+  const [isCapturing, setIsCapturing] = useState(false)
 
   // Post-capture review / crop state
   const [rawCaptureCanvas, setRawCaptureCanvas] = useState<HTMLCanvasElement | null>(null)
@@ -80,7 +87,6 @@ export function CamScannerView({
   const draggingCornerRef = useRef<number | null>(null)
   const cropContainerRef = useRef<HTMLDivElement | null>(null)
 
-  // Track video dimensions once metadata loads
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
@@ -98,18 +104,12 @@ export function CamScannerView({
     }
   }, [videoRef])
 
-  const captureFrame = useCallback(() => {
+  const captureFrame = useCallback(async () => {
     const video = videoRef.current
-    if (!video || video.readyState < 2 || video.videoWidth === 0) return
+    if (!video || video.readyState < 2 || video.videoWidth === 0 || isCapturing) return
 
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-
-    const initialQuad = detectedQuad
+    setIsCapturing(true)
+    const snapshotQuad = detectedQuad
       ? ([
           { ...detectedQuad[0] },
           { ...detectedQuad[1] },
@@ -117,28 +117,34 @@ export function CamScannerView({
           { ...detectedQuad[3] },
         ] as NormalizedQuad)
       : DEFAULT_QUAD
+    const snapshotLocked = Boolean(detectedQuad && isLocked)
 
-    setRawCaptureCanvas(canvas)
-    setRawCaptureUrl(canvas.toDataURL('image/jpeg', 0.9))
-    setEditQuad(initialQuad)
+    try {
+      const canvas = await captureHighResCanvas(video, streamRef.current)
+      if (!canvas) return
 
-    if (detectedQuad && isLocked) {
-      // Dokumen sudah terkunci rapi -> langsung proses warp & filter Magic Color
-      setIsAdjustingCorners(false)
-      setIsProcessingWarp(true)
-      requestAnimationFrame(() => {
-        const warped = warpAndEnhanceDocument(canvas, initialQuad, enhanceMode)
-        setPreviewResult(warped)
-        setIsProcessingWarp(false)
-      })
-    } else {
-      // Belum terkunci -> beri kesempatan user geser 4 sudut dengan cepat
-      setPreviewResult(null)
-      setIsAdjustingCorners(true)
+      setRawCaptureCanvas(canvas)
+      setRawCaptureUrl(canvas.toDataURL('image/jpeg', 0.92))
+      setEditQuad(snapshotQuad)
+
+      if (snapshotLocked) {
+        setIsAdjustingCorners(false)
+        setIsProcessingWarp(true)
+        requestAnimationFrame(() => {
+          const warped = warpAndEnhanceDocument(canvas, snapshotQuad, enhanceMode)
+          setPreviewResult(warped)
+          setIsProcessingWarp(false)
+        })
+      } else {
+        setPreviewResult(null)
+        setIsAdjustingCorners(true)
+      }
+    } finally {
+      setIsCapturing(false)
     }
-  }, [videoRef, detectedQuad, isLocked, enhanceMode])
+  }, [videoRef, streamRef, detectedQuad, isLocked, enhanceMode, isCapturing])
 
-  // Real-time document detection loop (~12fps) when live camera is visible
+  // Real-time document detection loop (~12fps)
   useEffect(() => {
     if (rawCaptureCanvas) return
 
@@ -151,7 +157,7 @@ export function CamScannerView({
     const tick = () => {
       if (!active) return
       const video = videoRef.current
-      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+      if (video && video.readyState >= 2 && video.videoWidth > 0 && !isCapturing) {
         const res = detectDocumentQuad(video)
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
@@ -159,7 +165,7 @@ export function CamScannerView({
 
         if (autoCapture && tracked.isLocked && tracked.quad) {
           stableAutoRef.current += 1
-          if (stableAutoRef.current >= 8) {
+          if (stableAutoRef.current >= 7) {
             stableAutoRef.current = 0
             captureFrame()
             return
@@ -168,23 +174,45 @@ export function CamScannerView({
           stableAutoRef.current = 0
         }
       }
-      timerId = window.setTimeout(tick, 85)
+      timerId = window.setTimeout(tick, 80)
     }
 
-    timerId = window.setTimeout(tick, 120)
+    timerId = window.setTimeout(tick, 100)
     return () => {
       active = false
       if (timerId !== null) window.clearTimeout(timerId)
     }
-  }, [rawCaptureCanvas, videoRef, autoCapture, captureFrame])
+  }, [rawCaptureCanvas, videoRef, autoCapture, captureFrame, isCapturing])
 
-  // Re-run warp when filter mode changes in preview
   const handleChangeEnhanceMode = (mode: ScanEnhanceMode) => {
     setEnhanceMode(mode)
     if (rawCaptureCanvas && !isAdjustingCorners) {
       setIsProcessingWarp(true)
       requestAnimationFrame(() => {
         const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, mode)
+        setPreviewResult(warped)
+        setIsProcessingWarp(false)
+      })
+    }
+  }
+
+  const handleRotate90 = () => {
+    if (!rawCaptureCanvas) return
+    const rotated = rotateCanvas90(rawCaptureCanvas)
+    // Putar koordinat 4 sudut 90 derajat searah jarum jam: (x, y) -> (1 - y, x)
+    const rotatedQuad: NormalizedQuad = [
+      { x: 1 - editQuad[3].y, y: editQuad[3].x },
+      { x: 1 - editQuad[0].y, y: editQuad[0].x },
+      { x: 1 - editQuad[1].y, y: editQuad[1].x },
+      { x: 1 - editQuad[2].y, y: editQuad[2].x },
+    ]
+    setRawCaptureCanvas(rotated)
+    setRawCaptureUrl(rotated.toDataURL('image/jpeg', 0.92))
+    setEditQuad(rotatedQuad)
+    if (!isAdjustingCorners) {
+      setIsProcessingWarp(true)
+      requestAnimationFrame(() => {
+        const warped = warpAndEnhanceDocument(rotated, rotatedQuad, enhanceMode)
         setPreviewResult(warped)
         setIsProcessingWarp(false)
       })
@@ -224,7 +252,6 @@ export function CamScannerView({
 
   const handleConfirm = async () => {
     if (!previewResult) return
-    // Buat versi B&W kontras tinggi khusus untuk OCR jika user memilih mode 'original'
     let ocrCanvas = previewResult.canvas
     if (enhanceMode === 'original' && rawCaptureCanvas) {
       ocrCanvas = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, 'bw').canvas
@@ -236,7 +263,6 @@ export function CamScannerView({
     handleRetake()
   }
 
-  // Dragging 4 corners with Pointer Events (mouse + touch)
   const updateCornerFromPointer = (clientX: number, clientY: number) => {
     const idx = draggingCornerRef.current
     const container = cropContainerRef.current
@@ -260,6 +286,13 @@ export function CamScannerView({
     if (ok) setTorchOn(next)
   }
 
+  const handleToggleZoom = async () => {
+    if (!capabilities.maxZoom || capabilities.maxZoom <= 1.2) return
+    const target = zoomLevel < 1.4 ? Math.min(capabilities.maxZoom, 1.8) : 1
+    const ok = await setCameraZoom(streamRef.current, target)
+    if (ok) setZoomLevel(target)
+  }
+
   // ============================================================================
   // RENDER: POST-CAPTURE REVIEW / 4-CORNER ADJUSTER
   // ============================================================================
@@ -267,30 +300,42 @@ export function CamScannerView({
     return (
       <div className="space-y-3">
         <div className="rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] text-white/90">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/90">
             <span className="font-semibold flex items-center gap-1.5">
               {isAdjustingCorners ? (
                 <>
                   <Crop className="h-3.5 w-3.5 text-[#38BDF8]" />
-                  Geser 4 Sudut Dokumen (Abaikan Benda Asing)
+                  Geser 4 Sudut Kertas
                 </>
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
-                  Pratinjau Hasil Scan ({enhanceMode === 'magic' ? 'Magic Color' : enhanceMode === 'bw' ? 'Hitam Putih' : 'Asli'})
+                  Hasil Scan ({enhanceMode === 'magic' ? 'Magic Color' : enhanceMode === 'bw' ? 'Dokumen B&W' : 'Asli'})
                 </>
               )}
             </span>
-            {!isAdjustingCorners && (
+
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setIsAdjustingCorners(true)}
+                onClick={handleRotate90}
+                title="Putar 90°"
                 className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
               >
-                <Crop className="h-3 w-3" />
-                Sesuaikan Sudut
+                <RotateCw className="h-3 w-3" />
+                Putar
               </button>
-            )}
+              {!isAdjustingCorners && (
+                <button
+                  type="button"
+                  onClick={() => setIsAdjustingCorners(true)}
+                  className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
+                >
+                  <Crop className="h-3 w-3" />
+                  Atur Sudut
+                </button>
+              )}
+            </div>
           </div>
 
           {isAdjustingCorners ? (
@@ -309,12 +354,14 @@ export function CamScannerView({
                 draggingCornerRef.current = null
               }}
               className="relative mx-auto overflow-hidden rounded-lg bg-black touch-none select-none"
-              style={{ aspectRatio: `${rawCaptureCanvas.width} / ${rawCaptureCanvas.height}`, maxHeight: '340px' }}
+              style={{
+                aspectRatio: `${rawCaptureCanvas.width} / ${rawCaptureCanvas.height}`,
+                maxHeight: '360px',
+              }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={rawCaptureUrl} alt="Tangkap Dokumen" className="h-full w-full block object-contain" />
 
-              {/* Polygon overlay */}
               <svg
                 viewBox="0 0 1000 1000"
                 preserveAspectRatio="none"
@@ -328,7 +375,6 @@ export function CamScannerView({
                 />
               </svg>
 
-              {/* 4 Draggable Corner Handles */}
               {editQuad.map((pt, idx) => (
                 <button
                   key={idx}
@@ -351,39 +397,39 @@ export function CamScannerView({
                     left: `${pt.x * 100}%`,
                     top: `${pt.y * 100}%`,
                   }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 h-7 w-7 rounded-full border-2 border-white bg-[#0284C7] shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 h-8 w-8 rounded-full border-2 border-white bg-[#0284C7] shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing"
                 >
-                  <span className="h-2 w-2 rounded-full bg-white" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-white" />
                 </button>
               ))}
             </div>
           ) : (
-            <div className="flex min-h-[220px] max-h-[340px] items-center justify-center overflow-hidden rounded-lg bg-black/60 p-2">
+            <div className="flex min-h-[240px] max-h-[360px] items-center justify-center overflow-hidden rounded-lg bg-black/60 p-2">
               {isProcessingWarp || !previewResult ? (
                 <div className="flex flex-col items-center gap-2 py-10 text-xs text-white/80">
                   <Loader2 className="h-6 w-6 animate-spin text-[#38BDF8]" />
-                  <span>Meluruskan perspektif &amp; menjernihkan dokumen...</span>
+                  <span>Meluruskan &amp; menjernihkan dokumen...</span>
                 </div>
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={previewResult.dataUrl}
                   alt="Hasil Scan"
-                  className="max-h-[320px] w-auto rounded border border-white/20 object-contain shadow-lg"
+                  className="max-h-[340px] w-auto rounded border border-white/20 object-contain shadow-lg"
                 />
               )}
             </div>
           )}
         </div>
 
-        {/* Pilihan Filter CamScanner */}
+        {/* Pilihan Filter */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#CBD7E3] bg-[#F8FAFC] px-3 py-2 text-xs">
-          <span className="font-semibold text-[#1E3A5F]">Filter Kejernihan:</span>
+          <span className="font-semibold text-[#1E3A5F]">Mode Hasil:</span>
           <div className="flex gap-1.5">
             {(
               [
                 { id: 'magic', label: 'Magic Color' },
-                { id: 'bw', label: 'Hitam Putih' },
+                { id: 'bw', label: 'Dokumen B&W' },
                 { id: 'original', label: 'Asli' },
               ] as const
             ).map((opt) => (
@@ -403,7 +449,7 @@ export function CamScannerView({
           </div>
         </div>
 
-        {/* Tombol Aksi Preview */}
+        {/* Tombol Aksi */}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -422,7 +468,7 @@ export function CamScannerView({
                 onClick={handleUseFullFrame}
                 className="flex items-center justify-center gap-1.5 rounded-xl border border-[#CBD7E3] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#1E3A5F] hover:bg-[#EEF7FD] cursor-pointer"
               >
-                Penuh (Tanpa Crop)
+                Tanpa Crop
               </button>
               <button
                 type="button"
@@ -430,7 +476,7 @@ export function CamScannerView({
                 className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0369A1] cursor-pointer"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                Luruskan &amp; Jernihkan
+                Proses &amp; Jernihkan
               </button>
             </>
           ) : (
@@ -443,15 +489,15 @@ export function CamScannerView({
               {isOcrReading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Membaca Teks Dokumen (OCR)...</span>
+                  <span>Membaca Teks (OCR)...</span>
                 </>
               ) : (
                 <>
                   <Check className="h-4 w-4" />
                   <span>
                     {capturedCount > 0
-                      ? `Simpan Halaman ${capturedCount + 1} & Baca OCR`
-                      : 'Gunakan Hasil Scan & Baca OCR'}
+                      ? `Simpan Halaman ${capturedCount + 1}`
+                      : 'Gunakan Hasil Scan'}
                   </span>
                 </>
               )}
@@ -463,7 +509,7 @@ export function CamScannerView({
   }
 
   // ============================================================================
-  // RENDER: LIVE CAMSCANNER CAMERA WITH REAL-TIME EDGE OVERLAY
+  // RENDER: LIVE CAMSCANNER CAMERA WITH HYBRID EDGE SENSOR
   // ============================================================================
   return (
     <div className="space-y-2.5">
@@ -471,12 +517,12 @@ export function CamScannerView({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] text-white">
         <div className="flex items-center gap-2">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
               isLocked
                 ? 'bg-emerald-500/20 text-emerald-300'
                 : detectedQuad
                   ? 'bg-sky-500/20 text-sky-300'
-                  : 'bg-white/10 text-white/75'
+                  : 'bg-white/10 text-white/80'
             }`}
           >
             <span
@@ -485,10 +531,10 @@ export function CamScannerView({
               }`}
             />
             {isLocked
-              ? 'Dokumen Terdeteksi'
+              ? 'Dokumen Terkunci'
               : detectedQuad
-                ? 'Menstabilkan tepi...'
-                : 'Arahkan ke dokumen'}
+                ? 'Menstabilkan...'
+                : 'Cari Tepi Kertas'}
           </span>
           <span className="hidden sm:inline font-mono text-[10px] text-white/50">
             {videoSize.w}×{videoSize.h}
@@ -496,6 +542,20 @@ export function CamScannerView({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {capabilities.maxZoom && capabilities.maxZoom > 1.2 && (
+            <button
+              type="button"
+              onClick={handleToggleZoom}
+              title="Perbesar / Perkecil"
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer ${
+                zoomLevel > 1 ? 'bg-sky-500 text-slate-950 font-semibold' : 'bg-white/10 hover:bg-white/20'
+              }`}
+            >
+              <ZoomIn className="h-3 w-3" />
+              <span>{zoomLevel > 1 ? `${zoomLevel.toFixed(1)}×` : '1×'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => triggerCameraRefocus(streamRef.current)}
@@ -523,7 +583,7 @@ export function CamScannerView({
           <button
             type="button"
             onClick={() => setAutoCapture((v) => !v)}
-            title="Tangkap otomatis saat dokumen stabil"
+            title="Tangkap otomatis saat dokumen terkunci"
             className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer ${
               autoCapture ? 'bg-emerald-500 text-slate-950 font-semibold' : 'bg-white/10 hover:bg-white/20'
             }`}
@@ -534,10 +594,10 @@ export function CamScannerView({
         </div>
       </div>
 
-      {/* Video Container dengan Aspect Ratio Sesuai Stream Asli agar Overlay Akurat 100% */}
+      {/* Video Container */}
       <div className="relative flex justify-center overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
         <div
-          className="relative w-full max-h-[360px]"
+          className="relative w-full max-h-[380px]"
           style={{ aspectRatio: `${videoSize.w} / ${videoSize.h}` }}
         >
           <video
@@ -547,7 +607,6 @@ export function CamScannerView({
             className="h-full w-full block object-contain"
           />
 
-          {/* Real-time CamScanner Document Quad Overlay */}
           <svg
             viewBox="0 0 1000 1000"
             preserveAspectRatio="none"
@@ -576,13 +635,13 @@ export function CamScannerView({
               </>
             ) : (
               <rect
-                x="80"
-                y="80"
-                width="840"
-                height="840"
+                x="70"
+                y="70"
+                width="860"
+                height="860"
                 rx="18"
                 fill="none"
-                stroke="rgba(56, 189, 248, 0.55)"
+                stroke="rgba(56, 189, 248, 0.5)"
                 strokeWidth="4"
                 strokeDasharray="24 16"
               />
@@ -593,8 +652,8 @@ export function CamScannerView({
         <div className="pointer-events-none absolute bottom-2 left-0 right-0 text-center px-2">
           <span className="inline-block rounded-md bg-black/75 px-3 py-1 text-[11px] font-mono text-white">
             {isLocked
-              ? 'Tepi kertas terkunci — Klik Tangkap atau aktifkan Auto'
-              : 'Mode CamScanner: Otomatis pisahkan kertas dari benda di sekitar'}
+              ? '4 sisi dokumen terkunci — Klik Tangkap'
+              : 'Arahkan kamera hingga ke-4 sisi kertas terlihat'}
           </span>
         </div>
       </div>
@@ -602,16 +661,25 @@ export function CamScannerView({
       {/* Tombol Shutter */}
       <button
         type="button"
-        disabled={isOcrReading}
+        disabled={isOcrReading || isCapturing}
         onClick={captureFrame}
         className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
       >
-        <Camera className="h-4 w-4" />
-        <span>
-          {capturedCount > 0
-            ? `Tangkap Halaman ${capturedCount + 1} (Auto-Crop & Jernihkan)`
-            : 'Tangkap Dokumen (Auto-Crop & Jernihkan · OCR)'}
-        </span>
+        {isCapturing ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Mengambil Foto HD...</span>
+          </>
+        ) : (
+          <>
+            <Camera className="h-4 w-4" />
+            <span>
+              {capturedCount > 0
+                ? `Tangkap Halaman ${capturedCount + 1}`
+                : 'Tangkap Dokumen'}
+            </span>
+          </>
+        )}
       </button>
     </div>
   )
