@@ -27,6 +27,7 @@ interface PeminjamanItem {
     judul: string
     status?: string
     lokasi_saat_ini?: string | null
+    disetujui_oleh?: string | null
   } | null
   peminjam?: {
     nama_lengkap?: string | null
@@ -175,9 +176,20 @@ export default function PengembalianArsipPage() {
                       <p className="text-sm font-bold text-[#1F2333] truncate">
                         {item.dokumen?.judul || 'Dokumen Arsip'}
                       </p>
-                      <p className="text-[11px] font-mono text-[#6B7185]">
-                        {item.dokumen?.kode_arsip || '-'}
-                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <p className="text-[11px] font-mono text-[#6B7185]">
+                          {item.dokumen?.kode_arsip || '-'}
+                        </p>
+                        <span
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            item.dokumen?.disetujui_oleh
+                              ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
+                              : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+                          }`}
+                        >
+                          {item.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                        </span>
+                      </div>
                       <p className="text-[11px] text-[#64748B] mt-1">
                         Peminjam:{' '}
                         <span className="font-semibold text-[#1F2333]">
