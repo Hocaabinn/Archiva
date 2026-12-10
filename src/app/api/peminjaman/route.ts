@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
         .from('peminjaman')
         .select(`${cols}
         dokumen:dokumen (
-          id, kode_arsip, judul, status, lokasi_saat_ini, bucket,
+          id, kode_arsip, judul, status, lokasi_saat_ini, bucket, disetujui_oleh,
           kategori_dokumen ( nama )
         ),
         peminjam:profiles!peminjaman_peminjam_id_fkey (
