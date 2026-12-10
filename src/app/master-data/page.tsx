@@ -2340,7 +2340,7 @@ export default function MasterDataPage() {
                           <div>
                             <h4 className="text-base font-bold text-[#1F2333]">{kat.nama}</h4>
                             <p className="text-xs text-[#6B7185] mt-1 leading-relaxed">
-                              {kat.deskripsi || 'Arsip kedinasan resmi unit kerja.'}
+                              {kat.deskripsi || 'Arsip resmi unit kerja perusahaan.'}
                             </p>
                           </div>
                         </div>

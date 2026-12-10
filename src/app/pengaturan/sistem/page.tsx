@@ -164,7 +164,7 @@ export default function PengaturanSistemPage() {
                 <div className="rounded-xl bg-[#F8FBFE] border border-[#BCE1F9] p-4 text-xs text-[#1E86C8] flex items-start gap-3">
                   <FileCheck2 className="h-4 w-4 shrink-0 mt-0.5 text-[#3BA4E8]" />
                   <div>
-                    <p className="font-semibold">Ketentuan Penyimpanan Berkas Kedinasan:</p>
+                    <p className="font-semibold">Ketentuan Penyimpanan Berkas Perusahaan:</p>
                     <p className="mt-0.5 text-[#4B5163]">
                       Setiap lampiran tersimpan secara privat dan terisolasi di Supabase Storage, dapat diakses hanya oleh pemegang peran berwenang melalui signed URL bertanda waktu singkat (expired otomatis).
                     </p>
@@ -209,7 +209,7 @@ export default function PengaturanSistemPage() {
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#4B5163]">
-                  Sesuai ketentuan keamanan kedinasan, seluruh kredensial SMTP (<code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_HOST</code>, <code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_PORT</code>, <code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_USER</code>, <code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_PASS</code>) dikelola langsung via variabel lingkungan server dan <strong>tidak ditampilkan pada antarmuka grafis UI</strong> guna mencegah kebocoran data rahasia.
+                  Sesuai ketentuan keamanan sistem, seluruh kredensial SMTP (<code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_HOST</code>, <code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_PORT</code>, <code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_USER</code>, <code className="bg-white px-1.5 py-0.5 rounded border border-[#D5D9E2] font-mono text-[#1F2333]">SMTP_PASS</code>) dikelola langsung via variabel lingkungan server dan <strong>tidak ditampilkan pada antarmuka grafis UI</strong> guna mencegah kebocoran data rahasia.
                 </p>
                 <div className="text-[11px] text-[#8A90A2]">
                   Status Koneksi: <strong className="text-[#137333]">Aktif (Siap Kirim Notifikasi)</strong> &bull; Protokol Keamanan: TLS / STARTTLS

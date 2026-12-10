@@ -145,7 +145,7 @@ const roleHeaderConfig: Record<
   staff: {
     badge: 'STAFF',
     badgeClass: 'bg-[#F1F3F4] text-[#5F6368] border-[#DADCE0]',
-    subtitle: 'Katalog penelusuran dan pengunduhan arsip kedinasan resmi',
+    subtitle: 'Katalog penelusuran dan pengunduhan arsip resmi perusahaan',
   },
 }
 
@@ -2444,7 +2444,7 @@ function DaftarDokumenContent() {
                   return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
                 })()}).</li>
                 <li>Label QR Code SIG resmi akan otomatis digenerate untuk pelabelan fisik berkas.</li>
-                <li>Persetujuan ini akan tercatat dalam <code>log_aktivitas</code> sebagai audit trail resmi kedinasan.</li>
+                <li>Persetujuan ini akan tercatat dalam <code>log_aktivitas</code> sebagai jejak audit resmi sistem.</li>
               </ul>
             </div>
           </div>
@@ -2540,7 +2540,7 @@ function DaftarDokumenContent() {
             <div className="p-3.5 bg-[#FEF2F2] border border-[#FCA5A5] rounded-xl space-y-1.5">
               <div className="flex items-center gap-2 text-[#991B1B] font-bold text-sm">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
-                <span>Aturan Kedinasan Pembatalan Dokumen</span>
+                <span>Aturan Pembatalan Dokumen</span>
               </div>
               <p className="leading-relaxed text-[#7F1D1D]">
                 Pembatalan arsip hanya dapat disahkan oleh Atasan Arsip Aktif dengan menyertakan alasan penarikan resmi. Status dokumen akan diubah permanen menjadi <strong>DIBATALKAN</strong> dan kode arsip SIG <strong>tidak dapat dipakai ulang</strong>.

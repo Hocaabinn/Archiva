@@ -202,7 +202,7 @@ export default function RegisterForm() {
                 </div>
               </div>
               <p className="mt-2 text-sm text-[#4B5E76]">
-                Daftarkan akun pegawai Anda untuk melihat dan mengunduh arsip dokumen kedinasan.
+                Daftarkan akun pegawai Anda untuk melihat dan mengunduh arsip dokumen perusahaan.
               </p>
             </div>
 

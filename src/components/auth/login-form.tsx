@@ -268,7 +268,7 @@ export default function LoginForm() {
                 Masuk ke Sistem
               </h1>
               <p className="mt-2 text-sm text-[#4B5E76]">
-                Memudahkan pengelolaan arsip dokumen secara terpusat dan terstruktur melalui autentikasi kedinasan resmi.
+                Memudahkan pengelolaan arsip dokumen secara terpusat dan terstruktur melalui autentikasi resmi perusahaan.
               </p>
             </div>
 
@@ -383,7 +383,7 @@ export default function LoginForm() {
             </form>
 
             <p className="text-[11px] text-[#4B5E76] text-center mt-5">
-              Akses kedinasan terenkripsi dan tercatat otomatis di dalam log audit keamanan instansi.
+              Akses sistem terenkripsi dan tercatat otomatis di dalam log audit keamanan perusahaan.
             </p>
 
             <div className="mt-8 pt-5 border-t border-[#CBD7E3] flex items-center justify-between text-xs text-[#4B5E76]">
@@ -440,7 +440,7 @@ export default function LoginForm() {
                 </h3>
               </div>
               <p className="text-xs text-[#4B5E76] mt-1">
-                {forgotStep === 'request' && 'Masukkan alamat surel kedinasan. Kode OTP 6-digit akan dikirimkan untuk mengatur ulang kata sandi Anda.'}
+                {forgotStep === 'request' && 'Masukkan alamat surel perusahaan Anda. Kode OTP 6-digit akan dikirimkan untuk mengatur ulang kata sandi.'}
                 {forgotStep === 'verify_and_reset' && 'Masukkan kode OTP yang telah dikirimkan ke surel Anda beserta kata sandi baru.'}
                 {forgotStep === 'success' && 'Kata sandi berhasil diperbarui. Silakan kembali ke form masuk.'}
               </p>
@@ -621,7 +621,7 @@ export default function LoginForm() {
             {forgotStep === 'success' && (
               <div className="space-y-4 pt-2">
                 <p className="text-xs text-[#4B5E76] leading-relaxed">
-                  Kata sandi akun Anda telah berhasil diperbarui di sistem keamanan kedinasan. Silakan masukkan kata sandi baru Anda pada kolom login untuk masuk ke dasbor.
+                  Kata sandi akun Anda telah berhasil diperbarui di sistem keamanan perusahaan. Silakan masukkan kata sandi baru Anda pada kolom login untuk masuk ke dasbor.
                 </p>
                 <div className="flex justify-end pt-2">
                   <button

@@ -75,7 +75,7 @@ export async function kirimEmailNotifikasi(params: SendEmailParams): Promise<{
       html: params.html || `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #CBD7E3; border-radius: 8px; background-color: #ffffff;">
           <div style="border-bottom: 2px solid #1E3A5F; padding-bottom: 12px; margin-bottom: 16px;">
-            <h2 style="color: #1E3A5F; margin: 0; font-size: 20px;">ARCHIVA — Pemberitahuan Arsip Kedinasan</h2>
+            <h2 style="color: #1E3A5F; margin: 0; font-size: 20px;">ARCHIVA — Pemberitahuan Sistem Arsip</h2>
           </div>
           <h3 style="color: #111827; margin-top: 0;">${params.subject}</h3>
           <p style="color: #374151; font-size: 14px; line-height: 1.6; white-space: pre-line;">${params.text}</p>
