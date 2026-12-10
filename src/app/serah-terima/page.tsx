@@ -720,7 +720,7 @@ export default function SerahTerimaPage() {
               Penyimpanan Dokumen
             </h1>
             <p className="mt-1 text-sm text-[#4B5E76]">
-              Pencatatan penempatan fisik (Hardcopy) ke Rak &amp; Box melalui pemindaian QR atau kamera berkas.
+              Pencatatan penempatan berkas fisik (Hardcopy) ke Rak dan Box menggunakan scan QR atau foto dokumen.
             </p>
           </div>
           <button
