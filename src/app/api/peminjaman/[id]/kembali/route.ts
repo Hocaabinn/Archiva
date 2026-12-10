@@ -48,14 +48,24 @@ export async function POST(
     const admin = createAdminClient()
 
     // Ambil data peminjaman
-    const { data: loan, error: loanError } = await admin
+    let { data: loan, error: loanError } = await admin
       .from('peminjaman')
       .select(`
-        id, dokumen_id, peminjam_id, status, keperluan,
+        id, dokumen_id, peminjam_id, status, keperluan, pengembalian_diajukan_at,
         dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
       `)
       .eq('id', id)
       .single()
+
+    if (loanError && loanError.message?.includes('pengembalian_diajukan_at')) {
+      return NextResponse.json(
+        {
+          error:
+            'Kolom pengembalian_diajukan_at belum tersedia di database. Jalankan migrasi SQL migrasi_m12_pengembalian_peminjaman.sql terlebih dahulu.',
+        },
+        { status: 500 }
+      )
+    }
 
     if (loanError || !loan) {
       return NextResponse.json(
@@ -64,15 +74,15 @@ export async function POST(
       )
     }
 
-    // ATURAN KERAS BLUEPRINT 3.6 & BAB 5:
-    // Hanya peminjam atau PIC Arsip Inaktif (pic_inaktif) yang boleh mengonfirmasi pengembalian berkas fisik.
-    // Superadmin tidak ikut campur operasional harian ini.
+    const doc = Array.isArray(loan.dokumen) ? loan.dokumen[0] : loan.dokumen
     const isBorrower = loan.peminjam_id === user.id
-    const isPicInaktif = profile?.role === 'pic_inaktif'
+    const isPicPengelola =
+      (doc?.status === 'inaktif' && profile?.role === 'pic_inaktif') ||
+      (doc?.status === 'aktif' && profile?.role === 'pic_aktif')
 
-    if (!isBorrower && !isPicInaktif) {
+    if (!isBorrower && !isPicPengelola) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya peminjam dokumen atau PIC Arsip Inaktif yang dapat memproses pengembalian.' },
+        { error: 'Akses Ditolak: Hanya peminjam dokumen atau PIC Arsip pengelola yang dapat memproses pengembalian.' },
         { status: 403 }
       )
     }
@@ -85,15 +95,70 @@ export async function POST(
     }
 
     const userNama = profile?.nama_lengkap || profile?.nama || user.email || 'Pengguna'
-    const doc = Array.isArray(loan.dokumen) ? loan.dokumen[0] : loan.dokumen
-    const returnTime = new Date().toISOString()
+    const nowIso = new Date().toISOString()
 
-    // Update peminjaman status menjadi 'Dikembalikan'
+    // LANGKAH 1: Peminjam mengklik "Kembalikan Berkas" -> menunggu penerimaan PIC
+    if (isBorrower && !loan.pengembalian_diajukan_at) {
+      const { data: updatedLoan, error: upError } = await admin
+        .from('peminjaman')
+        .update({
+          pengembalian_diajukan_at: nowIso,
+        })
+        .eq('id', loan.id)
+        .select()
+        .single()
+
+      if (upError) {
+        return NextResponse.json({ error: upError.message }, { status: 500 })
+      }
+
+      await catatLogAktivitas({
+        dokumen_id: loan.dokumen_id,
+        user_id: user.id,
+        aksi: 'peminjaman',
+        keterangan: `Peminjam (${userNama}) mengembalikan berkas fisik "${doc?.judul}" (${doc?.kode_arsip}). Menunggu konfirmasi penerimaan & penyimpanan kembali oleh PIC Arsip.`,
+      })
+
+      await kirimNotifikasiKePeran({
+        roles: doc?.status === 'aktif' ? ['pic_aktif'] : ['pic_inaktif'],
+        judul: 'Berkas Dikembalikan Peminjam — Menunggu Penerimaan PIC',
+        isi: `Peminjam (${userNama}) telah mengembalikan dokumen "${doc?.judul}" (${doc?.kode_arsip}). Silakan terima dan konfirmasi penyimpanan dokumen untuk menerbitkan Berita Acara Pengembalian.`,
+        dokumenId: loan.dokumen_id,
+      })
+
+      return NextResponse.json({
+        success: true,
+        step: 'menunggu_penerimaan_pic',
+        message: 'Pengembalian berkas berhasil diajukan. Menunggu konfirmasi penerimaan oleh PIC Arsip.',
+        data: updatedLoan,
+      })
+    }
+
+    // Jika peminjam klik ulang saat sudah diajukan tapi belum diterima PIC
+    if (isBorrower && !isPicPengelola && loan.pengembalian_diajukan_at) {
+      return NextResponse.json(
+        { error: 'Pengembalian sudah diajukan dan sedang menunggu penerimaan oleh PIC Arsip.' },
+        { status: 400 }
+      )
+    }
+
+    // LANGKAH 2: PIC Arsip menerima & menyimpan kembali dokumen -> status Dikembalikan + BA Pengembalian PDF
+    if (!loan.pengembalian_diajukan_at) {
+      return NextResponse.json(
+        {
+          error:
+            'Peminjam belum memproses pengembalian berkas. Pengembalian harus dimulai oleh user/staf peminjam terlebih dahulu.',
+        },
+        { status: 400 }
+      )
+    }
+
     const { data: updatedLoan, error: upError } = await admin
       .from('peminjaman')
       .update({
         status: 'Dikembalikan',
-        tanggal_kembali: returnTime,
+        tanggal_kembali: nowIso,
+        pic_inaktif_id: user.id,
       })
       .eq('id', loan.id)
       .select()
@@ -103,37 +168,26 @@ export async function POST(
       return NextResponse.json({ error: upError.message }, { status: 500 })
     }
 
-    // Catat log aktivitas
     await catatLogAktivitas({
       dokumen_id: loan.dokumen_id,
       user_id: user.id,
       aksi: 'peminjaman',
-      keterangan: `Dokumen Inaktif "${doc?.judul}" (${doc?.kode_arsip}) telah dikembalikan ke Gudang Inaktif oleh ${userNama}. Status peminjaman: Dikembalikan. Status dokumen tetap Inaktif.`,
+      keterangan: `PIC Arsip (${userNama}) menerima kembali dan menyimpan dokumen "${doc?.judul}" (${doc?.kode_arsip}). Status peminjaman: Dikembalikan. Berita Acara Pengembalian diterbitkan.`,
     })
 
-    // Kirim notifikasi ke Peminjam (jika yang memproses adalah PIC)
-    if (!isBorrower) {
-      await kirimNotifikasiKeUser({
-        userId: loan.peminjam_id,
-        judul: 'Dokumen Inaktif Telah Dikembalikan',
-        isi: `Dokumen "${doc?.judul}" (${doc?.kode_arsip}) telah dikonfirmasi pengembaliannya oleh PIC Arsip (${userNama}) dan tersimpan di Gudang Inaktif.`,
-        dokumenId: loan.dokumen_id,
-      })
-    }
-
-    // Kirim notifikasi ke seluruh PIC Arsip (jika yang memproses adalah peminjam)
-    if (isBorrower) {
-      await kirimNotifikasiKePeran({
-        roles: ['pic_inaktif'],
-        judul: 'Dokumen Inaktif Dikembalikan oleh Peminjam',
-        isi: `Peminjam (${userNama}) telah mengembalikan dokumen inaktif "${doc?.judul}" (${doc?.kode_arsip}) ke Gudang Inaktif.`,
-        dokumenId: loan.dokumen_id,
-      })
-    }
+    await kirimNotifikasiKeUser({
+      userId: loan.peminjam_id,
+      judul: 'Pengembalian Berkas Diterima & Berita Acara Terbit',
+      isi: `Dokumen "${doc?.judul}" (${doc?.kode_arsip}) telah diterima kembali oleh PIC Arsip (${userNama}). Berita Acara Pengembalian (PDF) sudah dapat diunduh.`,
+      dokumenId: loan.dokumen_id,
+    })
 
     return NextResponse.json({
       success: true,
-      message: 'Dokumen inaktif berhasil dikembalikan ke Gudang Inaktif. Status peminjaman selesai (Dikembalikan).',
+      step: 'dikembalikan',
+      baKembaliPdfUrl: `/api/peminjaman/${loan.id}/ba-pdf?jenis=pengembalian`,
+      message:
+        'Dokumen berhasil diterima kembali (Status: Dikembalikan) dan Berita Acara Pengembalian siap diunduh.',
       data: updatedLoan,
     })
   } catch (err: unknown) {
