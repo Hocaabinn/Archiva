@@ -342,7 +342,7 @@ function DaftarDokumenContent() {
     [semuaDokumen, bolehLihatInaktif]
   )
   const isAtasanAktif = role === 'atasan_aktif'
-  const defaultStatus = role === 'pic_aktif' ? 'aktif' : 'semua'
+  const defaultStatus = role === 'pic_aktif' ? 'aktif_dan_draft' : 'semua'
 
   // Baca cache dari localStorage setelah mount agar konsisten dengan SSR
   useEffect(() => {
@@ -350,7 +350,7 @@ function DaftarDokumenContent() {
     if (saved) {
       setProfileRole(saved)
       if (!statusParam && saved === 'pic_aktif') {
-        setSelectedStatus('aktif')
+        setSelectedStatus('aktif_dan_draft')
       }
     }
   }, [statusParam])
@@ -481,7 +481,7 @@ function DaftarDokumenContent() {
           const r = profile.role as UserRole
           setProfileRole(r)
           if (!statusParam && r === 'pic_aktif') {
-            setSelectedStatus('aktif')
+            setSelectedStatus('aktif_dan_draft')
           }
           if (typeof window !== 'undefined') {
             localStorage.setItem('archiva_user_role', r)
@@ -580,7 +580,11 @@ function DaftarDokumenContent() {
         const sisa = sisaHari(doc.tanggal_kadaluarsa)
         const matchStatus =
           selectedStatus === 'semua' ||
-          (selectedStatus === 'akan_kadaluarsa' ? doc.status === 'aktif' && sisa !== null && sisa < 90 : doc.status === selectedStatus)
+          (selectedStatus === 'aktif_dan_draft'
+            ? doc.status === 'aktif' || doc.status === 'menunggu_persetujuan'
+            : selectedStatus === 'akan_kadaluarsa'
+              ? doc.status === 'aktif' && sisa !== null && sisa < 90
+              : doc.status === selectedStatus)
 
         // 4. Filter Pemegang
         const matchPemegang = selectedPemegang === 'semua' || doc.pemegang_nama === selectedPemegang
@@ -1354,8 +1358,9 @@ function DaftarDokumenContent() {
                   className={`${inputClass} w-auto cursor-pointer`}
                 >
                   <option value="semua">Semua Status</option>
+                  <option value="aktif_dan_draft">Aktif &amp; Draft</option>
                   {(isAtasanAktif || counts.menunggu_persetujuan > 0) && (
-                    <option value="menunggu_persetujuan">{isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'}</option>
+                    <option value="menunggu_persetujuan">{isAtasanAktif ? 'Perlu Persetujuan' : 'Draft · Menunggu Atasan'}</option>
                   )}
                   <option value="aktif">Arsip Aktif</option>
                   <option value="akan_kadaluarsa">Akan Kadaluarsa (&lt; 90 Hari)</option>
@@ -1669,8 +1674,9 @@ function DaftarDokumenContent() {
                       <FilterKolom label="Status" aktif={selectedStatus !== defaultStatus}>
                         {pilihan(selectedStatus, setSelectedStatus, [
                           ['semua', 'Semua Status'],
+                          ['aktif_dan_draft', 'Aktif & Draft'],
                           ...((isAtasanAktif || counts.menunggu_persetujuan > 0)
-                            ? [['menunggu_persetujuan', isAtasanAktif ? 'Perlu Persetujuan' : 'Menunggu Persetujuan'] as [string, string]]
+                            ? [['menunggu_persetujuan', isAtasanAktif ? 'Perlu Persetujuan' : 'Draft · Menunggu Atasan'] as [string, string]]
                             : []),
                           ['aktif', 'Arsip Aktif'],
                           ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
