@@ -165,6 +165,12 @@ function PeminjamanContent() {
   const [alasanTolak, setAlasanTolak] = useState('')
   const [submittingReject, setSubmittingReject] = useState(false)
 
+  // Modal Konfirmasi Aksi (pengganti window.confirm browser default)
+  const [confirmAction, setConfirmAction] = useState<{
+    type: 'approve_atasan' | 'handover' | 'return_borrower' | 'return_pic'
+    loan: PeminjamanRow
+  } | null>(null)
+
   // Processing state for direct actions
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -276,11 +282,7 @@ function PeminjamanContent() {
   }
 
   // Handle Persetujuan Atasan (Diajukan -> Disetujui)
-  const handleAtasanApproveLoan = async (loanId: string) => {
-    if (!confirm('Setujui pengajuan peminjaman ini? Setelah disetujui, PIC Arsip akan menyerahkan berkas dan menerbitkan Berita Acara.')) {
-      return
-    }
-
+  const executeAtasanApproveLoan = async (loanId: string) => {
     setProcessingId(loanId)
     try {
       const res = await fetch(`/api/peminjaman/${loanId}/verifikasi`, {
@@ -293,6 +295,7 @@ function PeminjamanContent() {
       if (!res.ok) throw new Error(data.error || 'Gagal menyetujui peminjaman')
 
       showToast('success', data.message || 'Peminjaman disetujui Atasan. Menunggu penyerahan berkas oleh PIC Arsip.')
+      setConfirmAction(null)
       loadData()
     } catch (err: unknown) {
       showToast('error', err instanceof Error ? err.message : 'Terjadi kesalahan')
@@ -302,11 +305,7 @@ function PeminjamanContent() {
   }
 
   // Handle Penyerahan Berkas oleh PIC Arsip (Disetujui -> Dipinjam + Terbit Berita Acara PDF)
-  const handleHandoverLoan = async (loanId: string) => {
-    if (!confirm('Serahkan berkas fisik kepada peminjam dan terbitkan Berita Acara Penyerahan (PDF)?')) {
-      return
-    }
-
+  const executeHandoverLoan = async (loanId: string) => {
     setProcessingId(loanId)
     try {
       const res = await fetch(`/api/peminjaman/${loanId}/verifikasi`, {
@@ -319,6 +318,7 @@ function PeminjamanContent() {
       if (!res.ok) throw new Error(data.error || 'Gagal menyerahkan berkas peminjaman')
 
       showToast('success', data.message || 'Berkas diserahkan (Status: Dipinjam). Berita Acara PDF siap diunduh.')
+      setConfirmAction(null)
       loadData()
     } catch (err: unknown) {
       showToast('error', err instanceof Error ? err.message : 'Terjadi kesalahan')
@@ -361,14 +361,7 @@ function PeminjamanContent() {
   }
 
   // Handle Pengembalian Dokumen (2 tahap: Peminjam ajukan kembali -> PIC terima & terbitkan BA Pengembalian)
-  const handleReturnLoan = async (loanId: string, isPicReceiving = false) => {
-    const confirmText = isPicReceiving
-      ? 'Konfirmasi penerimaan dan penyimpanan kembali berkas fisik ke arsip? Berita Acara Pengembalian (PDF) akan diterbitkan.'
-      : 'Kembalikan berkas fisik ini ke PIC Arsip? Setelah dikonfirmasi, PIC Arsip akan memproses penerimaan dokumen.'
-    if (!confirm(confirmText)) {
-      return
-    }
-
+  const executeReturnLoan = async (loanId: string) => {
     setProcessingId(loanId)
     try {
       const res = await fetch(`/api/peminjaman/${loanId}/kembali`, {
@@ -382,6 +375,7 @@ function PeminjamanContent() {
       }
 
       showToast('success', data.message || 'Proses pengembalian berhasil.')
+      setConfirmAction(null)
       loadData()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Terjadi kesalahan'
@@ -588,7 +582,7 @@ function PeminjamanContent() {
         <div className={`flex items-center gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
           <button
             type="button"
-            onClick={() => handleAtasanApproveLoan(loan.id)}
+            onClick={() => setConfirmAction({ type: 'approve_atasan', loan })}
             disabled={busy}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
           >
@@ -623,7 +617,7 @@ function PeminjamanContent() {
           {canHandover ? (
             <button
               type="button"
-              onClick={() => handleHandoverLoan(loan.id)}
+              onClick={() => setConfirmAction({ type: 'handover', loan })}
               disabled={busy}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
             >
@@ -653,7 +647,7 @@ function PeminjamanContent() {
           {!sudahAjukanKembali && isBorrower && (
             <button
               type="button"
-              onClick={() => handleReturnLoan(loan.id, false)}
+              onClick={() => setConfirmAction({ type: 'return_borrower', loan })}
               disabled={busy}
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
@@ -667,7 +661,7 @@ function PeminjamanContent() {
           {sudahAjukanKembali && isPicPengelola && (
             <button
               type="button"
-              onClick={() => handleReturnLoan(loan.id, true)}
+              onClick={() => setConfirmAction({ type: 'return_pic', loan })}
               disabled={busy}
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
             >
@@ -752,23 +746,23 @@ function PeminjamanContent() {
                 Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.
               </p>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
               <button
                 type="button"
                 onClick={exportExcel}
                 disabled={loading || filteredLoans.length === 0}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#BBF7D0] bg-white px-4 py-2.5 text-sm font-semibold text-[#15803D] shadow-xs transition-all hover:bg-[#F0FDF4] disabled:opacity-50 sm:w-auto sm:py-2 cursor-pointer"
+                className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg border border-[#BBF7D0] bg-white px-4 py-2.5 text-sm font-semibold text-[#15803D] shadow-xs transition-all hover:bg-[#F0FDF4] disabled:opacity-50 sm:w-auto sm:py-2 cursor-pointer"
                 title="Unduh tabel sesuai filter sebagai Excel (.xlsx)"
               >
-                <FileSpreadsheet className="h-4 w-4" />
+                <FileSpreadsheet className="h-4 w-4 shrink-0" />
                 <span>Download Excel</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsAjukanModalOpen(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#2A92D6] active:scale-[0.98] sm:w-auto sm:py-2 cursor-pointer"
+                className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-[#3BA4E8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#2A92D6] active:scale-[0.98] sm:w-auto sm:py-2 cursor-pointer"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 shrink-0" />
                 <span>Ajukan Peminjaman</span>
               </button>
             </div>
@@ -1390,6 +1384,101 @@ function PeminjamanContent() {
           </div>
         </div>
       )}
+      {/* MODAL KONFIRMASI AKSI PEMINJAMAN / PENGEMBALIAN */}
+      {confirmAction && (() => {
+        const { type, loan } = confirmAction
+        const isBusy = processingId === loan.id
+        const config = {
+          approve_atasan: {
+            title: 'Setujui Pengajuan Peminjaman?',
+            desc: 'Setelah disetujui, status berubah menjadi Disetujui, BA Pinjam (PDF) tersedia, dan PIC Arsip akan menyerahkan berkas fisik ke peminjam.',
+            btnLabel: 'Ya, Setujui Atasan',
+            btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
+            iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
+            Icon: CheckCircle2,
+            onConfirm: () => executeAtasanApproveLoan(loan.id),
+          },
+          handover: {
+            title: 'Serahkan Berkas Fisik?',
+            desc: 'Pastikan berkas fisik telah diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.',
+            btnLabel: 'Ya, Serahkan Berkas',
+            btnClass: 'bg-[#3BA4E8] hover:bg-[#2A92D6]',
+            iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
+            Icon: FileText,
+            onConfirm: () => executeHandoverLoan(loan.id),
+          },
+          return_borrower: {
+            title: 'Kembalikan Berkas ke PIC Arsip?',
+            desc: 'Setelah Anda mengonfirmasi, status akan menunggu penerimaan oleh PIC Arsip untuk verifikasi fisik dan penerbitan Berita Acara Pengembalian.',
+            btnLabel: 'Ya, Kembalikan Berkas',
+            btnClass: 'bg-[#0284C7] hover:bg-[#0369A1]',
+            iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
+            Icon: RotateCcw,
+            onConfirm: () => executeReturnLoan(loan.id),
+          },
+          return_pic: {
+            title: 'Terima & Simpan Kembali Arsip?',
+            desc: 'Pastikan berkas fisik sudah diterima dalam kondisi lengkap. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
+            btnLabel: 'Ya, Terima & Simpan',
+            btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
+            iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
+            Icon: CheckCircle2,
+            onConfirm: () => executeReturnLoan(loan.id),
+          },
+        }[type]
+        const ActionIcon = config.Icon
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F2333]/50 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="w-full max-w-md rounded-2xl border border-[#E3E6F0] bg-white shadow-2xl overflow-hidden">
+              <div className="p-6 space-y-4">
+                <div className="flex items-start gap-3.5">
+                  <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${config.iconBg}`}>
+                    <ActionIcon className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base font-bold text-[#1F2333]">{config.title}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-[#64748B]">{config.desc}</p>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#ECEEF5] bg-[#F8FAFC] p-3.5 text-xs space-y-1.5">
+                  <p className="font-semibold text-[#1F2333]">{loan.dokumen?.judul || 'Dokumen Arsip'}</p>
+                  {loan.dokumen?.kode_arsip && (
+                    <p className="font-mono text-[#1E86C8]">{loan.dokumen.kode_arsip}</p>
+                  )}
+                  <p className="text-[#64748B]">
+                    Peminjam:{' '}
+                    <span className="font-medium text-[#1F2333]">
+                      {loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-[#ECEEF5] bg-[#FAFBFD] px-6 py-3.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setConfirmAction(null)}
+                  className="rounded-lg border border-[#E3E6F0] bg-white px-4 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] disabled:opacity-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={config.onConfirm}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer ${config.btnClass}`}
+                >
+                  {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
+                  <span>{isBusy ? 'Memproses...' : config.btnLabel}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </AppLayout>
   )
 }
