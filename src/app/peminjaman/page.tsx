@@ -654,7 +654,7 @@ function PeminjamanContent() {
             <Download className="h-3.5 w-3.5 shrink-0" />
             <span>BA Pinjam (PDF)</span>
           </a>
-          {!sudahAjukanKembali && isBorrower && (
+          {!sudahAjukanKembali && isBorrower && currentUserRole === 'staff' && (
             <button
               type="button"
               onClick={() => setConfirmAction({ type: 'return_borrower', loan })}
@@ -665,8 +665,8 @@ function PeminjamanContent() {
               <span>Kembalikan Arsip</span>
             </button>
           )}
-          {!sudahAjukanKembali && !isBorrower && (
-            <span className="whitespace-nowrap text-xs text-[#64748B]">Dipinjam user</span>
+          {!sudahAjukanKembali && !(isBorrower && currentUserRole === 'staff') && (
+            <span className="whitespace-nowrap text-xs text-[#64748B]">Dipinjam staff</span>
           )}
           {sudahAjukanKembali && isPicPengelola && (
             <button
