@@ -97,6 +97,8 @@ export function CamScannerView({
     dataUrl: string
   } | null>(null)
   const [isProcessingWarp, setIsProcessingWarp] = useState(false)
+  // true setelah pengguna menekan "Putar" → hentikan putar otomatis untuk foto ini
+  const [manualRotated, setManualRotated] = useState(false)
 
   const trackerRef = useRef(new QuadTracker())
   const stableAutoRef = useRef(0)
@@ -246,7 +248,9 @@ export function CamScannerView({
     if (rawCaptureCanvas && !isAdjustingCorners) {
       setIsProcessingWarp(true)
       requestAnimationFrame(() => {
-        const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, mode)
+        const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, mode, {
+          autoOrient: !manualRotated,
+        })
         setPreviewResult(warped)
         setIsProcessingWarp(false)
       })
@@ -263,13 +267,16 @@ export function CamScannerView({
       { x: 1 - editQuad[1].y, y: editQuad[1].x },
       { x: 1 - editQuad[2].y, y: editQuad[2].x },
     ]
+    setManualRotated(true)
     setRawCaptureCanvas(rotated)
     setRawCaptureUrl(rotated.toDataURL('image/jpeg', 0.92))
     setEditQuad(rotatedQuad)
     if (!isAdjustingCorners) {
       setIsProcessingWarp(true)
       requestAnimationFrame(() => {
-        const warped = warpAndEnhanceDocument(rotated, rotatedQuad, enhanceMode)
+        const warped = warpAndEnhanceDocument(rotated, rotatedQuad, enhanceMode, {
+          autoOrient: false,
+        })
         setPreviewResult(warped)
         setIsProcessingWarp(false)
       })
@@ -281,7 +288,9 @@ export function CamScannerView({
     setIsAdjustingCorners(false)
     setIsProcessingWarp(true)
     requestAnimationFrame(() => {
-      const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, enhanceMode)
+      const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, enhanceMode, {
+        autoOrient: !manualRotated,
+      })
       setPreviewResult(warped)
       setIsProcessingWarp(false)
     })
@@ -293,7 +302,9 @@ export function CamScannerView({
     setIsAdjustingCorners(false)
     setIsProcessingWarp(true)
     requestAnimationFrame(() => {
-      const warped = warpAndEnhanceDocument(rawCaptureCanvas, FULL_QUAD, enhanceMode)
+      const warped = warpAndEnhanceDocument(rawCaptureCanvas, FULL_QUAD, enhanceMode, {
+        autoOrient: !manualRotated,
+      })
       setPreviewResult(warped)
       setIsProcessingWarp(false)
     })
