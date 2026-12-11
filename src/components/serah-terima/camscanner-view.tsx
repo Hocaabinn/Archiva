@@ -316,13 +316,19 @@ export function CamScannerView({
     setPreviewResult(null)
     setIsAdjustingCorners(false)
     trackerRef.current.reset()
+    stableAutoRef.current = 0
+    setAutoProgress(0)
+    setLockProgress(0)
   }
 
   const handleConfirm = async () => {
     if (!previewResult) return
     let ocrCanvas = previewResult.canvas
-    if (enhanceMode === 'original' && rawCaptureCanvas) {
-      ocrCanvas = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, 'bw').canvas
+    // OCR selalu memakai versi hitam-putih kontras tinggi (internal) agar nomor payment terbaca akurat
+    if (rawCaptureCanvas) {
+      ocrCanvas = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, 'ocr', {
+        autoOrient: !manualRotated,
+      }).canvas
     }
     await onConfirmScan({
       dataUrl: previewResult.dataUrl,
@@ -404,7 +410,7 @@ export function CamScannerView({
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
-                  Hasil Scan ({enhanceMode === 'magic' ? 'Magic Color' : enhanceMode === 'bw' ? 'Dokumen B&W' : 'Asli'})
+                  Hasil Scan ({enhanceMode === 'sharpen' ? 'Pertajam' : 'Dokumen Asli'})
                 </>
               )}
             </span>
@@ -528,9 +534,8 @@ export function CamScannerView({
           <div className="flex gap-1.5">
             {(
               [
-                { id: 'magic', label: 'Magic Color' },
-                { id: 'bw', label: 'Dokumen B&W' },
-                { id: 'original', label: 'Asli' },
+                { id: 'original', label: 'Dokumen Asli' },
+                { id: 'sharpen', label: 'Pertajam' },
               ] as const
             ).map((opt) => (
               <button
