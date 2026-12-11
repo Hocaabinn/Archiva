@@ -224,10 +224,12 @@ export function rotateCanvas90(source: HTMLCanvasElement): HTMLCanvasElement {
 }
 
 // ============================================================================
-// 2. HYBRID DOCUMENT QUAD DETECTOR (Hough Lines + Shadow-Immune Adaptive Mask)
+// 2. DOCUMENT QUAD DETECTOR (gaya CamScanner)
+//    Gaussian blur → Canny edge → kontur → quad luas maksimum → line-fit sudut
+//    + kandidat kedua dari segmentasi kertas (Otsu) untuk kertas di meja polos.
 // ============================================================================
 
-const DETECT_WIDTH = 300
+const DETECT_WIDTH = 320
 
 let detectCanvas: HTMLCanvasElement | null = null
 let detectCtx: CanvasRenderingContext2D | null = null
@@ -247,18 +249,20 @@ function getDetectContext(w: number, h: number): CanvasRenderingContext2D | null
 
 /**
  * Urutkan 4 titik menjadi [TopLeft, TopRight, BottomRight, BottomLeft]
+ * berdasarkan sudut terhadap titik pusat (tahan untuk kertas yang miring ~45°).
  */
 export function orderQuadPoints(pts: Point2D[]): NormalizedQuad {
-  const sortedBySum = [...pts].sort((a, b) => a.x + a.y - (b.x + b.y))
-  const tl = sortedBySum[0]
-  const br = sortedBySum[3]
-
-  const remaining = [sortedBySum[1], sortedBySum[2]]
-  remaining.sort((a, b) => a.y - a.x - (b.y - b.x))
-  const tr = remaining[0]
-  const bl = remaining[1]
-
-  return [tl, tr, br, bl]
+  const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4
+  const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4
+  const sorted = [...pts].sort(
+    (a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx)
+  )
+  // sorted searah jarum jam (sumbu y ke bawah); mulai dari titik dengan x+y terkecil (kiri-atas)
+  let start = 0
+  for (let i = 1; i < 4; i++) {
+    if (sorted[i].x + sorted[i].y < sorted[start].x + sorted[start].y) start = i
+  }
+  return [sorted[start], sorted[(start + 1) % 4], sorted[(start + 2) % 4], sorted[(start + 3) % 4]]
 }
 
 function dist(a: Point2D, b: Point2D): number {
@@ -315,7 +319,6 @@ function convexHull(points: Point2D[]): Point2D[] {
     }
     lower.push(p)
   }
-
   const upper: Point2D[] = []
   for (let i = pts.length - 1; i >= 0; i--) {
     const p = pts[i]
