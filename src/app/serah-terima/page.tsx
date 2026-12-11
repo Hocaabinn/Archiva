@@ -8,8 +8,8 @@ import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
-import { bacaGambarOcrDiBrowser, buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
-import { CamScannerView } from '@/components/serah-terima/camscanner-view'
+import { buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
+import { CamScannerView, type HasilOcrKamera } from '@/components/serah-terima/camscanner-view'
 import {
   CameraCapabilitiesInfo,
   applyCameraEnhancements,
@@ -476,10 +476,10 @@ export default function SerahTerimaPage() {
   // 4C. Terima Hasil Scan CamScanner (Perspektif Lurus + Filter Jernih) & Jalankan OCR Otomatis
   const handleConfirmCamScanner = async ({
     dataUrl,
-    ocrCanvas,
+    ocr,
   }: {
     dataUrl: string
-    ocrCanvas: HTMLCanvasElement
+    ocr: Promise<HasilOcrKamera>
   }) => {
     setScannedDoc(null)
     setScanError(null)
@@ -487,7 +487,8 @@ export default function SerahTerimaPage() {
     setIsOcrReading(true)
 
     try {
-      const { metadata } = await bacaGambarOcrDiBrowser(ocrCanvas)
+      // OCR sudah berjalan di latar belakang sejak foto diambil → biasanya langsung selesai
+      const { metadata } = await ocr
       setNewDocForm((prev) => ({
         ...prev,
         judul: prev.judul || metadata.judul || `Berkas Fisik ${new Date().toLocaleDateString('id-ID')}`,
@@ -504,9 +505,8 @@ export default function SerahTerimaPage() {
       }
     } catch (err) {
       console.warn('OCR kamera gagal membaca teks:', err)
+      showToast('error', 'Foto tersimpan, tetapi teks dokumen gagal dibaca otomatis. Silakan isi data secara manual.')
     } finally {
-      ocrCanvas.width = 0
-      ocrCanvas.height = 0
       setIsOcrReading(false)
     }
   }

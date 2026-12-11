@@ -28,6 +28,9 @@ import {
   triggerCameraRefocus,
   warpAndEnhanceDocument,
 } from '@/lib/camscanner'
+import { bacaGambarOcrDiBrowser } from '@/lib/baca-pdf-browser'
+
+export type HasilOcrKamera = Awaited<ReturnType<typeof bacaGambarOcrDiBrowser>>
 
 interface CamScannerViewProps {
   videoRef: React.RefObject<HTMLVideoElement | null>
@@ -40,7 +43,8 @@ interface CamScannerViewProps {
   onRefreshCamera?: () => Promise<void> | void
   onConfirmScan: (result: {
     dataUrl: string
-    ocrCanvas: HTMLCanvasElement
+    /** OCR yang sudah berjalan di latar belakang sejak foto diambil */
+    ocr: Promise<HasilOcrKamera>
   }) => Promise<void> | void
 }
 
@@ -99,6 +103,47 @@ export function CamScannerView({
   const [isProcessingWarp, setIsProcessingWarp] = useState(false)
   // true setelah pengguna menekan "Putar" → hentikan putar otomatis untuk foto ini
   const [manualRotated, setManualRotated] = useState(false)
+  // OCR latar belakang: mulai membaca teks begitu hasil scan tampil
+  const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'done' | 'failed'>('idle')
+  const ocrJobRef = useRef<Promise<HasilOcrKamera> | null>(null)
+  const ocrJobIdRef = useRef(0)
+
+  const startBackgroundOcr = useCallback(
+    (src: HTMLCanvasElement, quad: NormalizedQuad, autoOrient: boolean) => {
+      const id = ++ocrJobIdRef.current
+      setOcrStatus('reading')
+      const job = new Promise<HasilOcrKamera>((resolve, reject) => {
+        // Jeda singkat agar pratinjau hasil scan tampil lebih dulu sebelum OCR memakai CPU
+        window.setTimeout(() => {
+          let ocrCanvas: HTMLCanvasElement | null = null
+          try {
+            // Versi hitam-putih kontras tinggi (internal) paling akurat untuk dibaca mesin
+            ocrCanvas = warpAndEnhanceDocument(src, quad, 'ocr', { autoOrient }).canvas
+          } catch (err) {
+            reject(err)
+            return
+          }
+          const c = ocrCanvas
+          bacaGambarOcrDiBrowser(c)
+            .then(resolve, reject)
+            .finally(() => {
+              c.width = 0
+              c.height = 0
+            })
+        }, 120)
+      })
+      job.then(
+        () => {
+          if (ocrJobIdRef.current === id) setOcrStatus('done')
+        },
+        () => {
+          if (ocrJobIdRef.current === id) setOcrStatus('failed')
+        }
+      )
+      ocrJobRef.current = job
+    },
+    []
+  )
 
   const trackerRef = useRef(new QuadTracker())
   const stableAutoRef = useRef(0)
@@ -171,11 +216,12 @@ export function CamScannerView({
         const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
         setPreviewResult(warped)
         setIsProcessingWarp(false)
+        startBackgroundOcr(canvas, finalQuad, true)
       })
     } finally {
       setIsCapturing(false)
     }
-  }, [videoRef, streamRef, detectedQuad, enhanceMode, isCapturing])
+  }, [videoRef, streamRef, detectedQuad, enhanceMode, isCapturing, startBackgroundOcr])
 
   const captureFrameRef = useRef(captureFrame)
   useEffect(() => {
@@ -279,6 +325,7 @@ export function CamScannerView({
         })
         setPreviewResult(warped)
         setIsProcessingWarp(false)
+        startBackgroundOcr(rotated, rotatedQuad, false)
       })
     }
   }
@@ -293,6 +340,7 @@ export function CamScannerView({
       })
       setPreviewResult(warped)
       setIsProcessingWarp(false)
+      startBackgroundOcr(rawCaptureCanvas, editQuad, !manualRotated)
     })
   }
 
@@ -307,6 +355,7 @@ export function CamScannerView({
       })
       setPreviewResult(warped)
       setIsProcessingWarp(false)
+      startBackgroundOcr(rawCaptureCanvas, FULL_QUAD, !manualRotated)
     })
   }
 
@@ -319,20 +368,22 @@ export function CamScannerView({
     stableAutoRef.current = 0
     setAutoProgress(0)
     setLockProgress(0)
+    // Abaikan hasil OCR foto sebelumnya
+    ocrJobIdRef.current++
+    ocrJobRef.current = null
+    setOcrStatus('idle')
   }
 
   const handleConfirm = async () => {
     if (!previewResult) return
-    let ocrCanvas = previewResult.canvas
-    // OCR selalu memakai versi hitam-putih kontras tinggi (internal) agar nomor payment terbaca akurat
-    if (rawCaptureCanvas) {
-      ocrCanvas = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, 'ocr', {
-        autoOrient: !manualRotated,
-      }).canvas
+    // Pakai OCR yang sudah berjalan di latar belakang; bila belum ada (mis. sudut baru diubah), mulai sekarang
+    if (!ocrJobRef.current && rawCaptureCanvas) {
+      startBackgroundOcr(rawCaptureCanvas, editQuad, !manualRotated)
     }
+    const ocr = ocrJobRef.current ?? Promise.reject(new Error('Tidak ada gambar untuk OCR'))
     await onConfirmScan({
       dataUrl: previewResult.dataUrl,
-      ocrCanvas,
+      ocr,
     })
     handleRetake()
   }
@@ -411,6 +462,24 @@ export function CamScannerView({
                 <>
                   <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" />
                   Hasil Scan ({enhanceMode === 'sharpen' ? 'Pertajam' : 'Dokumen Asli'})
+                  {ocrStatus !== 'idle' && (
+                    <span
+                      className={`ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        ocrStatus === 'reading'
+                          ? 'bg-white/10 text-white/80'
+                          : ocrStatus === 'done'
+                            ? 'bg-sky-500/25 text-sky-200'
+                            : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {ocrStatus === 'reading' && <Loader2 className="h-3 w-3 animate-spin" />}
+                      {ocrStatus === 'reading'
+                        ? 'Membaca teks…'
+                        : ocrStatus === 'done'
+                          ? 'Teks terbaca'
+                          : 'Teks gagal dibaca'}
+                    </span>
+                  )}
                 </>
               )}
             </span>
@@ -428,7 +497,13 @@ export function CamScannerView({
               {!isAdjustingCorners && (
                 <button
                   type="button"
-                  onClick={() => setIsAdjustingCorners(true)}
+                  onClick={() => {
+                    setIsAdjustingCorners(true)
+                    // Sudut akan diubah → hasil OCR lama tidak berlaku
+                    ocrJobIdRef.current++
+                    ocrJobRef.current = null
+                    setOcrStatus('idle')
+                  }}
                   className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
                 >
                   <Crop className="h-3 w-3" />
