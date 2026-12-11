@@ -35,18 +35,13 @@ export async function GET(request: NextRequest) {
     const role = profile?.role || 'staff'
 
     const admin = createAdminClient()
-    const buildQuery = (withExtraCols: boolean) => {
-      const cols = withExtraCols
-        ? `
-        id, dokumen_id, peminjam_id, pic_inaktif_id,
-        tanggal_pinjam, tanggal_kembali, pengembalian_diajukan_at, alasan_penolakan, status, keperluan, created_at,`
-        : `
-        id, dokumen_id, peminjam_id, pic_inaktif_id,
-        tanggal_pinjam, tanggal_kembali, status, keperluan, created_at,`
-
+    const buildQuery = (extraCols: string[]) => {
+      const extra = extraCols.length > 0 ? `${extraCols.join(', ')}, ` : ''
       let query = admin
         .from('peminjaman')
-        .select(`${cols}
+        .select(`
+        id, dokumen_id, peminjam_id, pic_inaktif_id,
+        tanggal_pinjam, tanggal_kembali, ${extra}status, keperluan, created_at,
         dokumen:dokumen (
           id, kode_arsip, judul, status, lokasi_saat_ini, bucket, disetujui_oleh,
           kategori_dokumen ( nama )
@@ -74,16 +69,17 @@ export async function GET(request: NextRequest) {
       return query
     }
 
-    let { data: list, error: qError } = await buildQuery(true)
+    let optionalCols = ['pengembalian_diajukan_at', 'alasan_penolakan', 'alasan_pengembalian']
+    let { data: list, error: qError } = await buildQuery(optionalCols)
 
-    if (
-      qError &&
-      (qError.message?.includes('pengembalian_diajukan_at') ||
-        qError.message?.includes('alasan_penolakan'))
-    ) {
-      const fallback = await buildQuery(false)
-      list = fallback.data
-      qError = fallback.error
+    // Fallback granular: hanya hapus kolom opsional yang belum dimigrasi agar pengembalian_diajukan_at tetap terbaca
+    while (qError && optionalCols.length > 0) {
+      const missingCol = optionalCols.find((c) => qError!.message?.includes(c))
+      if (!missingCol) break
+      optionalCols = optionalCols.filter((c) => c !== missingCol)
+      const retry = await buildQuery(optionalCols)
+      list = retry.data
+      qError = retry.error
     }
 
     if (qError) {
