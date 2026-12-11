@@ -321,6 +321,11 @@ export default function SerahTerimaPage() {
 
   // 4. Kamera HP Pemindai Barcode / QR (Full HD + Continuous Autofocus)
   const startCamera = async () => {
+    // Hentikan stream lama terlebih dahulu bila sedang me-refresh kamera
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
     setIsCameraActive(true)
     setCameraError(null)
     try {
@@ -889,6 +894,7 @@ export default function SerahTerimaPage() {
                         capabilities={cameraCapabilities}
                         isOcrReading={isOcrReading}
                         capturedCount={capturedPhotos.length}
+                        onRefreshCamera={startCamera}
                         onConfirmScan={handleConfirmCamScanner}
                       />
                     )}
