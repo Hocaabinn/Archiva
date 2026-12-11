@@ -327,589 +327,685 @@ function convexHull(points: Point2D[]): Point2D[] {
     }
     upper.push(p)
   }
-
   lower.pop()
   upper.pop()
   return lower.concat(upper)
 }
 
-function simplifyHullToQuad(hull: Point2D[]): Point2D[] | null {
-  if (hull.length < 4) return null
-  if (hull.length === 4) return hull
+function triArea(a: Point2D, b: Point2D, c: Point2D): number {
+  return Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5
+}
 
+/** Kurangi titik hull dengan membuang titik yang paling sedikit menyumbang luas. */
+function decimateHull(hull: Point2D[], target: number): Point2D[] {
   const pts = [...hull]
-  while (pts.length > 4) {
-    let minArea = Infinity
+  while (pts.length > target) {
+    let minA = Infinity
     let minIdx = -1
     for (let i = 0; i < pts.length; i++) {
-      const prev = pts[(i - 1 + pts.length) % pts.length]
-      const curr = pts[i]
-      const next = pts[(i + 1) % pts.length]
-      const triArea = Math.abs(
-        (prev.x * (curr.y - next.y) + curr.x * (next.y - prev.y) + next.x * (prev.y - curr.y)) * 0.5
-      )
-      if (triArea < minArea) {
-        minArea = triArea
+      const a = triArea(pts[(i - 1 + pts.length) % pts.length], pts[i], pts[(i + 1) % pts.length])
+      if (a < minA) {
+        minA = a
         minIdx = i
       }
     }
-    if (minIdx === -1) break
+    if (minIdx < 0) break
     pts.splice(minIdx, 1)
   }
-  return pts.length === 4 ? pts : null
-}
-
-// Precomputed trig tables for fast Hough Transform (90 angle bins = 2 deg step)
-const HOUGH_THETA_BINS = 90
-const COS_TABLE = new Float32Array(HOUGH_THETA_BINS)
-const SIN_TABLE = new Float32Array(HOUGH_THETA_BINS)
-for (let t = 0; t < HOUGH_THETA_BINS; t++) {
-  const rad = (t * Math.PI) / HOUGH_THETA_BINS
-  COS_TABLE[t] = Math.cos(rad)
-  SIN_TABLE[t] = Math.sin(rad)
-}
-
-interface HoughLine {
-  thetaIdx: number
-  theta: number
-  rho: number
-  votes: number
-}
-
-function intersectHoughLines(l1: HoughLine, l2: HoughLine): Point2D | null {
-  const c1 = Math.cos(l1.theta)
-  const s1 = Math.sin(l1.theta)
-  const c2 = Math.cos(l2.theta)
-  const s2 = Math.sin(l2.theta)
-  const det = c1 * s2 - s1 * c2
-  if (Math.abs(det) < 0.25) return null // terlalu sejajar (< ~14 deg)
-  return {
-    x: (l1.rho * s2 - l2.rho * s1) / det,
-    y: (c1 * l2.rho - c2 * l1.rho) / det,
-  }
+  return pts
 }
 
 /**
- * Generator A: Cari kandidat persegi panjang dokumen dari perpotongan garis lurus Hough.
- * Sangat akurat mengabaikan benda asing kecil/melengkung (pulpen, kabel, gelas, tangan)
- * dan tetap bekerja walau kertas berada di atas meja terang.
+ * Segi empat dengan luas maksimum yang titiknya diambil dari hull konveks (O(n²) dengan rotating pointer).
+ * Ini cara CamScanner "mengunci" 4 sudut kertas walau kontur tepinya bergerigi.
  */
-function findHoughQuadCandidates(
-  grad: Float32Array,
-  edgeThresh: number,
-  w: number,
-  h: number
-): Point2D[][] {
-  const diag = Math.ceil(Math.hypot(w, h))
-  const rhoStep = 3
-  const numRhos = Math.ceil((2 * diag) / rhoStep) + 1
-  const acc = new Uint16Array(HOUGH_THETA_BINS * numRhos)
+function maxAreaQuadFromHull(hullIn: Point2D[]): Point2D[] | null {
+  if (hullIn.length < 4) return null
+  const hull = hullIn.length > 40 ? decimateHull(hullIn, 40) : hullIn
+  const n = hull.length
+  if (n === 4) return hull
+  const P = (i: number) => hull[i % n]
 
-  // Vote hanya pada piksel tepi kuat (stride 1 di tengah, abaikan 3px pinggir frame)
-  for (let y = 3; y < h - 3; y++) {
-    const row = y * w
-    for (let x = 3; x < w - 3; x++) {
-      if (grad[row + x] < edgeThresh) continue
-      for (let t = 0; t < HOUGH_THETA_BINS; t++) {
-        const rho = x * COS_TABLE[t] + y * SIN_TABLE[t]
-        const rIdx = Math.round((rho + diag) / rhoStep)
-        if (rIdx >= 0 && rIdx < numRhos) {
-          acc[t * numRhos + rIdx]++
-        }
+  let best = 0
+  let bestIdx: [number, number, number, number] | null = null
+  for (let i = 0; i < n; i++) {
+    let k = i + 1
+    let l = i + 3
+    for (let j = i + 2; j <= i + n - 2; j++) {
+      while (k + 1 < j && triArea(P(i), P(k + 1), P(j)) >= triArea(P(i), P(k), P(j))) k++
+      if (l <= j) l = j + 1
+      while (l + 1 < i + n && triArea(P(j), P(l + 1), P(i)) >= triArea(P(j), P(l), P(i))) l++
+      if (l >= i + n) continue
+      const area = triArea(P(i), P(k), P(j)) + triArea(P(j), P(l), P(i))
+      if (area > best) {
+        best = area
+        bestIdx = [i, k, j, l]
       }
     }
   }
-
-  // Non-Maximum Suppression pada accumulator Hough
-  const minVotes = Math.round(Math.min(w, h) * 0.22)
-  const peaks: HoughLine[] = []
-
-  for (let t = 0; t < HOUGH_THETA_BINS; t++) {
-    for (let r = 2; r < numRhos - 2; r++) {
-      const v = acc[t * numRhos + r]
-      if (v < minVotes) continue
-
-      let isMax = true
-      for (let dt = -3; dt <= 3 && isMax; dt++) {
-        const tt = (t + dt + HOUGH_THETA_BINS) % HOUGH_THETA_BINS
-        for (let dr = -4; dr <= 4; dr++) {
-          if (dt === 0 && dr === 0) continue
-          const rr = r + dr
-          if (rr >= 0 && rr < numRhos && acc[tt * numRhos + rr] > v) {
-            isMax = false
-            break
-          }
-        }
-      }
-      if (isMax) {
-        peaks.push({
-          thetaIdx: t,
-          theta: (t * Math.PI) / HOUGH_THETA_BINS,
-          rho: r * rhoStep - diag,
-          votes: v,
-        })
-      }
-    }
-  }
-
-  if (peaks.length < 4) return []
-  peaks.sort((a, b) => b.votes - a.votes)
-  const topLines = peaks.slice(0, 14)
-
-  // Kelompokkan garis menjadi pasangan yang hampir sejajar, lalu pasangkan dengan pasangan ortogonal
-  const candidates: Point2D[][] = []
-  const minParallelGap = Math.min(w, h) * 0.2
-
-  const pairs: [HoughLine, HoughLine][] = []
-  for (let i = 0; i < topLines.length; i++) {
-    for (let j = i + 1; j < topLines.length; j++) {
-      const l1 = topLines[i]
-      const l2 = topLines[j]
-      let angleDiff = Math.abs(l1.thetaIdx - l2.thetaIdx) * 2
-      if (angleDiff > 90) angleDiff = 180 - angleDiff
-      if (angleDiff > 18) continue // harus hampir sejajar
-
-      // Cek jarak antar dua garis sejajar
-      const sameDir = Math.abs(l1.theta - l2.theta) < 0.35
-      const gap = sameDir ? Math.abs(l1.rho - l2.rho) : Math.abs(l1.rho + l2.rho)
-      if (gap < minParallelGap) continue
-      pairs.push([l1, l2])
-    }
-  }
-
-  for (let p1 = 0; p1 < Math.min(pairs.length, 10); p1++) {
-    for (let p2 = p1 + 1; p2 < Math.min(pairs.length, 10); p2++) {
-      const [a1, a2] = pairs[p1]
-      const [b1, b2] = pairs[p2]
-
-      let orthoDiff = Math.abs(a1.thetaIdx - b1.thetaIdx) * 2
-      if (orthoDiff > 90) orthoDiff = 180 - orthoDiff
-      if (orthoDiff < 55) continue // dua pasang garis harus mendekati tegak lurus (55..90 deg)
-
-      const c1 = intersectHoughLines(a1, b1)
-      const c2 = intersectHoughLines(a1, b2)
-      const c3 = intersectHoughLines(a2, b2)
-      const c4 = intersectHoughLines(a2, b1)
-      if (!c1 || !c2 || !c3 || !c4) continue
-
-      // Izinkan sudut sedikit keluar frame (-15..w+15) tapi jaga tetap masuk akal
-      const pts = [c1, c2, c3, c4]
-      const inBounds = pts.every(
-        (p) => p.x >= -w * 0.08 && p.x <= w * 1.08 && p.y >= -h * 0.08 && p.y <= h * 1.08
-      )
-      if (!inBounds) continue
-
-      // Clamp ke [0..w, 0..h]
-      candidates.push(
-        pts.map((p) => ({
-          x: Math.max(0, Math.min(w - 1, p.x)),
-          y: Math.max(0, Math.min(h - 1, p.y)),
-        }))
-      )
-    }
-  }
-
-  return candidates
+  return bestIdx ? bestIdx.map((idx) => P(idx)) : null
 }
 
-/**
- * Generator B: Adaptive paper region + BFS + Convex Hull (tahan bayangan tidak merata)
- */
-function findAdaptiveRegionCandidates(
-  blurred: Float32Array,
-  sat: Uint8Array,
-  grad: Float32Array,
-  edgeThresh: number,
-  w: number,
-  h: number
-): Point2D[][] {
-  const totalPixels = w * h
-
-  // Integral image untuk rata-rata lokal 29x29 (tahan bayangan ruangan)
-  const integral = new Float32Array((w + 1) * (h + 1))
+function gaussianBlur5(src: Float32Array, w: number, h: number): Float32Array {
+  const tmp = new Float32Array(w * h)
+  const out = new Float32Array(w * h)
   for (let y = 0; y < h; y++) {
-    let rowSum = 0
-    const rowOff = y * w
-    const intOff = (y + 1) * (w + 1)
-    const prevOff = y * (w + 1)
-    for (let x = 0; x < w; x++) {
-      rowSum += blurred[rowOff + x]
-      integral[intOff + x + 1] = integral[prevOff + x + 1] + rowSum
-    }
-  }
-
-  const r = 14
-  const paperMask = new Uint8Array(totalPixels)
-  for (let y = 2; y < h - 2; y++) {
-    const y0 = Math.max(0, y - r)
-    const y1 = Math.min(h - 1, y + r)
     const row = y * w
-    for (let x = 2; x < w - 2; x++) {
-      const i = row + x
-      if (grad[i] > edgeThresh * 1.15 || sat[i] > 88) continue
-      const x0 = Math.max(0, x - r)
-      const x1 = Math.min(w - 1, x + r)
-      const count = (x1 - x0 + 1) * (y1 - y0 + 1)
-      const localSum =
-        integral[(y1 + 1) * (w + 1) + (x1 + 1)] -
-        integral[y0 * (w + 1) + (x1 + 1)] -
-        integral[(y1 + 1) * (w + 1) + x0] +
-        integral[y0 * (w + 1) + x0]
-      const localMean = localSum / count
-      if (blurred[i] >= localMean * 0.94 && blurred[i] >= 75) {
-        paperMask[i] = 1
-      }
+    for (let x = 0; x < w; x++) {
+      const x0 = x < 2 ? 0 : x - 2
+      const x1 = x < 1 ? 0 : x - 1
+      const x3 = x > w - 2 ? w - 1 : x + 1
+      const x4 = x > w - 3 ? w - 1 : x + 2
+      tmp[row + x] =
+        (src[row + x0] + 4 * src[row + x1] + 6 * src[row + x] + 4 * src[row + x3] + src[row + x4]) / 16
     }
   }
-
-  const visited = new Uint8Array(totalPixels)
-  const queue = new Int32Array(totalPixels)
-  const candidates: Point2D[][] = []
-  const minRegionPixels = Math.round(totalPixels * 0.1)
-
-  for (let y = 4; y < h - 4; y += 2) {
-    for (let x = 4; x < w - 4; x += 2) {
-      const start = y * w + x
-      if (paperMask[start] === 0 || visited[start] === 1) continue
-
-      let head = 0
-      let tail = 0
-      queue[tail++] = start
-      visited[start] = 1
-
-      const boundaryPts: Point2D[] = []
-      let count = 0
-
-      while (head < tail) {
-        const curr = queue[head++]
-        count++
-        const cx = curr % w
-        const cy = (curr - cx) / w
-
-        let isBoundary = false
-        const neighbors = [
-          cx > 1 ? curr - 1 : -1,
-          cx < w - 2 ? curr + 1 : -1,
-          cy > 1 ? curr - w : -1,
-          cy < h - 2 ? curr + w : -1,
-        ]
-
-        for (const nb of neighbors) {
-          if (nb >= 0 && paperMask[nb]) {
-            if (!visited[nb]) {
-              visited[nb] = 1
-              queue[tail++] = nb
-            }
-          } else {
-            isBoundary = true
-          }
-        }
-
-        if (isBoundary && (cx + cy) % 2 === 0) {
-          boundaryPts.push({ x: cx, y: cy })
-        }
-      }
-
-      if (count >= minRegionPixels && boundaryPts.length >= 16) {
-        const hull = convexHull(boundaryPts)
-        const quadPts = simplifyHullToQuad(hull)
-        if (quadPts) candidates.push(quadPts)
-      }
+  for (let y = 0; y < h; y++) {
+    const y0 = (y < 2 ? 0 : y - 2) * w
+    const y1 = (y < 1 ? 0 : y - 1) * w
+    const y2 = y * w
+    const y3 = (y > h - 2 ? h - 1 : y + 1) * w
+    const y4 = (y > h - 3 ? h - 1 : y + 2) * w
+    for (let x = 0; x < w; x++) {
+      out[y2 + x] =
+        (tmp[y0 + x] + 4 * tmp[y1 + x] + 6 * tmp[y2 + x] + 4 * tmp[y3 + x] + tmp[y4 + x]) / 16
     }
   }
-
-  return candidates
+  return out
 }
 
-/**
- * Mendeteksi persegi panjang dokumen dari frame video saat ini menggunakan sensor hibrid.
- */
-export function detectDocumentQuad(video: HTMLVideoElement): QuadDetectionResult {
-  if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
-    return { quad: null, confidence: 0, areaRatio: 0 }
-  }
+/** Canny edge detector: Sobel → non-maximum suppression → hysteresis (ambang adaptif). */
+function cannyEdges(img: Float32Array, w: number, h: number): Uint8Array {
+  const n = w * h
+  const mag = new Float32Array(n)
+  const dir = new Uint8Array(n)
+  const HIST_BINS = 1024
+  const hist = new Uint32Array(HIST_BINS)
+  let interior = 0
 
-  const w = DETECT_WIDTH
-  const h = Math.max(120, Math.round((video.videoHeight / video.videoWidth) * w))
-  const ctx = getDetectContext(w, h)
-  if (!ctx) return { quad: null, confidence: 0, areaRatio: 0 }
-
-  ctx.drawImage(video, 0, 0, w, h)
-  const imgData = ctx.getImageData(0, 0, w, h)
-  const data = imgData.data
-  const totalPixels = w * h
-
-  const gray = new Float32Array(totalPixels)
-  const sat = new Uint8Array(totalPixels)
-
-  for (let i = 0; i < totalPixels; i++) {
-    const idx = i * 4
-    const r = data[idx]
-    const g = data[idx + 1]
-    const b = data[idx + 2]
-    gray[i] = 0.299 * r + 0.587 * g + 0.114 * b
-    const maxC = r > g ? (r > b ? r : b) : g > b ? g : b
-    const minC = r < g ? (r < b ? r : b) : g < b ? g : b
-    sat[i] = maxC > 0 ? Math.round(((maxC - minC) * 255) / maxC) : 0
-  }
-
-  // 3x3 Gaussian blur
-  const blurred = new Float32Array(totalPixels)
-  for (let y = 1; y < h - 1; y++) {
-    const row = y * w
-    for (let x = 1; x < w - 1; x++) {
-      const i = row + x
-      blurred[i] =
-        (gray[i - w - 1] +
-          2 * gray[i - w] +
-          gray[i - w + 1] +
-          2 * gray[i - 1] +
-          4 * gray[i] +
-          2 * gray[i + 1] +
-          gray[i + w - 1] +
-          2 * gray[i + w] +
-          gray[i + w + 1]) /
-        16
-    }
-  }
-
-  // Sobel gradient
-  const grad = new Float32Array(totalPixels)
-  let gradSum = 0
   for (let y = 1; y < h - 1; y++) {
     const row = y * w
     for (let x = 1; x < w - 1; x++) {
       const i = row + x
       const gx =
-        -blurred[i - w - 1] +
-        blurred[i - w + 1] -
-        2 * blurred[i - 1] +
-        2 * blurred[i + 1] -
-        blurred[i + w - 1] +
-        blurred[i + w + 1]
+        -img[i - w - 1] + img[i - w + 1] - 2 * img[i - 1] + 2 * img[i + 1] - img[i + w - 1] + img[i + w + 1]
       const gy =
-        -blurred[i - w - 1] -
-        2 * blurred[i - w] -
-        blurred[i - w + 1] +
-        blurred[i + w - 1] +
-        2 * blurred[i + w] +
-        blurred[i + w + 1]
-      const mag = Math.hypot(gx, gy)
-      grad[i] = mag
-      gradSum += mag
-    }
-  }
-  const meanGrad = gradSum / totalPixels
-  const edgeThresh = Math.max(34, meanGrad * 1.95)
-
-  // Gabungkan kandidat dari Hough Lines (presisi garis lurus) + Adaptive Region (tahan bayangan)
-  const houghCandidates = findHoughQuadCandidates(grad, edgeThresh, w, h)
-  const regionCandidates = findAdaptiveRegionCandidates(blurred, sat, grad, edgeThresh, w, h)
-  const allCandidates = [...houghCandidates, ...regionCandidates]
-
-  let bestQuad: NormalizedQuad | null = null
-  let bestScore = 0
-  let bestAreaRatio = 0
-
-  for (const rawPts of allCandidates) {
-    const ordered = orderQuadPoints(rawPts)
-    if (!isConvexQuad(ordered)) continue
-
-    const area = polygonArea(ordered)
-    const areaRatio = area / totalPixels
-    if (areaRatio < 0.12 || areaRatio > 0.93) continue
-
-    let anglePenalty = 0
-    let validAngles = true
-    for (let i = 0; i < 4; i++) {
-      const a = angleDeg(ordered[(i + 3) % 4], ordered[i], ordered[(i + 1) % 4])
-      if (a < 50 || a > 130) {
-        validAngles = false
-        break
-      }
-      anglePenalty += Math.abs(90 - a) / 40
-    }
-    if (!validAngles) continue
-
-    const topW = dist(ordered[0], ordered[1])
-    const botW = dist(ordered[3], ordered[2])
-    const leftH = dist(ordered[0], ordered[3])
-    const rightH = dist(ordered[1], ordered[2])
-    const minSide = Math.min(topW, botW, leftH, rightH)
-    const maxSide = Math.max(topW, botW, leftH, rightH)
-    if (minSide < w * 0.2 || maxSide / Math.max(1, minSide) > 2.6) continue
-
-    // Cek dukungan gradien tepi pada MASING-MASING dari 4 sisi (wajib keempat sisi punya tepi jelas)
-    let minEdgeSupport = 1
-    let totalEdgeHits = 0
-    const samplesPerEdge = 14
-    const totalSamplesPerEdge = samplesPerEdge - 1
-
-    for (let e = 0; e < 4; e++) {
-      const p1 = ordered[e]
-      const p2 = ordered[(e + 1) % 4]
-      let edgeHits = 0
-      for (let s = 1; s < samplesPerEdge; s++) {
-        const t = s / samplesPerEdge
-        const sx = Math.round(p1.x + (p2.x - p1.x) * t)
-        const sy = Math.round(p1.y + (p2.y - p1.y) * t)
-        let localMax = 0
-        for (let dy = -2; dy <= 2; dy++) {
-          const yy = sy + dy
-          if (yy < 1 || yy >= h - 1) continue
-          for (let dx = -2; dx <= 2; dx++) {
-            const xx = sx + dx
-            if (xx < 1 || xx >= w - 1) continue
-            const g = grad[yy * w + xx]
-            if (g > localMax) localMax = g
-          }
-        }
-        if (localMax > edgeThresh * 0.7) {
-          edgeHits++
-        }
-      }
-      const ratio = edgeHits / totalSamplesPerEdge
-      if (ratio < minEdgeSupport) minEdgeSupport = ratio
-      totalEdgeHits += edgeHits
-    }
-
-    const avgEdgeSupport = totalEdgeHits / (4 * totalSamplesPerEdge)
-    if (minEdgeSupport < 0.25 || avgEdgeSupport < 0.36) continue
-
-    // Cek kontras kertas di dalam quad vs bingkai luar quad (membedakan kertas dari meja/lantai)
-    const cx = (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) / 4
-    const cy = (ordered[0].y + ordered[1].y + ordered[2].y + ordered[3].y) / 4
-
-    let insideSatSum = 0
-    let insideGraySum = 0
-    let insideCnt = 0
-    for (let gy = 0.2; gy <= 0.8; gy += 0.2) {
-      for (let gx = 0.2; gx <= 0.8; gx += 0.2) {
-        const px = Math.round(
-          (1 - gy) * ((1 - gx) * ordered[0].x + gx * ordered[1].x) +
-            gy * ((1 - gx) * ordered[3].x + gx * ordered[2].x)
-        )
-        const py = Math.round(
-          (1 - gy) * ((1 - gx) * ordered[0].y + gx * ordered[1].y) +
-            gy * ((1 - gx) * ordered[3].y + gx * ordered[2].y)
-        )
-        if (px >= 0 && px < w && py >= 0 && py < h) {
-          const idx = py * w + px
-          insideSatSum += sat[idx]
-          insideGraySum += blurred[idx]
-          insideCnt++
-        }
-      }
-    }
-    const meanInsideSat = insideCnt > 0 ? insideSatSum / insideCnt : 255
-    const meanInsideGray = insideCnt > 0 ? insideGraySum / insideCnt : 0
-    // Kertas dokumen umumnya saturasi rendah (< 75)
-    const paperScore = meanInsideSat < 65 ? 1 : Math.max(0, 1 - (meanInsideSat - 65) / 80)
-    const brightBonus = meanInsideGray > 110 ? 1 : meanInsideGray / 110
-
-    const centerDist = Math.hypot(cx / w - 0.5, cy / h - 0.5)
-    const centerScore = Math.max(0, 1 - centerDist * 1.4)
-    const rectScore = Math.max(0, 1 - anglePenalty * 0.25)
-    const areaScore = Math.min(1, areaRatio / 0.45)
-
-    const totalScore =
-      avgEdgeSupport * 0.38 +
-      minEdgeSupport * 0.14 +
-      rectScore * 0.2 +
-      paperScore * 0.12 * brightBonus +
-      areaScore * 0.08 +
-      centerScore * 0.08
-
-    if (totalScore > bestScore) {
-      bestScore = totalScore
-      bestAreaRatio = areaRatio
-      bestQuad = [
-        { x: ordered[0].x / w, y: ordered[0].y / h },
-        { x: ordered[1].x / w, y: ordered[1].y / h },
-        { x: ordered[2].x / w, y: ordered[2].y / h },
-        { x: ordered[3].x / w, y: ordered[3].y / h },
-      ]
+        -img[i - w - 1] - 2 * img[i - w] - img[i - w + 1] + img[i + w - 1] + 2 * img[i + w] + img[i + w + 1]
+      const m = Math.hypot(gx, gy)
+      mag[i] = m
+      const ax = gx < 0 ? -gx : gx
+      const ay = gy < 0 ? -gy : gy
+      if (ay <= ax * 0.4142) dir[i] = 0
+      else if (ay >= ax * 2.4142) dir[i] = 2
+      else dir[i] = gx * gy > 0 ? 1 : 3
+      hist[m >= HIST_BINS ? HIST_BINS - 1 : m | 0]++
+      interior++
     }
   }
 
-  return {
-    quad: bestQuad,
-    confidence: Math.min(1, bestScore),
-    areaRatio: bestAreaRatio,
+  // Ambang tinggi = persentil 90 magnitudo gradien (min 40), ambang rendah = 40% dari itu
+  let acc = 0
+  let p90 = 0
+  const target = interior * 0.9
+  for (let b = 0; b < HIST_BINS; b++) {
+    acc += hist[b]
+    if (acc >= target) {
+      p90 = b
+      break
+    }
   }
+  const high = Math.max(40, p90)
+  const low = high * 0.4
+
+  const nms = new Uint8Array(n) // 0 = bukan tepi, 1 = lemah, 2 = kuat
+  const stack = new Int32Array(n)
+  let sp = 0
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x
+      const m = mag[i]
+      if (m < low) continue
+      let n1: number
+      let n2: number
+      switch (dir[i]) {
+        case 0:
+          n1 = mag[i - 1]
+          n2 = mag[i + 1]
+          break
+        case 2:
+          n1 = mag[i - w]
+          n2 = mag[i + w]
+          break
+        case 1:
+          n1 = mag[i - w - 1]
+          n2 = mag[i + w + 1]
+          break
+        default:
+          n1 = mag[i - w + 1]
+          n2 = mag[i + w - 1]
+      }
+      if (m < n1 || m <= n2) continue
+      if (m >= high) {
+        nms[i] = 2
+        stack[sp++] = i
+      } else {
+        nms[i] = 1
+      }
+    }
+  }
+
+  // Hysteresis: tepi lemah dipertahankan hanya bila tersambung ke tepi kuat
+  const edges = new Uint8Array(n)
+  while (sp > 0) {
+    const i = stack[--sp]
+    if (edges[i]) continue
+    edges[i] = 1
+    const x = i % w
+    const y = (i - x) / w
+    if (x < 1 || x >= w - 1 || y < 1 || y >= h - 1) continue
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const j = i + dy * w + dx
+        if (!edges[j] && nms[j] >= 1) stack[sp++] = j
+      }
+    }
+  }
+  return edges
+}
+
+function dilate3(src: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h)
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x
+      if (
+        src[i] ||
+        src[i - 1] ||
+        src[i + 1] ||
+        src[i - w] ||
+        src[i + w] ||
+        src[i - w - 1] ||
+        src[i - w + 1] ||
+        src[i + w - 1] ||
+        src[i + w + 1]
+      ) {
+        out[i] = 1
+      }
+    }
+  }
+  return out
+}
+
+function otsuThreshold(gray: Float32Array): number {
+  const hist = new Uint32Array(256)
+  for (let i = 0; i < gray.length; i++) {
+    const v = gray[i]
+    hist[v < 0 ? 0 : v > 255 ? 255 : v | 0]++
+  }
+  const total = gray.length
+  let sumAll = 0
+  for (let t = 0; t < 256; t++) sumAll += t * hist[t]
+  let sumB = 0
+  let wB = 0
+  let bestVar = 0
+  let bestT = 127
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]
+    if (wB === 0) continue
+    const wF = total - wB
+    if (wF === 0) break
+    sumB += t * hist[t]
+    const mB = sumB / wB
+    const mF = (sumAll - sumB) / wF
+    const between = wB * wF * (mB - mF) * (mB - mF)
+    if (between > bestVar) {
+      bestVar = between
+      bestT = t
+    }
+  }
+  return bestT
 }
 
 /**
- * Penstabil koordinat 4 sudut antar frame (Exponential Moving Average)
+ * Cari komponen terhubung pada mask lalu kembalikan hull konveks tiap komponen yang cukup besar.
+ * Hull dihitung dari titik ekstrem kiri/kanan per baris (setara hull seluruh piksel, jauh lebih ringan).
+ */
+function componentHulls(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  minBoxW: number,
+  minBoxH: number,
+  minPixels: number
+): Point2D[][] {
+  const n = w * h
+  const visited = new Uint8Array(n)
+  const queue = new Int32Array(n)
+  const rowMin = new Int16Array(h).fill(32767)
+  const rowMax = new Int16Array(h).fill(-1)
+  const hulls: Point2D[][] = []
+
+  for (let start = 0; start < n; start++) {
+    if (!mask[start] || visited[start]) continue
+    let head = 0
+    let tail = 0
+    queue[tail++] = start
+    visited[start] = 1
+    let minX = w
+    let maxX = -1
+    let minY = h
+    let maxY = -1
+
+    while (head < tail) {
+      const cur = queue[head++]
+      const cx = cur % w
+      const cy = (cur - cx) / w
+      if (cx < minX) minX = cx
+      if (cx > maxX) maxX = cx
+      if (cy < minY) minY = cy
+      if (cy > maxY) maxY = cy
+      if (cx < rowMin[cy]) rowMin[cy] = cx
+      if (cx > rowMax[cy]) rowMax[cy] = cx
+
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = cy + dy
+        if (ny < 0 || ny >= h) continue
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx
+          if (nx < 0 || nx >= w) continue
+          const j = ny * w + nx
+          if (mask[j] && !visited[j]) {
+            visited[j] = 1
+            queue[tail++] = j
+          }
+        }
+      }
+    }
+
+    if (maxX - minX + 1 >= minBoxW && maxY - minY + 1 >= minBoxH && tail >= minPixels) {
+      const pts: Point2D[] = []
+      for (let y = minY; y <= maxY; y++) {
+        if (rowMax[y] >= 0) {
+          pts.push({ x: rowMin[y], y })
+          if (rowMax[y] !== rowMin[y]) pts.push({ x: rowMax[y], y })
+        }
+      }
+      const hull = convexHull(pts)
+      if (hull.length >= 4) hulls.push(hull)
+    }
+    for (let y = minY; y <= maxY; y++) {
+      rowMin[y] = 32767
+      rowMax[y] = -1
+    }
+  }
+  return hulls
+}
+
+/** Rasio sampel di sepanjang sisi p1→p2 yang menempel pada piksel tepi (cek ±2px tegak lurus sisi). */
+function sideEdgeSupport(p1: Point2D, p2: Point2D, edges: Uint8Array, w: number, h: number): number {
+  const len = dist(p1, p2)
+  if (len < 4) return 0
+  const nx = -(p2.y - p1.y) / len
+  const ny = (p2.x - p1.x) / len
+  const samples = Math.max(12, Math.round(len / 4))
+  let hits = 0
+  let total = 0
+  for (let s = 0; s <= samples; s++) {
+    const t = 0.06 + (0.88 * s) / samples
+    const bx = p1.x + (p2.x - p1.x) * t
+    const by = p1.y + (p2.y - p1.y) * t
+    total++
+    for (let o = -2; o <= 2; o++) {
+      const xx = Math.round(bx + nx * o)
+      const yy = Math.round(by + ny * o)
+      if (xx >= 0 && xx < w && yy >= 0 && yy < h && edges[yy * w + xx]) {
+        hits++
+        break
+      }
+    }
+  }
+  return total > 0 ? hits / total : 0
+}
+
+interface FitLine {
+  px: number
+  py: number
+  dx: number
+  dy: number
+}
+
+function intersectLines(a: FitLine, b: FitLine): Point2D | null {
+  const det = a.dx * b.dy - a.dy * b.dx
+  if (Math.abs(det) < 1e-6) return null
+  const t = ((b.px - a.px) * b.dy - (b.py - a.py) * b.dx) / det
+  return { x: a.px + a.dx * t, y: a.py + a.dy * t }
+}
+
+/**
+ * Perhalus 4 sudut: tiap sisi di-fit ulang (total least squares) ke piksel tepi Canny terdekat,
+ * lalu sudut = perpotongan garis sisi bertetangga. Hasilnya presisi sub-piksel & tidak "goyang".
+ */
+function refineQuadWithEdges(quad: Point2D[], edges: Uint8Array, w: number, h: number): Point2D[] {
+  const lines: FitLine[] = []
+  for (let e = 0; e < 4; e++) {
+    const p1 = quad[e]
+    const p2 = quad[(e + 1) % 4]
+    const len = dist(p1, p2)
+    const ux = (p2.x - p1.x) / len
+    const uy = (p2.y - p1.y) / len
+    const fallback: FitLine = { px: p1.x, py: p1.y, dx: ux, dy: uy }
+    if (len < 12) {
+      lines.push(fallback)
+      continue
+    }
+    const nx = -uy
+    const ny = ux
+    const pad = 5
+    const x0 = Math.max(1, Math.floor(Math.min(p1.x, p2.x) - pad))
+    const x1 = Math.min(w - 2, Math.ceil(Math.max(p1.x, p2.x) + pad))
+    const y0 = Math.max(1, Math.floor(Math.min(p1.y, p2.y) - pad))
+    const y1 = Math.min(h - 2, Math.ceil(Math.max(p1.y, p2.y) + pad))
+
+    let cnt = 0
+    let sx = 0
+    let sy = 0
+    let sxx = 0
+    let syy = 0
+    let sxy = 0
+    for (let y = y0; y <= y1; y++) {
+      const row = y * w
+      for (let x = x0; x <= x1; x++) {
+        if (!edges[row + x]) continue
+        const rx = x - p1.x
+        const ry = y - p1.y
+        const t = (rx * ux + ry * uy) / len
+        if (t < 0.1 || t > 0.9) continue
+        const d = rx * nx + ry * ny
+        if (d > 4 || d < -4) continue
+        cnt++
+        sx += x
+        sy += y
+        sxx += x * x
+        syy += y * y
+        sxy += x * y
+      }
+    }
+    if (cnt < len * 0.35) {
+      lines.push(fallback)
+      continue
+    }
+    const mx = sx / cnt
+    const my = sy / cnt
+    const cxx = sxx / cnt - mx * mx
+    const cyy = syy / cnt - my * my
+    const cxy = sxy / cnt - mx * my
+    const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy)
+    let dx = Math.cos(theta)
+    let dy = Math.sin(theta)
+    // Arah garis hasil fit tidak boleh menyimpang jauh dari sisi awal (> ~10°)
+    if (Math.abs(dx * ux + dy * uy) < 0.985) {
+      lines.push(fallback)
+      continue
+    }
+    if (dx * ux + dy * uy < 0) {
+      dx = -dx
+      dy = -dy
+    }
+    lines.push({ px: mx, py: my, dx, dy })
+  }
+
+  const maxShift = Math.hypot(w, h) * 0.05
+  const out: Point2D[] = []
+  for (let i = 0; i < 4; i++) {
+    // sudut i = perpotongan sisi (i-1) dan sisi i
+    const p = intersectLines(lines[(i + 3) % 4], lines[i])
+    if (p && dist(p, quad[i]) <= maxShift) {
+      out.push({ x: Math.max(0, Math.min(w - 1, p.x)), y: Math.max(0, Math.min(h - 1, p.y)) })
+    } else {
+      out.push(quad[i])
+    }
+  }
+  return out
+}
+
+interface PaperStats {
+  gray: Float32Array
+  sat: Uint8Array
+  /** kecerahan persentil-95 frame (acuan "putih kertas") */
+  refBright: number
+}
+
+/**
+ * Seberapa mirip isi quad dengan kertas hardcopy: terang & saturasi rendah.
+ * Dipakai supaya laptop, buku sampul berwarna, HP, dll tidak dipilih walau bentuknya kotak.
+ */
+function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number): number {
+  let satSum = 0
+  let graySum = 0
+  let cnt = 0
+  for (let gy = 0.15; gy <= 0.86; gy += 0.1) {
+    for (let gx = 0.15; gx <= 0.86; gx += 0.1) {
+      const px = Math.round(
+        (1 - gy) * ((1 - gx) * q[0].x + gx * q[1].x) + gy * ((1 - gx) * q[3].x + gx * q[2].x)
+      )
+      const py = Math.round(
+        (1 - gy) * ((1 - gx) * q[0].y + gx * q[1].y) + gy * ((1 - gx) * q[3].y + gx * q[2].y)
+      )
+      if (px < 0 || px >= w || py < 0 || py >= h) continue
+      const i = py * w + px
+      satSum += st.sat[i]
+      graySum += st.gray[i]
+      cnt++
+    }
+  }
+  if (cnt === 0) return 0
+  const meanSat = satSum / cnt
+  const meanGray = graySum / cnt
+  const satScore = meanSat <= 55 ? 1 : Math.max(0, 1 - (meanSat - 55) / 70)
+  const brightScore = Math.max(0, Math.min(1, (meanGray / Math.max(60, st.refBright) - 0.45) / 0.4))
+  return satScore * brightScore
+}
+
+function scoreQuad(
+  ordered: Point2D[],
+  dilated: Uint8Array,
+  w: number,
+  h: number,
+  st: PaperStats,
+  lenient: boolean
+): { score: number; areaRatio: number } | null {
+  if (!isConvexQuad(ordered)) return null
+  const areaRatio = polygonArea(ordered) / (w * h)
+  if (areaRatio < (lenient ? 0.04 : 0.06) || areaRatio > 0.985) return null
+
+  let anglePenalty = 0
+  for (let i = 0; i < 4; i++) {
+    const a = angleDeg(ordered[(i + 3) % 4], ordered[i], ordered[(i + 1) % 4])
+    if (a < 55 || a > 125) return null
+    anglePenalty += Math.abs(90 - a) / 35
+  }
+
+  const sides = [0, 1, 2, 3].map((i) => dist(ordered[i], ordered[(i + 1) % 4]))
+  const minSide = Math.min(...sides)
+  const maxSide = Math.max(...sides)
+  if (minSide < Math.min(w, h) * (lenient ? 0.1 : 0.13) || maxSide / minSide > 4.5) return null
+
+  let minSup = 1
+  let sumSup = 0
+  for (let e = 0; e < 4; e++) {
+    const s = sideEdgeSupport(ordered[e], ordered[(e + 1) % 4], dilated, w, h)
+    if (s < minSup) minSup = s
+    sumSup += s
+  }
+  const avgSup = sumSup / 4
+  if (lenient ? minSup < 0.25 || avgSup < 0.42 : minSup < 0.4 || avgSup < 0.58) return null
+
+  const paper = paperLikeness(ordered, st, w, h)
+  if (paper < 0.2) return null
+
+  const rectScore = Math.max(0, 1 - anglePenalty * 0.25)
+  const areaScore = Math.min(1, areaRatio / 0.35)
+  const score = avgSup * 0.35 + minSup * 0.1 + rectScore * 0.12 + areaScore * 0.13 + paper * 0.3
+  return { score, areaRatio }
+}
+
+/**
+ * Mendeteksi 4 sudut dokumen pada frame video (live) atau canvas foto (hasil tangkapan).
+ */
+export function detectDocumentQuad(
+  source: HTMLVideoElement | HTMLCanvasElement,
+  options: { lenient?: boolean } = {}
+): QuadDetectionResult {
+  const lenient = Boolean(options.lenient)
+  const empty: QuadDetectionResult = { quad: null, confidence: 0, areaRatio: 0 }
+  const isVideo = typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement
+  const srcW = isVideo ? (source as HTMLVideoElement).videoWidth : source.width
+  const srcH = isVideo ? (source as HTMLVideoElement).videoHeight : source.height
+  if (!srcW || !srcH) return empty
+  if (isVideo && (source as HTMLVideoElement).readyState < 2) return empty
+
+  const w = DETECT_WIDTH
+  const h = Math.max(120, Math.round((srcH / srcW) * w))
+  const ctx = getDetectContext(w, h)
+  if (!ctx) return empty
+
+  ctx.drawImage(source, 0, 0, w, h)
+  const data = ctx.getImageData(0, 0, w, h).data
+  const n = w * h
+  const gray = new Float32Array(n)
+  const sat = new Uint8Array(n)
+  const brightHist = new Uint32Array(256)
+  for (let i = 0; i < n; i++) {
+    const idx = i * 4
+    const r = data[idx]
+    const g = data[idx + 1]
+    const b = data[idx + 2]
+    const v = 0.299 * r + 0.587 * g + 0.114 * b
+    gray[i] = v
+    brightHist[v | 0]++
+    const maxC = Math.max(r, g, b)
+    sat[i] = maxC > 0 ? Math.round(((maxC - Math.min(r, g, b)) * 255) / maxC) : 0
+  }
+  let refBright = 255
+  for (let b = 255, acc = 0; b >= 0; b--) {
+    acc += brightHist[b]
+    if (acc >= n * 0.05) {
+      refBright = b
+      break
+    }
+  }
+
+  const blurred = gaussianBlur5(gray, w, h)
+  const edges = cannyEdges(blurred, w, h)
+  const dilated = dilate3(edges, w, h)
+
+  // Kandidat A: kontur dari peta tepi (kertas dengan tepi jelas, termasuk di atas meja bermotif)
+  const minBox = lenient ? 0.12 : 0.15
+  const hulls = componentHulls(dilated, w, h, w * minBox, h * minBox, Math.min(w, h) * 0.4)
+
+  // Kandidat B: area terang (kertas) hasil Otsu — membantu bila sebagian tepi kertas samar
+  const t = otsuThreshold(blurred)
+  const paper = new Uint8Array(n)
+  for (let i = 0; i < n; i++) if (blurred[i] > t) paper[i] = 1
+  hulls.push(...componentHulls(paper, w, h, w * minBox, h * minBox, n * 0.04))
+  const stats: PaperStats = { gray: blurred, sat, refBright }
+
+  let bestPts: Point2D[] | null = null
+  let bestScore = 0
+  let bestArea = 0
+  for (const hull of hulls) {
+    const q = maxAreaQuadFromHull(hull)
+    if (!q) continue
+    const ordered = orderQuadPoints(q)
+    const res = scoreQuad(ordered, dilated, w, h, stats, lenient)
+    if (res && res.score > bestScore) {
+      bestScore = res.score
+      bestArea = res.areaRatio
+      bestPts = ordered
+    }
+  }
+  if (!bestPts) return empty
+
+  const refined = orderQuadPoints(refineQuadWithEdges(bestPts, edges, w, h))
+  const finalPts = isConvexQuad(refined) ? refined : bestPts
+
+  return {
+    quad: finalPts.map((p) => ({ x: p.x / w, y: p.y / h })) as NormalizedQuad,
+    confidence: Math.min(1, bestScore),
+    areaRatio: bestArea,
+  }
+}
+
+export interface QuadTrackState {
+  quad: NormalizedQuad | null
+  stableFrames: number
+  isLocked: boolean
+  /** 0..1 menuju status terkunci */
+  progress: number
+  /** Luas quad relatif terhadap frame (0..1) */
+  areaRatio: number
+}
+
+/**
+ * Penstabil 4 sudut antar frame: EMA + histeresis.
+ * - Garis tidak langsung hilang bila 1–2 frame gagal deteksi (tidak berkedip).
+ * - "Terkunci" hanya setelah posisi stabil beberapa frame berturut-turut.
  */
 export class QuadTracker {
+  static readonly LOCK_FRAMES = 5
   private smoothed: NormalizedQuad | null = null
   private stableCount = 0
   private missedCount = 0
 
-  public update(detection: QuadDetectionResult): {
-    quad: NormalizedQuad | null
-    stableFrames: number
-    isLocked: boolean
-  } {
-    if (!detection.quad || detection.confidence < 0.48) {
+  private state(): QuadTrackState {
+    const locked = this.smoothed !== null && this.stableCount >= QuadTracker.LOCK_FRAMES
+    return {
+      quad: this.smoothed,
+      stableFrames: this.stableCount,
+      isLocked: locked,
+      progress: this.smoothed ? Math.min(1, this.stableCount / QuadTracker.LOCK_FRAMES) : 0,
+      areaRatio: this.smoothed ? polygonArea(this.smoothed) : 0,
+    }
+  }
+
+  public update(detection: QuadDetectionResult): QuadTrackState {
+    if (!detection.quad || detection.confidence < 0.5) {
       this.missedCount++
-      if (this.missedCount > 4) {
-        this.smoothed = null
-        this.stableCount = 0
-      }
-      return {
-        quad: this.smoothed,
-        stableFrames: this.stableCount,
-        isLocked: this.stableCount >= 4,
-      }
+      if (this.missedCount > 2) this.stableCount = 0
+      if (this.missedCount > 7) this.smoothed = null
+      return this.state()
     }
 
     this.missedCount = 0
     const next = detection.quad
-
     if (!this.smoothed) {
       this.smoothed = next
       this.stableCount = 1
-    } else {
-      let maxDelta = 0
-      for (let i = 0; i < 4; i++) {
-        const d = Math.hypot(next[i].x - this.smoothed[i].x, next[i].y - this.smoothed[i].y)
-        if (d > maxDelta) maxDelta = d
-      }
-
-      if (maxDelta > 0.22) {
-        this.smoothed = next
-        this.stableCount = 1
-      } else {
-        const alpha = maxDelta < 0.025 ? 0.26 : 0.44
-        this.smoothed = [
-          {
-            x: this.smoothed[0].x + (next[0].x - this.smoothed[0].x) * alpha,
-            y: this.smoothed[0].y + (next[0].y - this.smoothed[0].y) * alpha,
-          },
-          {
-            x: this.smoothed[1].x + (next[1].x - this.smoothed[1].x) * alpha,
-            y: this.smoothed[1].y + (next[1].y - this.smoothed[1].y) * alpha,
-          },
-          {
-            x: this.smoothed[2].x + (next[2].x - this.smoothed[2].x) * alpha,
-            y: this.smoothed[2].y + (next[2].y - this.smoothed[2].y) * alpha,
-          },
-          {
-            x: this.smoothed[3].x + (next[3].x - this.smoothed[3].x) * alpha,
-            y: this.smoothed[3].y + (next[3].y - this.smoothed[3].y) * alpha,
-          },
-        ]
-        this.stableCount = maxDelta < 0.04 ? this.stableCount + 1 : Math.max(1, this.stableCount - 1)
-      }
+      return this.state()
     }
 
-    return {
-      quad: this.smoothed,
-      stableFrames: this.stableCount,
-      isLocked: this.stableCount >= 4,
+    let maxDelta = 0
+    for (let i = 0; i < 4; i++) {
+      const d = Math.hypot(next[i].x - this.smoothed[i].x, next[i].y - this.smoothed[i].y)
+      if (d > maxDelta) maxDelta = d
     }
+
+    if (maxDelta > 0.12) {
+      // Lompatan besar: dokumen lain / kamera bergeser jauh → mulai ulang
+      this.smoothed = next
+      this.stableCount = 1
+      return this.state()
+    }
+
+    const alpha = maxDelta < 0.012 ? 0.3 : 0.55
+    this.smoothed = this.smoothed.map((p, i) => ({
+      x: p.x + (next[i].x - p.x) * alpha,
+      y: p.y + (next[i].y - p.y) * alpha,
+    })) as NormalizedQuad
+    this.stableCount = maxDelta < 0.025 ? this.stableCount + 1 : Math.max(1, this.stableCount - 2)
+    return this.state()
   }
 
   public reset(): void {
