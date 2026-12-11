@@ -8,6 +8,7 @@ import {
   Flashlight,
   Focus,
   Loader2,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Sparkles,
@@ -72,6 +73,7 @@ export function CamScannerView({
   const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [enhanceMode, setEnhanceMode] = useState<ScanEnhanceMode>('magic')
   const [isCapturing, setIsCapturing] = useState(false)
+  const [isRefreshingCam, setIsRefreshingCam] = useState(false)
 
   // Post-capture review / crop state
   const [rawCaptureCanvas, setRawCaptureCanvas] = useState<HTMLCanvasElement | null>(null)
@@ -112,7 +114,7 @@ export function CamScannerView({
       video.removeEventListener('loadedmetadata', syncSize)
       video.removeEventListener('resize', syncSize)
     }
-  }, [videoRef, streamRef, rawCaptureCanvas])
+  }, [videoRef, streamRef, rawCaptureCanvas, isRefreshingCam])
 
   const captureFrame = useCallback(async () => {
     const video = videoRef.current
@@ -166,7 +168,7 @@ export function CamScannerView({
 
   // Real-time document detection loop (~12fps) — stabil tanpa reset tracker di setiap frame
   useEffect(() => {
-    if (rawCaptureCanvas || isCapturing) return
+    if (rawCaptureCanvas || isCapturing || isRefreshingCam) return
 
     let active = true
     let timerId: number | null = null
@@ -207,7 +209,7 @@ export function CamScannerView({
       active = false
       if (timerId !== null) window.clearTimeout(timerId)
     }
-  }, [rawCaptureCanvas, videoRef, streamRef, isCapturing])
+  }, [rawCaptureCanvas, videoRef, streamRef, isCapturing, isRefreshingCam])
 
   const handleChangeEnhanceMode = (mode: ScanEnhanceMode) => {
     setEnhanceMode(mode)
@@ -316,6 +318,26 @@ export function CamScannerView({
     const target = zoomLevel < 1.4 ? Math.min(capabilities.maxZoom, 1.8) : 1
     const ok = await setCameraZoom(streamRef.current, target)
     if (ok) setZoomLevel(target)
+  }
+
+  const handleRefreshCamera = async () => {
+    if (isRefreshingCam) return
+    setIsRefreshingCam(true)
+    setDetectedQuad(null)
+    setIsLocked(false)
+    setTorchOn(false)
+    setZoomLevel(1)
+    trackerRef.current.reset()
+    stableAutoRef.current = 0
+    try {
+      if (onRefreshCamera) {
+        await onRefreshCamera()
+      } else {
+        await triggerCameraRefocus(streamRef.current)
+      }
+    } finally {
+      setIsRefreshingCam(false)
+    }
   }
 
   // ============================================================================
@@ -580,6 +602,17 @@ export function CamScannerView({
               <span>{zoomLevel > 1 ? `${zoomLevel.toFixed(1)}×` : '1×'}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handleRefreshCamera}
+            disabled={isRefreshingCam}
+            title="Refresh Kamera & Reset Sensor"
+            className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] hover:bg-white/20 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3 w-3 ${isRefreshingCam ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
 
           <button
             type="button"
