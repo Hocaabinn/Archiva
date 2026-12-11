@@ -141,32 +141,39 @@ export function CamScannerView({
           { ...detectedQuad[3] },
         ] as NormalizedQuad)
       : DEFAULT_QUAD
-    const snapshotLocked = Boolean(detectedQuad && isLocked)
 
     try {
       const canvas = await captureHighResCanvas(video, streamRef.current)
       if (!canvas) return
 
+      // Deteksi ulang tepi pada foto yang benar-benar diambil (lebih presisi dari frame live)
+      // Mode longgar: foto diambil asal-asalan pun tetap dicari tepi kertasnya
+      const still = detectDocumentQuad(canvas, { lenient: true })
+      const stillOk = Boolean(still.quad && still.confidence >= 0.4)
+      // Urutan: hasil deteksi foto → quad live (bila ada) → seluruh frame. Selalu langsung diproses
+      // (diluruskan + dijernihkan); pengguna tetap bisa menekan "Atur Sudut" bila perlu.
+      const finalQuad = stillOk
+        ? (still.quad as NormalizedQuad)
+        : detectedQuad
+          ? snapshotQuad
+          : FULL_QUAD
+
       setRawCaptureCanvas(canvas)
       setRawCaptureUrl(canvas.toDataURL('image/jpeg', 0.92))
-      setEditQuad(snapshotQuad)
+      setEditQuad(finalQuad)
+      setManualRotated(false)
 
-      if (snapshotLocked) {
-        setIsAdjustingCorners(false)
-        setIsProcessingWarp(true)
-        requestAnimationFrame(() => {
-          const warped = warpAndEnhanceDocument(canvas, snapshotQuad, enhanceMode)
-          setPreviewResult(warped)
-          setIsProcessingWarp(false)
-        })
-      } else {
-        setPreviewResult(null)
-        setIsAdjustingCorners(true)
-      }
+      setIsAdjustingCorners(false)
+      setIsProcessingWarp(true)
+      requestAnimationFrame(() => {
+        const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
+        setPreviewResult(warped)
+        setIsProcessingWarp(false)
+      })
     } finally {
       setIsCapturing(false)
     }
-  }, [videoRef, streamRef, detectedQuad, isLocked, enhanceMode, isCapturing])
+  }, [videoRef, streamRef, detectedQuad, enhanceMode, isCapturing])
 
   const captureFrameRef = useRef(captureFrame)
   useEffect(() => {
@@ -178,7 +185,7 @@ export function CamScannerView({
     autoCaptureRef.current = autoCapture
   }, [autoCapture])
 
-  // Real-time document detection loop (~12fps) — stabil tanpa reset tracker di setiap frame
+  // Real-time document detection loop (~10fps) — stabil tanpa reset tracker di setiap frame
   useEffect(() => {
     if (rawCaptureCanvas || isCapturing || isRefreshingCam) return
 
