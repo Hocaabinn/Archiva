@@ -46,6 +46,8 @@ export async function POST(
       .single()
 
     const body = await request.json().catch(() => ({}))
+    const aksiKembali = typeof body.aksi === 'string' ? body.aksi : 'terima'
+    const alasanTolakKembali = typeof body.alasan_tolak_kembali === 'string' ? body.alasan_tolak_kembali.trim() : ''
     const alasanPengembalian = typeof body.alasan_pengembalian === 'string' ? body.alasan_pengembalian.trim() : ''
     const tanggalPengembalianRaw = typeof body.tanggal_pengembalian === 'string' ? body.tanggal_pengembalian.trim() : ''
 
@@ -193,7 +195,7 @@ export async function POST(
       )
     }
 
-    // LANGKAH 2: PIC Arsip menerima & menyimpan kembali dokumen -> status Dikembalikan + BA Pengembalian PDF
+    // LANGKAH 2: PIC Arsip menerima & menyimpan kembali dokumen ATAU menolak pengembalian
     if (!loan.pengembalian_diajukan_at) {
       return NextResponse.json(
         {
@@ -202,6 +204,61 @@ export async function POST(
         },
         { status: 400 }
       )
+    }
+
+    if (aksiKembali === 'tolak_kembali') {
+      if (!alasanTolakKembali) {
+        return NextResponse.json(
+          { error: 'Alasan penolakan pengembalian wajib diisi.' },
+          { status: 400 }
+        )
+      }
+
+      let { data: updatedLoan, error: upError } = await admin
+        .from('peminjaman')
+        .update({
+          pengembalian_diajukan_at: null,
+          alasan_pengembalian: null,
+        })
+        .eq('id', loan.id)
+        .select()
+        .single()
+
+      if (upError && upError.message?.includes('alasan_pengembalian')) {
+        const fb = await admin
+          .from('peminjaman')
+          .update({ pengembalian_diajukan_at: null })
+          .eq('id', loan.id)
+          .select()
+          .single()
+        updatedLoan = fb.data
+        upError = fb.error
+      }
+
+      if (upError) {
+        return NextResponse.json({ error: upError.message }, { status: 500 })
+      }
+
+      await catatLogAktivitas({
+        dokumen_id: loan.dokumen_id,
+        user_id: user.id,
+        aksi: 'peminjaman',
+        keterangan: `PIC Arsip (${userNama}) menolak pengembalian arsip "${doc?.judul}" (${doc?.kode_arsip}). Alasan: "${alasanTolakKembali}". Status tetap Dipinjam.`,
+      })
+
+      await kirimNotifikasiKeUser({
+        userId: loan.peminjam_id,
+        judul: 'Pengembalian Arsip Ditolak PIC',
+        isi: `Pengembalian arsip "${doc?.judul}" (${doc?.kode_arsip}) ditolak oleh PIC Arsip (${userNama}). Alasan: "${alasanTolakKembali}". Silakan perbaiki dan ajukan pengembalian kembali.`,
+        dokumenId: loan.dokumen_id,
+      })
+
+      return NextResponse.json({
+        success: true,
+        step: 'ditolak_pic',
+        message: 'Pengembalian arsip ditolak. Status kembali ke Dipinjam dan peminjam telah diberi tahu.',
+        data: updatedLoan,
+      })
     }
 
     const { data: updatedLoan, error: upError } = await admin
