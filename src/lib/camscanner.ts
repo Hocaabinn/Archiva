@@ -1123,15 +1123,165 @@ function applyUnsharpMask(data: Uint8ClampedArray, w: number, h: number, amount 
   }
 }
 
+/** Rasio sisi panjang/pendek kertas standar: Letter, A4, F4/Folio (215×330) */
+const PAPER_RATIOS = [279.4 / 215.9, Math.SQRT2, 330 / 215]
+
+/**
+ * Estimasi rasio lebar/tinggi ASLI kertas dari 4 sudut foto (rektifikasi Zhang & He).
+ * Mengoreksi efek "gepeng" saat difoto dari jauh / miring, lalu dikunci ke ukuran kertas standar
+ * bila hasilnya dekat (±6%) sehingga keluarannya proporsional seperti hasil print/scan.
+ */
+function estimateTrueAspect(q: [Point2D, Point2D, Point2D, Point2D], sw: number, sh: number): number {
+  const u0 = sw / 2
+  const v0 = sh / 2
+  const m = (p: Point2D) => [p.x - u0, p.y - v0, 1]
+  const m1 = m(q[0]) // TL
+  const m2 = m(q[1]) // TR
+  const m3 = m(q[3]) // BL
+  const m4 = m(q[2]) // BR
+  const cross = (a: number[], b: number[]) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+  const sideRatio =
+    (dist(q[0], q[1]) + dist(q[3], q[2])) / Math.max(1, dist(q[0], q[3]) + dist(q[1], q[2]))
+
+  let ratio = sideRatio
+  const d2 = dot(cross(m2, m4), m3)
+  const d3 = dot(cross(m3, m4), m2)
+  if (Math.abs(d2) > 1e-9 && Math.abs(d3) > 1e-9) {
+    const k2 = dot(cross(m1, m4), m3) / d2
+    const k3 = dot(cross(m1, m4), m2) / d3
+    const n2 = [k2 * m2[0] - m1[0], k2 * m2[1] - m1[1], k2 * m2[2] - m1[2]]
+    const n3 = [k3 * m3[0] - m1[0], k3 * m3[1] - m1[1], k3 * m3[2] - m1[2]]
+    const nz = n2[2] * n3[2]
+    const maxDim = Math.max(sw, sh)
+    // Fokus dari geometri hanya valid bila kertas miring di dua sumbu; saat HP hanya dimiringkan
+    // ke depan (kasus paling umum) nilainya tak terdefinisi → pakai fokus tipikal kamera belakang HP
+    // (FOV horizontal ±65–70° ≈ 0,85 × sisi terpanjang gambar).
+    let f2 =
+      Math.abs(n2[2]) > 0.08 && Math.abs(n3[2]) > 0.08 ? -(n2[0] * n3[0] + n2[1] * n3[1]) / nz : -1
+    if (!(f2 > 0) || Math.sqrt(f2) < maxDim * 0.6 || Math.sqrt(f2) > maxDim * 1.6) {
+      f2 = (maxDim * 0.85) ** 2
+    }
+    const num = (n2[0] * n2[0] + n2[1] * n2[1]) / f2 + n2[2] * n2[2]
+    const den = (n3[0] * n3[0] + n3[1] * n3[1]) / f2 + n3[2] * n3[2]
+    if (num > 0 && den > 0) {
+      const r = Math.sqrt(num / den)
+      if (r > 0.2 && r < 5) ratio = r
+    }
+  }
+
+  // Kunci ke ukuran kertas standar bila dekat
+  const long = ratio >= 1 ? ratio : 1 / ratio
+  for (const pr of PAPER_RATIOS) {
+    if (Math.abs(long - pr) / pr <= 0.06) return ratio >= 1 ? pr : 1 / pr
+  }
+  return ratio
+}
+
+/**
+ * Deteksi arah teks pada hasil scan: 0 = sudah tegak, 1 = putar 90° CW, 2 = 180°, 3 = 270° CW.
+ * - Baris teks horizontal → profil baris (row) jauh lebih "bergelombang" dibanding profil kolom.
+ * - Teks rata kiri → titik awal baris lebih seragam daripada titik akhir (untuk deteksi terbalik).
+ */
+function detectTextOrientation(canvas: HTMLCanvasElement): 0 | 1 | 2 | 3 {
+  const S = 360
+  const scale = S / Math.max(canvas.width, canvas.height)
+  const w = Math.max(40, Math.round(canvas.width * scale))
+  const h = Math.max(40, Math.round(canvas.height * scale))
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return 0
+  ctx.drawImage(canvas, 0, 0, w, h)
+  const d = ctx.getImageData(0, 0, w, h).data
+  const ink = new Uint8Array(w * h)
+  let inkCount = 0
+  const mx = Math.round(w * 0.05)
+  const my = Math.round(h * 0.05)
+  for (let y = my; y < h - my; y++) {
+    for (let x = mx; x < w - mx; x++) {
+      const i = (y * w + x) * 4
+      if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 120) {
+        ink[y * w + x] = 1
+        inkCount++
+      }
+    }
+  }
+  const area = (w - 2 * mx) * (h - 2 * my)
+  if (inkCount < area * 0.005 || inkCount > area * 0.4) return 0 // tidak cukup teks untuk menilai
+
+  // Variansi profil setelah difference (menangkap pola garis-spasi-garis)
+  const profileScore = (horizontal: boolean) => {
+    const len = horizontal ? h : w
+    const prof = new Float32Array(len)
+    for (let y = my; y < h - my; y++)
+      for (let x = mx; x < w - mx; x++) if (ink[y * w + x]) prof[horizontal ? y : x]++
+    let sum = 0
+    for (let i = 1; i < len; i++) sum += Math.abs(prof[i] - prof[i - 1])
+    return sum / Math.max(1, inkCount)
+  }
+  const rowScore = profileScore(true)
+  const colScore = profileScore(false)
+  const sideways = colScore > rowScore * 1.25
+
+  // Rata kiri vs rata kanan pada sumbu baris teks
+  const alignStd = (fromStart: boolean) => {
+    const vals: number[] = []
+    const lines = sideways ? w : h
+    const along = sideways ? h : w
+    for (let l = 0; l < lines; l++) {
+      let first = -1
+      let last = -1
+      let cnt = 0
+      for (let a = 0; a < along; a++) {
+        const x = sideways ? l : a
+        const y = sideways ? a : l
+        if (ink[y * w + x]) {
+          if (first < 0) first = a
+          last = a
+          cnt++
+        }
+      }
+      if (cnt >= 4) vals.push(fromStart ? first : along - 1 - last)
+    }
+    if (vals.length < 5) return 0
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length
+    return Math.sqrt(vals.reduce((a, b) => a + (b - mean) * (b - mean), 0) / vals.length)
+  }
+  const startStd = alignStd(true)
+  const endStd = alignStd(false)
+  // Pada teks tegak, sisi "awal" (kiri / atas) lebih rata. Bila sisi akhir jauh lebih rata → terbalik.
+  const flipped = endStd > 0 && startStd > endStd * 1.6
+
+  if (!sideways) return flipped ? 2 : 0
+  // Menyamping: baris teks berjalan vertikal. Awal baris di atas → putar 270° CW (= 90° CCW).
+  return flipped ? 1 : 3
+}
+
+function rotateCanvasTimes(source: HTMLCanvasElement, times: number): HTMLCanvasElement {
+  let out = source
+  for (let i = 0; i < times; i++) out = rotateCanvas90(out)
+  return out
+}
+
 /**
  * Meluruskan perspektif dokumen berdasarkan 4 sudut ternormalisasi,
- * lalu menerapkan filter penyempurna CamScanner ('magic' | 'bw' | 'original').
+ * mengoreksi proporsi kertas & arah teks (tegak seperti hasil print),
+ * lalu menerapkan filter hasil ('original' | 'sharpen', atau 'ocr' untuk pembacaan teks).
  */
 export function warpAndEnhanceDocument(
   sourceCanvas: HTMLCanvasElement,
   quad: NormalizedQuad,
-  mode: ScanEnhanceMode = 'magic'
+  mode: WarpMode = 'sharpen',
+  options: { autoOrient?: boolean } = {}
 ): { canvas: HTMLCanvasElement; dataUrl: string } {
+  const autoOrient = options.autoOrient ?? true
   const sw = sourceCanvas.width
   const sh = sourceCanvas.height
   const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })
@@ -1139,20 +1289,25 @@ export function warpAndEnhanceDocument(
     return { canvas: sourceCanvas, dataUrl: sourceCanvas.toDataURL('image/jpeg', 0.93) }
   }
 
-  const srcQuad: [Point2D, Point2D, Point2D, Point2D] = [
-    { x: quad[0].x * sw, y: quad[0].y * sh },
-    { x: quad[1].x * sw, y: quad[1].y * sh },
-    { x: quad[2].x * sw, y: quad[2].y * sh },
-    { x: quad[3].x * sw, y: quad[3].y * sh },
-  ]
+  // Geser tiap sudut 0,6% ke arah pusat agar sisa tepi meja / bayangan tepi kertas tidak ikut
+  const qcx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4
+  const qcy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4
+  const INSET = 0.012
+  const srcQuad = quad.map((p) => ({
+    x: (p.x + (qcx - p.x) * INSET) * sw,
+    y: (p.y + (qcy - p.y) * INSET) * sh,
+  })) as [Point2D, Point2D, Point2D, Point2D]
 
   const topW = dist(srcQuad[0], srcQuad[1])
   const botW = dist(srcQuad[3], srcQuad[2])
   const leftH = dist(srcQuad[0], srcQuad[3])
   const rightH = dist(srcQuad[1], srcQuad[2])
 
-  let dstW = Math.round(Math.max(topW, botW))
-  let dstH = Math.round(Math.max(leftH, rightH))
+  // Ukuran keluaran: sisi terpanjang dari foto, proporsi dari estimasi ukuran kertas asli
+  const aspect = estimateTrueAspect(srcQuad, sw, sh)
+  const longest = Math.max(topW, botW, leftH, rightH)
+  let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
+  let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
   const MAX_DIM = 2200
   if (dstW > MAX_DIM || dstH > MAX_DIM) {
