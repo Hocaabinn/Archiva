@@ -52,7 +52,7 @@ const DEFAULT_QUAD: NormalizedQuad = [
 ]
 
 /** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,8 detik) */
-const AUTO_CAPTURE_FRAMES = 8
+const AUTO_CAPTURE_FRAMES = 7
 /** Luas minimum dokumen (relatif frame) agar auto-capture jalan */
 const AUTO_MIN_AREA = 0.2
 
@@ -746,8 +746,8 @@ export function CamScannerView({
               <>
                 <polygon
                   points={detectedQuad.map((p) => `${p.x * 1000},${p.y * 1000}`).join(' ')}
-                  fill={isLocked ? 'rgba(16, 185, 129, 0.14)' : 'rgba(56, 189, 248, 0.10)'}
-                  stroke={isLocked ? '#10B981' : '#38BDF8'}
+                  fill={isLocked ? 'rgba(2, 132, 199, 0.28)' : 'rgba(2, 132, 199, 0.12)'}
+                  stroke="#0284C7"
                   strokeWidth="6"
                   strokeLinejoin="round"
                 />
@@ -757,7 +757,7 @@ export function CamScannerView({
                     cx={p.x * 1000}
                     cy={p.y * 1000}
                     r="13"
-                    fill={isLocked ? '#10B981' : '#38BDF8'}
+                    fill="#0284C7"
                     stroke="#FFFFFF"
                     strokeWidth="4"
                   />

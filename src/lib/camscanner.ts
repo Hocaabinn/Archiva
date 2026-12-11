@@ -968,7 +968,7 @@ export interface QuadTrackState {
  * - "Terkunci" hanya setelah posisi stabil beberapa frame berturut-turut.
  */
 export class QuadTracker {
-  static readonly LOCK_FRAMES = 5
+  static readonly LOCK_FRAMES = 3
   private smoothed: NormalizedQuad | null = null
   private stableCount = 0
   private missedCount = 0
@@ -987,16 +987,19 @@ export class QuadTracker {
   public update(detection: QuadDetectionResult): QuadTrackState {
     if (!detection.quad || detection.confidence < 0.5) {
       this.missedCount++
-      if (this.missedCount > 2) this.stableCount = 0
-      if (this.missedCount > 7) this.smoothed = null
+      // Toleransi frame gagal (blur sesaat / autofokus) agar garis tidak hilang-muncul
+      if (this.missedCount > 4) this.stableCount = 0
+      if (this.missedCount > 10) this.smoothed = null
       return this.state()
     }
 
     this.missedCount = 0
     const next = detection.quad
+    // Deteksi yang sangat yakin langsung dihitung 2 frame → garis hijau muncul hampir seketika
+    const gain = detection.confidence >= 0.8 ? 2 : 1
     if (!this.smoothed) {
       this.smoothed = next
-      this.stableCount = 1
+      this.stableCount = gain
       return this.state()
     }
 
@@ -1009,7 +1012,7 @@ export class QuadTracker {
     if (maxDelta > 0.12) {
       // Lompatan besar: dokumen lain / kamera bergeser jauh → mulai ulang
       this.smoothed = next
-      this.stableCount = 1
+      this.stableCount = gain
       return this.state()
     }
 
@@ -1018,7 +1021,8 @@ export class QuadTracker {
       x: p.x + (next[i].x - p.x) * alpha,
       y: p.y + (next[i].y - p.y) * alpha,
     })) as NormalizedQuad
-    this.stableCount = maxDelta < 0.025 ? this.stableCount + 1 : Math.max(1, this.stableCount - 2)
+    // Gerakan kecil tangan (< 4% frame) tetap dianggap stabil; garis cukup mengikuti dengan halus
+    this.stableCount = maxDelta < 0.04 ? this.stableCount + gain : Math.max(1, this.stableCount - 1)
     return this.state()
   }
 
