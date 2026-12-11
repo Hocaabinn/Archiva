@@ -45,17 +45,34 @@ export async function POST(
       .eq('id', user.id)
       .single()
 
+    const body = await request.json().catch(() => ({}))
+    const alasanPengembalian = typeof body.alasan_pengembalian === 'string' ? body.alasan_pengembalian.trim() : ''
+    const tanggalPengembalianRaw = typeof body.tanggal_pengembalian === 'string' ? body.tanggal_pengembalian.trim() : ''
+
     const admin = createAdminClient()
 
     // Ambil data peminjaman
     let { data: loan, error: loanError } = await admin
       .from('peminjaman')
       .select(`
-        id, dokumen_id, peminjam_id, status, keperluan, pengembalian_diajukan_at,
+        id, dokumen_id, peminjam_id, status, keperluan, pengembalian_diajukan_at, alasan_pengembalian,
         dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
       `)
       .eq('id', id)
       .single()
+
+    if (loanError && loanError.message?.includes('alasan_pengembalian')) {
+      const fb = await admin
+        .from('peminjaman')
+        .select(`
+          id, dokumen_id, peminjam_id, status, keperluan, pengembalian_diajukan_at,
+          dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
+        `)
+        .eq('id', id)
+        .single()
+      loan = fb.data as any
+      loanError = fb.error
+    }
 
     if (loanError && loanError.message?.includes('pengembalian_diajukan_at')) {
       return NextResponse.json(
@@ -99,14 +116,48 @@ export async function POST(
 
     // LANGKAH 1: Peminjam (staff) mengklik "Kembalikan Berkas" -> menunggu penerimaan PIC
     if (isBorrower && profile?.role === 'staff' && !loan.pengembalian_diajukan_at) {
-      const { data: updatedLoan, error: upError } = await admin
+      if (!alasanPengembalian) {
+        return NextResponse.json(
+          { error: 'Alasan pengembalian wajib diisi.' },
+          { status: 400 }
+        )
+      }
+
+      let tglAjukanIso = nowIso
+      if (tanggalPengembalianRaw) {
+        const todayYmd = nowIso.slice(0, 10)
+        if (tanggalPengembalianRaw > todayYmd) {
+          return NextResponse.json(
+            { error: 'Tanggal pengembalian tidak boleh melebihi hari ini.' },
+            { status: 400 }
+          )
+        }
+        const parsed = new Date(`${tanggalPengembalianRaw}T12:00:00`)
+        if (!Number.isNaN(parsed.getTime())) {
+          tglAjukanIso = parsed.toISOString()
+        }
+      }
+
+      let { data: updatedLoan, error: upError } = await admin
         .from('peminjaman')
         .update({
-          pengembalian_diajukan_at: nowIso,
+          pengembalian_diajukan_at: tglAjukanIso,
+          alasan_pengembalian: alasanPengembalian,
         })
         .eq('id', loan.id)
         .select()
         .single()
+
+      if (upError && upError.message?.includes('alasan_pengembalian')) {
+        const fallback = await admin
+          .from('peminjaman')
+          .update({ pengembalian_diajukan_at: tglAjukanIso })
+          .eq('id', loan.id)
+          .select()
+          .single()
+        updatedLoan = fallback.data
+        upError = fallback.error
+      }
 
       if (upError) {
         return NextResponse.json({ error: upError.message }, { status: 500 })
@@ -116,20 +167,20 @@ export async function POST(
         dokumen_id: loan.dokumen_id,
         user_id: user.id,
         aksi: 'peminjaman',
-        keterangan: `Peminjam (${userNama}) mengembalikan berkas fisik "${doc?.judul}" (${doc?.kode_arsip}). Menunggu konfirmasi penerimaan & penyimpanan kembali oleh PIC Arsip.`,
+        keterangan: `Peminjam (${userNama}) mengembalikan arsip "${doc?.judul}" (${doc?.kode_arsip}) pada ${new Date(tglAjukanIso).toLocaleDateString('id-ID')}. Alasan: "${alasanPengembalian}". Menunggu konfirmasi penerimaan PIC Arsip.`,
       })
 
       await kirimNotifikasiKePeran({
         roles: doc?.status === 'aktif' ? ['pic_aktif'] : ['pic_inaktif'],
         judul: 'Berkas Dikembalikan Peminjam — Menunggu Penerimaan PIC',
-        isi: `Peminjam (${userNama}) telah mengembalikan dokumen "${doc?.judul}" (${doc?.kode_arsip}). Silakan terima dan konfirmasi penyimpanan dokumen untuk menerbitkan Berita Acara Pengembalian.`,
+        isi: `Peminjam (${userNama}) telah mengembalikan dokumen "${doc?.judul}" (${doc?.kode_arsip}) pada ${new Date(tglAjukanIso).toLocaleDateString('id-ID')} dengan alasan: "${alasanPengembalian}". Silakan terima dan konfirmasi untuk menerbitkan Berita Acara Pengembalian.`,
         dokumenId: loan.dokumen_id,
       })
 
       return NextResponse.json({
         success: true,
         step: 'menunggu_penerimaan_pic',
-        message: 'Pengembalian berkas berhasil diajukan. Menunggu konfirmasi penerimaan oleh PIC Arsip.',
+        message: 'Pengembalian arsip berhasil diajukan. Menunggu konfirmasi penerimaan oleh PIC Arsip.',
         data: updatedLoan,
       })
     }
@@ -157,7 +208,7 @@ export async function POST(
       .from('peminjaman')
       .update({
         status: 'Dikembalikan',
-        tanggal_kembali: nowIso,
+        tanggal_kembali: loan.pengembalian_diajukan_at || nowIso,
         pic_inaktif_id: user.id,
       })
       .eq('id', loan.id)
