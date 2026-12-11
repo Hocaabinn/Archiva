@@ -47,6 +47,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}))
     const dokumenId = body.dokumen_id
     const keperluan = (body.keperluan || '').trim()
+    const tanggalPinjamRaw = typeof body.tanggal_pinjam === 'string' ? body.tanggal_pinjam.trim() : ''
 
     if (!dokumenId) {
       return NextResponse.json(
@@ -105,13 +106,21 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    let tanggalPinjamIso = new Date().toISOString()
+    if (tanggalPinjamRaw) {
+      const parsed = new Date(`${tanggalPinjamRaw}T12:00:00`)
+      if (!Number.isNaN(parsed.getTime())) {
+        tanggalPinjamIso = parsed.toISOString()
+      }
+    }
+
     // Insert ke tabel peminjaman
     const { data: newLoan, error: insError } = await admin
       .from('peminjaman')
       .insert({
         dokumen_id: doc.id,
         peminjam_id: user.id,
-        tanggal_pinjam: new Date().toISOString(),
+        tanggal_pinjam: tanggalPinjamIso,
         status: 'Diajukan',
         keperluan,
       })
