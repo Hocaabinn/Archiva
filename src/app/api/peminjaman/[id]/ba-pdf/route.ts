@@ -40,7 +40,7 @@ export async function GET(
       .from('peminjaman')
       .select(`
         id, dokumen_id, peminjam_id, pic_inaktif_id,
-        tanggal_pinjam, tanggal_kembali, status, keperluan, created_at,
+        tanggal_pinjam, tanggal_kembali, status, keperluan, alasan_pengembalian, created_at,
         dokumen:dokumen (
           id, kode_arsip, judul, status, lokasi_saat_ini,
           kategori_dokumen ( nama )
@@ -104,6 +104,7 @@ export async function GET(
           lokasi: doc?.lokasi_saat_ini || '-',
         },
         keperluan: loan.keperluan || '-',
+        alasanPengembalian: (loan as any).alasan_pengembalian || null,
       })
 
       return new NextResponse(Buffer.from(pdfBytes), {
