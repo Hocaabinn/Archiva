@@ -409,7 +409,7 @@ export function CamScannerView({
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
+                  <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" />
                   Hasil Scan ({enhanceMode === 'sharpen' ? 'Pertajam' : 'Dokumen Asli'})
                 </>
               )}
@@ -589,7 +589,7 @@ export function CamScannerView({
               type="button"
               disabled={isOcrReading || isProcessingWarp || !previewResult}
               onClick={handleConfirm}
-              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#10B981] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#059669] disabled:opacity-60 cursor-pointer"
+              className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#0369A1] disabled:opacity-60 cursor-pointer"
             >
               {isOcrReading ? (
                 <>
@@ -634,7 +634,7 @@ export function CamScannerView({
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
               isLocked
-                ? 'bg-emerald-500/20 text-emerald-300'
+                ? 'bg-sky-500/25 text-sky-200'
                 : detectedQuad
                   ? 'bg-sky-500/20 text-sky-300'
                   : 'bg-white/10 text-white/80'
@@ -642,7 +642,7 @@ export function CamScannerView({
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                isLocked ? 'bg-emerald-400 animate-ping' : detectedQuad ? 'bg-sky-400' : 'bg-amber-400'
+                isLocked ? 'bg-sky-300 animate-ping' : detectedQuad ? 'bg-sky-400' : 'bg-amber-400'
               }`}
             />
             {isLocked
@@ -711,7 +711,7 @@ export function CamScannerView({
             onClick={() => setAutoCapture((v) => !v)}
             title="Tangkap otomatis saat dokumen terkunci"
             className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer ${
-              autoCapture ? 'bg-emerald-500 text-slate-950 font-semibold' : 'bg-white/10 hover:bg-white/20'
+              autoCapture ? 'bg-sky-500 text-slate-950 font-semibold' : 'bg-white/10 hover:bg-white/20'
             }`}
           >
             <Zap className="h-3 w-3" />
@@ -786,7 +786,7 @@ export function CamScannerView({
           {autoCapture && autoProgress > 0 && (
             <span className="block h-1 w-40 overflow-hidden rounded-full bg-white/25">
               <span
-                className="block h-full bg-emerald-400 transition-[width] duration-75"
+                className="block h-full bg-sky-400 transition-[width] duration-75"
                 style={{ width: `${Math.round(autoProgress * 100)}%` }}
               />
             </span>
@@ -824,7 +824,7 @@ export function CamScannerView({
             type="button"
             disabled={isOcrReading}
             onClick={onFinishCapture}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#059669] disabled:opacity-60 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#0369A1] disabled:opacity-60 cursor-pointer"
           >
             <Check className="h-4 w-4" />
             <span>Selesai ({capturedCount})</span>
