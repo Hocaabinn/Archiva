@@ -126,7 +126,8 @@ export async function bacaGambarOcrDiBrowser(
   canvas: HTMLCanvasElement
 ): Promise<{ metadata: ExtractedDocMetadata; rawText: string }> {
   const { createWorker } = await import('tesseract.js')
-  const worker = await createWorker('eng', 1, {
+  // Bahasa Indonesia + Inggris: isi dokumen berbahasa Indonesia, istilah seperti "Payment" / "Voucher" berbahasa Inggris
+  const worker = await createWorker(['ind', 'eng'], 1, {
     workerPath: '/tesseract/worker.min.js',
     corePath: '/tesseract/tesseract-core-lstm.wasm.js',
     langPath: '/tesseract',
