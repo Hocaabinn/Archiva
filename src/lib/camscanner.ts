@@ -171,7 +171,8 @@ export async function captureHighResCanvas(
 ): Promise<HTMLCanvasElement | null> {
   if (!video || video.readyState < 2 || video.videoWidth === 0) return null
 
-  const MAX_CAPTURE_DIM = 2400
+  // Pertahankan detail sensor penuh (±12 MP) agar dokumen yang difoto dari jauh tetap tajam
+  const MAX_CAPTURE_DIM = 4096
 
   // Coba ImageCapture.takePhoto() untuk kualitas ISP hardware penuh
   const track = stream?.getVideoTracks()[0]
@@ -182,16 +183,26 @@ export async function captureHighResCanvas(
       const imageCapture = new ImageCaptureCtor(track)
       const blob: Blob = await imageCapture.takePhoto()
       const bitmap = await createImageBitmap(blob)
-      // Foto sensor penuh kadang berbeda rasio (mis. 4:3 vs video 16:9) sehingga koordinat 4 sudut
-      // dari live view tidak lagi cocok. Dalam kasus itu pakai frame video saja.
+      // Foto sensor penuh sering 4:3 sedangkan video 16:9 (video = potongan tengah sensor).
+      // Potong tengah foto ke rasio video agar bidang pandang & koordinat 4 sudut tetap cocok,
+      // tanpa kehilangan resolusi sensor penuh.
       const photoRatio = bitmap.width / bitmap.height
       const videoRatio = video.videoWidth / video.videoHeight
+      let sx = 0
+      let sy = 0
+      let sWidth = bitmap.width
+      let sHeight = bitmap.height
       if (Math.abs(photoRatio - videoRatio) / videoRatio > 0.02) {
-        bitmap.close()
-        throw new Error('aspect-mismatch')
+        if (photoRatio > videoRatio) {
+          sWidth = Math.round(bitmap.height * videoRatio)
+          sx = Math.round((bitmap.width - sWidth) / 2)
+        } else {
+          sHeight = Math.round(bitmap.width / videoRatio)
+          sy = Math.round((bitmap.height - sHeight) / 2)
+        }
       }
-      let w = bitmap.width
-      let h = bitmap.height
+      let w = sWidth
+      let h = sHeight
       if (w > MAX_CAPTURE_DIM || h > MAX_CAPTURE_DIM) {
         const s = MAX_CAPTURE_DIM / Math.max(w, h)
         w = Math.round(w * s)
@@ -202,7 +213,8 @@ export async function captureHighResCanvas(
       canvas.height = h
       const ctx = canvas.getContext('2d')
       if (ctx) {
-        ctx.drawImage(bitmap, 0, 0, w, h)
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(bitmap, sx, sy, sWidth, sHeight, 0, 0, w, h)
         bitmap.close()
         return canvas
       }
@@ -1103,6 +1115,85 @@ function computeInverseHomography(
   return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1]
 }
 
+/** Bobot interpolasi Catmull-Rom untuk 4 piksel tetangga pada pecahan t (0..1). */
+function cubicWeights(t: number, out: Float32Array): void {
+  const t2 = t * t
+  const t3 = t2 * t
+  out[0] = -0.5 * t3 + t2 - 0.5 * t
+  out[1] = 1.5 * t3 - 2.5 * t2 + 1
+  out[2] = -1.5 * t3 + 2 * t2 + 0.5 * t
+  out[3] = 0.5 * t3 - 0.5 * t2
+}
+
+/** Box blur terpisah (horizontal + vertikal) radius r pada kanal tunggal. */
+function boxBlurChannel(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  const tmp = new Float32Array(w * h)
+  const out = new Float32Array(w * h)
+  const win = 2 * r + 1
+  for (let y = 0; y < h; y++) {
+    const row = y * w
+    let acc = 0
+    for (let k = -r; k <= r; k++) acc += src[row + Math.min(w - 1, Math.max(0, k))]
+    for (let x = 0; x < w; x++) {
+      tmp[row + x] = acc / win
+      acc += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)]
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0
+    for (let k = -r; k <= r; k++) acc += tmp[Math.min(h - 1, Math.max(0, k)) * w + x]
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = acc / win
+      acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]
+    }
+  }
+  return out
+}
+
+/**
+ * Penajam dokumen mode "Pertajam" (meniru pipeline kamera HP flagship untuk teks):
+ * 1) Bekerja pada luminans saja → tidak muncul pinggiran warna (color fringing).
+ * 2) Bintik sensor dihaluskan dulu, baru tepi huruf dipertajam pada skala huruf (unsharp mask).
+ * 3) Tinta dipertebal relatif terhadap putih kertas: teks pudar → hitam tegas, latar tetap putih.
+ */
+function applyDocumentSharpen(data: Uint8ClampedArray, w: number, h: number): void {
+  const n = w * h
+  const luma = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const k = i * 4
+    luma[i] = 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]
+  }
+  // Radius penajaman mengikuti resolusi keluaran (±3 px pada 2000 px) = kira-kira tebal goresan huruf
+  const radius = Math.max(2, Math.round(Math.max(w, h) / 700))
+  // Basis yang sudah bebas bintik sensor (blur kecil), lalu dipertajam pada skala huruf
+  const base = boxBlurChannel(luma, w, h, 1)
+  const blurLarge = boxBlurChannel(boxBlurChannel(base, w, h, radius), w, h, radius)
+  const blurFine = boxBlurChannel(base, w, h, 1)
+
+  for (let i = 0; i < n; i++) {
+    const L = luma[i]
+    const B = base[i]
+    let detail = B - blurLarge[i]
+    if (detail > -2 && detail < 2) detail = 0
+    const fine = B - blurFine[i]
+    const sharp = B + detail * 1.8 + fine * 0.8
+
+    // Pertebal tinta relatif terhadap putih kertas (±250 setelah normalisasi cahaya):
+    // goresan abu-abu pudar → hitam tegas, latar tetap putih bersih
+    // (ambang 6 menghapus sisa tekstur / noise kertas tanpa patahan kasar)
+    const ink = Math.max(0, 250 - sharp - 6)
+    const target = 255 - Math.min(255, ink * 2)
+    const delta = target - L
+    const k = i * 4
+    const r = data[k] + delta
+    const g = data[k + 1] + delta
+    const b = data[k + 2] + delta
+    data[k] = r < 0 ? 0 : r > 255 ? 255 : r
+    data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
+    data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+  }
+}
+
 /**
  * Unsharp mask 3x3 ringan untuk mempertajam teks & angka dokumen
  */
@@ -1319,9 +1410,14 @@ export function warpAndEnhanceDocument(
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  const MAX_DIM = 2200
-  if (dstW > MAX_DIM || dstH > MAX_DIM) {
-    const scale = MAX_DIM / Math.max(dstW, dstH)
+  // Mode tajam: keluaran minimal 2000 px sisi panjang (setara scan ±170 dpi untuk A4) dan
+  // maksimal 3200 px. Dokumen yang difoto dari jauh di-upscale bicubic lalu dipertajam.
+  const crisp = mode !== 'original'
+  const MAX_DIM = 3200
+  const MIN_LONG = crisp ? 2000 : 0
+  const longOut = Math.max(dstW, dstH)
+  if (longOut > MAX_DIM || longOut < MIN_LONG) {
+    const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut
     dstW = Math.round(dstW * scale)
     dstH = Math.round(dstH * scale)
   }
@@ -1343,6 +1439,8 @@ export function warpAndEnhanceDocument(
   const h3 = H[3], h4 = H[4], h5 = H[5]
   const h6 = H[6], h7 = H[7]
 
+  const wx = new Float32Array(4)
+  const wy = new Float32Array(4)
   for (let y = 0; y < dstH; y++) {
     const y1 = h1 * y + h2
     const y4 = h4 * y + h5
@@ -1354,11 +1452,35 @@ export function warpAndEnhanceDocument(
       const sx = (h0 * x + y1) / denom
       const sy = (h3 * x + y4) / denom
 
-      const x0 = sx | 0
-      const y0 = sy | 0
+      const x0 = Math.floor(sx)
+      const y0 = Math.floor(sy)
       const outIdx = rowOffset + x * 4
 
-      if (x0 >= 0 && x0 < sw - 1 && y0 >= 0 && y0 < sh - 1) {
+      if (x0 >= 1 && x0 < sw - 2 && y0 >= 1 && y0 < sh - 2 && crisp) {
+        // Bicubic (Catmull-Rom) 4×4: tepi huruf jauh lebih tegas dibanding bilinear
+        const fx = sx - x0
+        const fy = sy - y0
+        cubicWeights(fx, wx)
+        cubicWeights(fy, wy)
+        let r = 0
+        let g = 0
+        let b = 0
+        for (let j = 0; j < 4; j++) {
+          const rowBase = ((y0 - 1 + j) * sw + (x0 - 1)) * 4
+          const wyj = wy[j]
+          for (let i = 0; i < 4; i++) {
+            const k = rowBase + i * 4
+            const wgt = wx[i] * wyj
+            r += srcData[k] * wgt
+            g += srcData[k + 1] * wgt
+            b += srcData[k + 2] * wgt
+          }
+        }
+        outData[outIdx] = r
+        outData[outIdx + 1] = g
+        outData[outIdx + 2] = b
+        outData[outIdx + 3] = 255
+      } else if (x0 >= 0 && x0 < sw - 1 && y0 >= 0 && y0 < sh - 1) {
         const fx = sx - x0
         const fy = sy - y0
         const w00 = (1 - fx) * (1 - fy)
@@ -1388,9 +1510,7 @@ export function warpAndEnhanceDocument(
 
   if (mode === 'sharpen') {
     applyCamScannerFilter(outData, dstW, dstH, 'magic')
-    // Dua lintasan: tepi huruf tegas tanpa halo berlebihan
-    applyUnsharpMask(outData, dstW, dstH, 0.55)
-    applyUnsharpMask(outData, dstW, dstH, 0.3)
+    applyDocumentSharpen(outData, dstW, dstH)
   } else if (mode === 'ocr') {
     applyCamScannerFilter(outData, dstW, dstH, 'bw')
     applyUnsharpMask(outData, dstW, dstH, 0.55)
