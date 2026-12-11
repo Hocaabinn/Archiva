@@ -9,6 +9,36 @@ export interface ExtractedDocMetadata {
   jumlahHalaman?: number
 }
 
+/** Nama bulan Indonesia & Inggris (lengkap / singkatan) → nomor bulan 1..12 */
+const BULAN: Record<string, number> = {
+  januari: 1, january: 1, jan: 1,
+  februari: 2, february: 2, pebruari: 2, feb: 2, peb: 2,
+  maret: 3, march: 3, mar: 3,
+  april: 4, apr: 4,
+  mei: 5, may: 5,
+  juni: 6, june: 6, jun: 6,
+  juli: 7, july: 7, jul: 7,
+  agustus: 8, august: 8, agu: 8, agt: 8, ags: 8, aug: 8,
+  september: 9, sept: 9, sep: 9,
+  oktober: 10, october: 10, okt: 10, oct: 10,
+  november: 11, nopember: 11, nov: 11, nop: 11,
+  desember: 12, december: 12, des: 12, dec: 12,
+}
+const POLA_BULAN = Object.keys(BULAN)
+  .sort((a, b) => b.length - a.length)
+  .join('|')
+/** "14 Maret 2025", "14 Mar. 2025", "14-Maret-2025", "1 Agustus, 2025" */
+const POLA_TANGGAL_TEKS = `(0?[1-9]|[12]\\d|3[01])[\\s.\\-/]*(${POLA_BULAN})\\.?[\\s.,\\-/]*(20\\d{2})\\b`
+
+function tanggalTeksKeIso(m: RegExpMatchArray | null, offset: number): string | undefined {
+  if (!m) return undefined
+  const hari = m[offset]
+  const bulan = BULAN[m[offset + 1].toLowerCase()]
+  const tahun = m[offset + 2]
+  if (!bulan) return undefined
+  return `${tahun}-${String(bulan).padStart(2, '0')}-${hari.padStart(2, '0')}`
+}
+
 function cariTanggalDokumen(text: string): string | undefined {
   // 1. Prioritas: setelah label "Tanggal Bayar" / "Tanggal Dokumen" / "Tanggal"
   const labeledDmy = text.match(
@@ -17,6 +47,18 @@ function cariTanggalDokumen(text: string): string | undefined {
   if (labeledDmy) {
     return `${labeledDmy[3]}-${labeledDmy[2].padStart(2, '0')}-${labeledDmy[1].padStart(2, '0')}`
   }
+
+  // 1b. Berlabel dengan nama bulan: "Tanggal Dokumen : 14 Maret 2025"
+  const labeledTeks = tanggalTeksKeIso(
+    text.match(
+      new RegExp(
+        `(?:tanggal\\s*bayar|tanggal\\s*dokumen|tgl\\.?\\s*dokumen|tanggal|tgl\\.?)[^\\d\\n]{0,15}${POLA_TANGGAL_TEKS}`,
+        'i'
+      )
+    ),
+    1
+  )
+  if (labeledTeks) return labeledTeks
 
   // 2. Format YYYY-MM-DD
   const iso = text.match(/\b(20\d{2})[-./](0[1-9]|1[0-2])[-./](0[1-9]|[12]\d|3[01])\b/)
@@ -30,7 +72,8 @@ function cariTanggalDokumen(text: string): string | undefined {
     return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`
   }
 
-  return undefined
+  // 4. Nama bulan tanpa label, mis. "Jakarta, 14 Maret 2025"
+  return tanggalTeksKeIso(text.match(new RegExp(`\\b${POLA_TANGGAL_TEKS}`, 'i')), 1)
 }
 
 export function parseDocMetadata(text: string): ExtractedDocMetadata {
@@ -65,7 +108,8 @@ export function parseDocMetadata(text: string): ExtractedDocMetadata {
     text.match(/tahun(?:\s*dokumen)?\s*[:;]\s*(20\d{2})/i)?.[1] ||
     text.match(/tanggal\s*bayar[^\d]{0,10}\d{1,2}[-./]\d{1,2}[-./](20\d{2})/i)?.[1] ||
     bill?.[2] ||
-    text.match(/\b\d{1,2}[-./]\d{1,2}[-./](20\d{2})\b/)?.[1]
+    text.match(/\b\d{1,2}[-./]\d{1,2}[-./](20\d{2})\b/)?.[1] ||
+    text.match(new RegExp(`\\b(?:${POLA_BULAN})\\.?[\\s,]+(20\\d{2})\\b`, 'i'))?.[1]
 
   return { tahun, tanggalDokumen, kodePerusahaan, nomorPpl, docVoucher, judul: cariJudul(text) }
 }
@@ -85,13 +129,48 @@ function paymentBerlabel(text: string): string | undefined {
   return /^\d{10}$/.test(angka) ? angka : undefined
 }
 
-/** Judul: uraian pada baris Payment Approval; cadangan: Perihal / Uraian / Keterangan. */
+/**
+ * Judul: uraian pada baris Payment Approval; cadangan: Perihal / Hal / Uraian / Keterangan
+ * (dengan atau tanpa titik dua — OCR foto sering kehilangan ":"), lalu judul kop dokumen
+ * (baris HURUF BESAR di bagian atas, mis. "PERMINTAAN PEMBAYARAN LANGSUNG").
+ */
 function cariJudul(text: string): string | undefined {
   const approval = text.match(
     /\b19\d{8}\b[^\n]*?\d{2}\.\d{2}\.\d{4}\s+(.+?)\s+\d[\d.,]*-?\s+IDR[^\n]*\n([\s\S]{0,200}?)TOTAL/
   )
   const judul =
     (approval ? `${approval[1]} ${approval[2]}` : undefined) ||
-    text.match(/(?:perihal|uraian|keterangan|subject|keperluan)\s*[:;]\s*([^\n]{4,180})/i)?.[1]
+    text.match(/(?:perihal|uraian|keterangan|subject|keperluan)\s*[:;]\s*([^\n]{4,180})/i)?.[1] ||
+    // Label di awal baris tanpa ":" (hasil OCR): "Perihal Pembayaran tagihan ..."
+    text.match(
+      /^[ \t]*(?:perihal|hal|uraian|keterangan|subject|keperluan)\b[ \t]*[:;.=\-]?[ \t]+([^\n]{4,180})/im
+    )?.[1] ||
+    judulKop(text)
   return judul?.replace(/\s+/g, ' ').trim().slice(0, 200) || undefined
+}
+
+/** Baris kop: 2–10 kata, mayoritas huruf kapital, tanpa banyak angka, di 8 baris pertama. */
+function judulKop(text: string): string | undefined {
+  const baris = text
+    .split('\n')
+    .map((b) => b.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 8)
+  for (const b of baris) {
+    const huruf = b.replace(/[^A-Za-z]/g, '')
+    const kapital = b.replace(/[^A-Z]/g, '')
+    const angka = b.replace(/\D/g, '')
+    const kata = b.split(' ').filter((k) => /[A-Za-z]{2,}/.test(k))
+    if (
+      huruf.length >= 8 &&
+      kapital.length / huruf.length >= 0.8 &&
+      angka.length <= 2 &&
+      kata.length >= 2 &&
+      kata.length <= 10 &&
+      b.length <= 90
+    ) {
+      return b
+    }
+  }
+  return undefined
 }
