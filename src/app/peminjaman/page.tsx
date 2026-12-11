@@ -61,6 +61,7 @@ interface PeminjamanRow {
   tanggal_kembali?: string
   pengembalian_diajukan_at?: string | null
   alasan_penolakan?: string | null
+  alasan_pengembalian?: string | null
   status: PeminjamanStatus
   keperluan: string
   created_at: string
@@ -94,6 +95,8 @@ interface InactiveDocOption {
   judul: string
   status: string
   lokasi_saat_ini: string
+  created_at?: string
+  disetujui_oleh?: string | null
 }
 
 function PeminjamanContent() {
@@ -159,6 +162,11 @@ function PeminjamanContent() {
   // Modal Ajukan Peminjaman
   const [isAjukanModalOpen, setIsAjukanModalOpen] = useState(false)
   const [selectedDocId, setSelectedDocId] = useState<string>('')
+  const [docPickerSearch, setDocPickerSearch] = useState<string>('')
+  const [docPickerStatus, setDocPickerStatus] = useState<'semua' | 'aktif' | 'inaktif'>('semua')
+  const [docPickerBentuk, setDocPickerBentuk] = useState<'semua' | 'hardcopy' | 'softcopy'>('semua')
+  const [docPickerSort, setDocPickerSort] = useState<'terbaru' | 'terlama' | 'judul_asc'>('terbaru')
+  const [tanggalPinjamInput, setTanggalPinjamInput] = useState<string>(() => new Date().toISOString().slice(0, 10))
   const [keperluan, setKeperluan] = useState<string>('')
   const [submittingAjukan, setSubmittingAjukan] = useState(false)
 
@@ -172,6 +180,8 @@ function PeminjamanContent() {
     type: 'approve_atasan' | 'handover' | 'return_borrower' | 'return_pic'
     loan: PeminjamanRow
   } | null>(null)
+  const [tanggalPengembalianInput, setTanggalPengembalianInput] = useState<string>(() => new Date().toISOString().slice(0, 10))
+  const [alasanPengembalianInput, setAlasanPengembalianInput] = useState<string>('')
 
   // Processing state for direct actions
   const [processingId, setProcessingId] = useState<string | null>(null)
@@ -214,7 +224,7 @@ function PeminjamanContent() {
       // Fetch dokumen aktif & inaktif untuk pilihan modal ajukan
       const { data: docs } = await supabase
         .from('dokumen')
-        .select('id, kode_arsip, judul, status, lokasi_saat_ini')
+        .select('id, kode_arsip, judul, status, lokasi_saat_ini, created_at, disetujui_oleh')
         .in('status', ['aktif', 'inaktif'])
         .order('created_at', { ascending: false })
 
@@ -254,6 +264,11 @@ function PeminjamanContent() {
       return
     }
 
+    if (!tanggalPinjamInput) {
+      showToast('error', 'Tanggal peminjaman wajib diisi.')
+      return
+    }
+
     setSubmittingAjukan(true)
     try {
       const res = await fetch('/api/peminjaman/ajukan', {
@@ -261,6 +276,7 @@ function PeminjamanContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dokumen_id: selectedDocId,
+          tanggal_pinjam: tanggalPinjamInput,
           keperluan: keperluan.trim(),
         }),
       })
@@ -273,6 +289,7 @@ function PeminjamanContent() {
       showToast('success', 'Pengajuan peminjaman berhasil dikirim dan menunggu persetujuan Atasan.')
       setIsAjukanModalOpen(false)
       setSelectedDocId('')
+      setTanggalPinjamInput(new Date().toISOString().slice(0, 10))
       setKeperluan('')
       loadData()
     } catch (err: unknown) {
@@ -367,12 +384,34 @@ function PeminjamanContent() {
   }
 
   // Handle Pengembalian Dokumen (2 tahap: Peminjam ajukan kembali -> PIC terima & terbitkan BA Pengembalian)
-  const executeReturnLoan = async (loanId: string) => {
+  const executeReturnLoan = async (loanId: string, isBorrowerSubmitting = false) => {
+    if (isBorrowerSubmitting && !alasanPengembalianInput.trim()) {
+      showToast('error', 'Alasan pengembalian wajib diisi.')
+      return
+    }
+    const todayStr = new Date().toISOString().slice(0, 10)
+    if (isBorrowerSubmitting && !tanggalPengembalianInput) {
+      showToast('error', 'Tanggal pengembalian wajib dipilih.')
+      return
+    }
+    if (isBorrowerSubmitting && tanggalPengembalianInput > todayStr) {
+      showToast('error', 'Tanggal pengembalian tidak boleh melebihi hari ini.')
+      return
+    }
+
     setProcessingId(loanId)
     try {
       const res = await fetch(`/api/peminjaman/${loanId}/kembali`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          isBorrowerSubmitting
+            ? {
+                tanggal_pengembalian: tanggalPengembalianInput,
+                alasan_pengembalian: alasanPengembalianInput.trim(),
+              }
+            : {}
+        ),
       })
 
       const data = await res.json()
@@ -381,7 +420,22 @@ function PeminjamanContent() {
       }
 
       showToast('success', data.message || 'Proses pengembalian berhasil.')
+      if (isBorrowerSubmitting) {
+        setLoans((prev) =>
+          prev.map((item) =>
+            item.id === loanId
+              ? {
+                  ...item,
+                  pengembalian_diajukan_at:
+                    data?.data?.pengembalian_diajukan_at || new Date().toISOString(),
+                  alasan_pengembalian: alasanPengembalianInput.trim(),
+                }
+              : item
+          )
+        )
+      }
       setConfirmAction(null)
+      setAlasanPengembalianInput('')
       loadData()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Terjadi kesalahan'
@@ -390,6 +444,46 @@ function PeminjamanContent() {
       setProcessingId(null)
     }
   }
+
+  // Pilihan dokumen terfilter di modal Ajukan Peminjaman
+  const docPickerCounts = useMemo(() => {
+    let aktif = 0
+    let inaktif = 0
+    inactiveDocs.forEach((d) => {
+      if (d.status === 'aktif') aktif += 1
+      else if (d.status === 'inaktif') inaktif += 1
+    })
+    return { semua: inactiveDocs.length, aktif, inaktif }
+  }, [inactiveDocs])
+
+  const filteredPickerDocs = useMemo(() => {
+    const q = docPickerSearch.trim().toLowerCase()
+    const list = inactiveDocs.filter((d) => {
+      if (docPickerStatus !== 'semua' && d.status !== docPickerStatus) return false
+      if (docPickerBentuk === 'hardcopy' && !d.disetujui_oleh) return false
+      if (docPickerBentuk === 'softcopy' && d.disetujui_oleh) return false
+      if (q) {
+        const match =
+          d.kode_arsip.toLowerCase().includes(q) ||
+          d.judul.toLowerCase().includes(q) ||
+          (d.lokasi_saat_ini || '').toLowerCase().includes(q)
+        if (!match) return false
+      }
+      return true
+    })
+
+    return [...list].sort((a, b) => {
+      if (docPickerSort === 'judul_asc') return a.judul.localeCompare(b.judul, 'id')
+      const ta = a.created_at ? new Date(a.created_at).getTime() : 0
+      const tb = b.created_at ? new Date(b.created_at).getTime() : 0
+      return docPickerSort === 'terlama' ? ta - tb : tb - ta
+    })
+  }, [inactiveDocs, docPickerSearch, docPickerStatus, docPickerBentuk, docPickerSort])
+
+  const selectedPickerDoc = useMemo(
+    () => inactiveDocs.find((d) => d.id === selectedDocId) || null,
+    [inactiveDocs, selectedDocId]
+  )
 
   // Daftar peminjam unik untuk filter kolom Peminjam
   const peminjamOptions = useMemo(() => {
@@ -657,7 +751,11 @@ function PeminjamanContent() {
           {!sudahAjukanKembali && isBorrower && currentUserRole === 'staff' && (
             <button
               type="button"
-              onClick={() => setConfirmAction({ type: 'return_borrower', loan })}
+              onClick={() => {
+                setTanggalPengembalianInput(new Date().toISOString().slice(0, 10))
+                setAlasanPengembalianInput('')
+                setConfirmAction({ type: 'return_borrower', loan })
+              }}
               disabled={busy}
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
@@ -743,7 +841,7 @@ function PeminjamanContent() {
         )}
 
         {/* Bagian Atas Sticky (Freeze): Header + Kartu Ringkasan */}
-        <div className="sticky top-0 z-20 -mx-2 space-y-4 bg-[#F7F8FC]/95 px-2 pt-1 pb-3 backdrop-blur-xs">
+        <div className="sticky top-0 z-10 -mx-2 space-y-4 bg-[#F7F8FC]/95 px-2 pt-1 pb-3 backdrop-blur-xs">
           {/* Header */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -1283,7 +1381,7 @@ function PeminjamanContent() {
           onClick={() => !submittingAjukan && setIsAjukanModalOpen(false)}
         >
           <div
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl animate-in fade-in slide-in-from-bottom-4 duration-200"
+            className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl animate-in fade-in slide-in-from-bottom-4 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-[#ECEEF5] p-5">
@@ -1294,7 +1392,7 @@ function PeminjamanContent() {
                 <div>
                   <h3 className="text-base font-semibold text-[#1F2333]">Ajukan Peminjaman</h3>
                   <p className="mt-0.5 text-xs text-[#6B7185]">
-                    Dokumen tetap berstatus Inaktif dan berada di Gudang Inaktif.
+                    Status arsip dokumen (Aktif/Inaktif) tetap terjaga selama masa peminjaman.
                   </p>
                 </div>
               </div>
@@ -1317,21 +1415,184 @@ function PeminjamanContent() {
                     <Info className="h-4 w-4 shrink-0 text-[#3BA4E8]" />
                     Tidak ada dokumen Aktif atau Inaktif yang tersedia saat ini.
                   </div>
+                ) : selectedPickerDoc ? (
+                  <div className="flex items-start justify-between gap-3 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3.5">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            selectedPickerDoc.status === 'aktif'
+                              ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
+                              : 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]'
+                          }`}
+                        >
+                          {selectedPickerDoc.status}
+                        </span>
+                        <span
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            selectedPickerDoc.disetujui_oleh
+                              ? 'border-[#A7F3D0] bg-white text-[#137333]'
+                              : 'border-[#BAE6FD] bg-white text-[#0284C7]'
+                          }`}
+                        >
+                          {selectedPickerDoc.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                        </span>
+                        <span className="font-mono text-xs font-semibold text-[#0284C7]">
+                          {selectedPickerDoc.kode_arsip}
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-[#1F2333]">{selectedPickerDoc.judul}</p>
+                      <p className="flex items-center gap-1 text-xs text-[#64748B]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#3BA4E8]" />
+                        <span>{selectedPickerDoc.lokasi_saat_ini || 'Ruang Arsip'}</span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDocId('')}
+                      className="shrink-0 rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#EAF5FD] cursor-pointer"
+                    >
+                      Ganti
+                    </button>
+                  </div>
                 ) : (
-                  <select
-                    value={selectedDocId}
-                    onChange={(e) => setSelectedDocId(e.target.value)}
-                    required
-                    className={`${inputClass} cursor-pointer`}
-                  >
-                    <option value="">Pilih dokumen arsip...</option>
-                    {inactiveDocs.map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        [{(doc.status || 'inaktif').toUpperCase()}] {doc.kode_arsip} — {doc.judul} ({doc.lokasi_saat_ini || 'Ruang Arsip'})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="rounded-xl border border-[#E3E6F0] bg-[#FAFBFD] p-3 space-y-2.5">
+                    {/* Baris Filter Status + Bentuk + Urutan */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 rounded-lg bg-white p-1 border border-[#E3E6F0]">
+                        {(
+                          [
+                            { id: 'semua', label: `Semua (${docPickerCounts.semua})` },
+                            { id: 'aktif', label: `Aktif (${docPickerCounts.aktif})` },
+                            { id: 'inaktif', label: `Inaktif (${docPickerCounts.inaktif})` },
+                          ] as const
+                        ).map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setDocPickerStatus(t.id)}
+                            className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                              docPickerStatus === t.id
+                                ? 'bg-[#3BA4E8] text-white'
+                                : 'text-[#4B5163] hover:bg-[#F4F5FA]'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={docPickerBentuk}
+                          onChange={(e) => setDocPickerBentuk(e.target.value as 'semua' | 'hardcopy' | 'softcopy')}
+                          className="rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1F2333] focus:border-[#3BA4E8] focus:outline-none cursor-pointer"
+                          title="Filter bentuk arsip"
+                        >
+                          <option value="semua">Semua Bentuk</option>
+                          <option value="hardcopy">Hardcopy</option>
+                          <option value="softcopy">Softcopy</option>
+                        </select>
+                        <select
+                          value={docPickerSort}
+                          onChange={(e) => setDocPickerSort(e.target.value as 'terbaru' | 'terlama' | 'judul_asc')}
+                          className="rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1F2333] focus:border-[#3BA4E8] focus:outline-none cursor-pointer"
+                          title="Urutkan dokumen"
+                        >
+                          <option value="terbaru">Terbaru</option>
+                          <option value="terlama">Terlama</option>
+                          <option value="judul_asc">Judul A–Z</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Kotak Cari */}
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9AA0B2]" />
+                      <input
+                        type="text"
+                        value={docPickerSearch}
+                        onChange={(e) => setDocPickerSearch(e.target.value)}
+                        placeholder="Cari kode arsip, judul dokumen, atau lokasi..."
+                        className="w-full rounded-lg border border-[#E3E6F0] bg-white py-2 pl-8 pr-8 text-xs text-[#1F2333] placeholder:text-[#A5ABBC] focus:border-[#3BA4E8] focus:outline-none"
+                      />
+                      {docPickerSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setDocPickerSearch('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9AA0B2] hover:text-[#1F2333]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Daftar Dokumen */}
+                    <div className="max-h-52 overflow-y-auto divide-y divide-[#ECEEF5] rounded-lg border border-[#E3E6F0] bg-white">
+                      {filteredPickerDocs.length === 0 ? (
+                        <p className="p-4 text-center text-xs text-[#6B7185]">
+                          Tidak ada dokumen yang cocok dengan filter Anda.
+                        </p>
+                      ) : (
+                        filteredPickerDocs.map((doc) => (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            onClick={() => setSelectedDocId(doc.id)}
+                            className="w-full p-3 text-left transition-colors hover:bg-[#F0F9FF] cursor-pointer"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    doc.status === 'aktif'
+                                      ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
+                                      : 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]'
+                                  }`}
+                                >
+                                  {doc.status}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    doc.disetujui_oleh
+                                      ? 'border-[#A7F3D0] bg-white text-[#137333]'
+                                      : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+                                  }`}
+                                >
+                                  {doc.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                                </span>
+                                <span className="font-mono text-[11px] font-semibold text-[#1E86C8]">
+                                  {doc.kode_arsip}
+                                </span>
+                              </div>
+                              <span className="text-[11px] text-[#8A90A2]">
+                                {doc.created_at ? formatDate(doc.created_at) : ''}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs font-semibold text-[#1F2333] line-clamp-1">{doc.judul}</p>
+                            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#64748B]">
+                              <MapPin className="h-3 w-3 shrink-0 text-[#3BA4E8]" />
+                              <span className="truncate">{doc.lokasi_saat_ini || 'Ruang Arsip'}</span>
+                            </p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
                 )}
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
+                  Tanggal Peminjaman <span className="text-[#D64545]">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={tanggalPinjamInput}
+                  onChange={(e) => setTanggalPinjamInput(e.target.value)}
+                  required
+                  className={inputClass}
+                />
               </div>
 
               <div>
@@ -1469,7 +1730,7 @@ function PeminjamanContent() {
             btnClass: 'bg-[#0284C7] hover:bg-[#0369A1]',
             iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
             Icon: RotateCcw,
-            onConfirm: () => executeReturnLoan(loan.id),
+            onConfirm: () => executeReturnLoan(loan.id, true),
           },
           return_pic: {
             title: isHardcopy ? 'Terima & Simpan Kembali Berkas (Hardcopy)?' : 'Konfirmasi Pengembalian Arsip (Softcopy)?',
@@ -1480,7 +1741,7 @@ function PeminjamanContent() {
             btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
             iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
             Icon: CheckCircle2,
-            onConfirm: () => executeReturnLoan(loan.id),
+            onConfirm: () => executeReturnLoan(loan.id, false),
           },
         }[type]
         const ActionIcon = config.Icon
@@ -1510,7 +1771,54 @@ function PeminjamanContent() {
                       {loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna'}
                     </span>
                   </p>
+                  {type === 'return_pic' && (
+                    <div className="mt-2 border-t border-[#E3E6F0] pt-2 space-y-1">
+                      <p className="text-[#64748B]">
+                        Tanggal Kembali:{' '}
+                        <span className="font-medium text-[#1F2333]">
+                          {formatDate(loan.pengembalian_diajukan_at || undefined) || '-'}
+                        </span>
+                      </p>
+                      <p className="text-[#64748B]">
+                        Alasan Pengembalian:{' '}
+                        <span className="font-medium text-[#1F2333]">
+                          {loan.alasan_pengembalian || '-'}
+                        </span>
+                      </p>
+                    </div>
+                  )}
                 </div>
+
+                {type === 'return_borrower' && (
+                  <div className="space-y-3 pt-1">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#1F2333]">
+                        Tanggal Pengembalian <span className="text-[#D64545]">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={tanggalPengembalianInput}
+                        max={new Date().toISOString().slice(0, 10)}
+                        onChange={(e) => setTanggalPengembalianInput(e.target.value)}
+                        required
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#1F2333]">
+                        Alasan / Catatan Pengembalian <span className="text-[#D64545]">*</span>
+                      </label>
+                      <textarea
+                        value={alasanPengembalianInput}
+                        onChange={(e) => setAlasanPengembalianInput(e.target.value)}
+                        rows={2}
+                        required
+                        placeholder="Contoh: Keperluan pemeriksaan/audit telah selesai..."
+                        className={`${inputClass} resize-none`}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-2.5 border-t border-[#ECEEF5] bg-[#FAFBFD] px-6 py-3.5">
