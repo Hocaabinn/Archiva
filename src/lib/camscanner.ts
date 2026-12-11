@@ -1290,7 +1290,8 @@ function estimateTrueAspect(q: [Point2D, Point2D, Point2D, Point2D], sw: number,
  * - Teks rata kiri → titik awal baris lebih seragam daripada titik akhir (untuk deteksi terbalik).
  */
 function detectTextOrientation(canvas: HTMLCanvasElement): 0 | 1 | 2 | 3 {
-  const S = 360
+  // 600 px: huruf kecil tetap terbaca sebagai tinta (360 px terlalu kecil untuk dokumen jarang teks)
+  const S = 600
   const scale = S / Math.max(canvas.width, canvas.height)
   const w = Math.max(40, Math.round(canvas.width * scale))
   const h = Math.max(40, Math.round(canvas.height * scale))
@@ -1308,28 +1309,44 @@ function detectTextOrientation(canvas: HTMLCanvasElement): 0 | 1 | 2 | 3 {
   for (let y = my; y < h - my; y++) {
     for (let x = mx; x < w - mx; x++) {
       const i = (y * w + x) * 4
-      if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 120) {
+      if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 140) {
         ink[y * w + x] = 1
         inkCount++
       }
     }
   }
   const area = (w - 2 * mx) * (h - 2 * my)
-  if (inkCount < area * 0.005 || inkCount > area * 0.4) return 0 // tidak cukup teks untuk menilai
+  if (inkCount < area * 0.001 || inkCount > area * 0.4) return 0 // tidak cukup teks untuk menilai
 
-  // Variansi profil setelah difference (menangkap pola garis-spasi-garis)
-  const profileScore = (horizontal: boolean) => {
-    const len = horizontal ? h : w
-    const prof = new Float32Array(len)
-    for (let y = my; y < h - my; y++)
-      for (let x = mx; x < w - mx; x++) if (ink[y * w + x]) prof[horizontal ? y : x]++
-    let sum = 0
-    for (let i = 1; i < len; i++) sum += Math.abs(prof[i] - prof[i - 1])
-    return sum / Math.max(1, inkCount)
+  // Teks horizontal: di dalam blok teks banyak BARIS kosong (spasi antar baris) tetapi hampir
+  // tidak ada KOLOM kosong (huruf antar baris saling menutupi). Teks menyamping kebalikannya.
+  // Cara ini tetap andal untuk dokumen yang barisnya sedikit.
+  let bx0 = w
+  let bx1 = -1
+  let by0 = h
+  let by1 = -1
+  const rowCnt = new Uint32Array(h)
+  const colCnt = new Uint32Array(w)
+  for (let y = my; y < h - my; y++) {
+    for (let x = mx; x < w - mx; x++) {
+      if (!ink[y * w + x]) continue
+      rowCnt[y]++
+      colCnt[x]++
+      if (x < bx0) bx0 = x
+      if (x > bx1) bx1 = x
+      if (y < by0) by0 = y
+      if (y > by1) by1 = y
+    }
   }
-  const rowScore = profileScore(true)
-  const colScore = profileScore(false)
-  const sideways = colScore > rowScore * 1.25
+  if (bx1 - bx0 < 20 || by1 - by0 < 20) return 0
+  let blankRows = 0
+  for (let y = by0; y <= by1; y++) if (rowCnt[y] === 0) blankRows++
+  let blankCols = 0
+  for (let x = bx0; x <= bx1; x++) if (colCnt[x] === 0) blankCols++
+  const rowBlank = blankRows / (by1 - by0 + 1)
+  const colBlank = blankCols / (bx1 - bx0 + 1)
+  // Ragu (mis. tabel penuh garis) → anggap sudah tegak
+  const sideways = colBlank > 0.2 && colBlank > rowBlank + 0.12
 
   // Rata kiri vs rata kanan pada sumbu baris teks
   const alignStd = (fromStart: boolean) => {
