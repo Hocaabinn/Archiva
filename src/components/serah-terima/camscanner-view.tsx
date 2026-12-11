@@ -34,6 +34,7 @@ interface CamScannerViewProps {
   capabilities: CameraCapabilitiesInfo
   isOcrReading: boolean
   capturedCount: number
+  onRefreshCamera?: () => Promise<void> | void
   onConfirmScan: (result: {
     dataUrl: string
     ocrCanvas: HTMLCanvasElement
@@ -60,6 +61,7 @@ export function CamScannerView({
   capabilities,
   isOcrReading,
   capturedCount,
+  onRefreshCamera,
   onConfirmScan,
 }: CamScannerViewProps) {
   const [videoSize, setVideoSize] = useState<{ w: number; h: number }>({ w: 16, h: 9 })
@@ -87,9 +89,17 @@ export function CamScannerView({
   const draggingCornerRef = useRef<number | null>(null)
   const cropContainerRef = useRef<HTMLDivElement | null>(null)
 
+  // Pastikan stream terpasang ke <video> setiap kali live view aktif (termasuk setelah Foto Ulang / Refresh)
   useEffect(() => {
+    if (rawCaptureCanvas) return
     const video = videoRef.current
     if (!video) return
+
+    if (streamRef.current && video.srcObject !== streamRef.current) {
+      video.srcObject = streamRef.current
+      video.play().catch(() => {})
+    }
+
     const syncSize = () => {
       if (video.videoWidth > 0 && video.videoHeight > 0) {
         setVideoSize({ w: video.videoWidth, h: video.videoHeight })
@@ -102,7 +112,7 @@ export function CamScannerView({
       video.removeEventListener('loadedmetadata', syncSize)
       video.removeEventListener('resize', syncSize)
     }
-  }, [videoRef])
+  }, [videoRef, streamRef, rawCaptureCanvas])
 
   const captureFrame = useCallback(async () => {
     const video = videoRef.current
@@ -144,9 +154,19 @@ export function CamScannerView({
     }
   }, [videoRef, streamRef, detectedQuad, isLocked, enhanceMode, isCapturing])
 
-  // Real-time document detection loop (~12fps)
+  const captureFrameRef = useRef(captureFrame)
   useEffect(() => {
-    if (rawCaptureCanvas) return
+    captureFrameRef.current = captureFrame
+  }, [captureFrame])
+
+  const autoCaptureRef = useRef(autoCapture)
+  useEffect(() => {
+    autoCaptureRef.current = autoCapture
+  }, [autoCapture])
+
+  // Real-time document detection loop (~12fps) — stabil tanpa reset tracker di setiap frame
+  useEffect(() => {
+    if (rawCaptureCanvas || isCapturing) return
 
     let active = true
     let timerId: number | null = null
@@ -157,17 +177,22 @@ export function CamScannerView({
     const tick = () => {
       if (!active) return
       const video = videoRef.current
-      if (video && video.readyState >= 2 && video.videoWidth > 0 && !isCapturing) {
+      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        // Pastikan stream masih aktif sebelum deteksi
+        if (streamRef.current && video.srcObject !== streamRef.current) {
+          video.srcObject = streamRef.current
+          video.play().catch(() => {})
+        }
         const res = detectDocumentQuad(video)
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
         setIsLocked(tracked.isLocked)
 
-        if (autoCapture && tracked.isLocked && tracked.quad) {
+        if (autoCaptureRef.current && tracked.isLocked && tracked.quad) {
           stableAutoRef.current += 1
           if (stableAutoRef.current >= 7) {
             stableAutoRef.current = 0
-            captureFrame()
+            captureFrameRef.current()
             return
           }
         } else {
@@ -182,7 +207,7 @@ export function CamScannerView({
       active = false
       if (timerId !== null) window.clearTimeout(timerId)
     }
-  }, [rawCaptureCanvas, videoRef, autoCapture, captureFrame, isCapturing])
+  }, [rawCaptureCanvas, videoRef, streamRef, isCapturing])
 
   const handleChangeEnhanceMode = (mode: ScanEnhanceMode) => {
     setEnhanceMode(mode)
