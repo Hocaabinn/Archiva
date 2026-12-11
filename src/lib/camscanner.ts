@@ -176,6 +176,14 @@ export async function captureHighResCanvas(
       const imageCapture = new ImageCaptureCtor(track)
       const blob: Blob = await imageCapture.takePhoto()
       const bitmap = await createImageBitmap(blob)
+      // Foto sensor penuh kadang berbeda rasio (mis. 4:3 vs video 16:9) sehingga koordinat 4 sudut
+      // dari live view tidak lagi cocok. Dalam kasus itu pakai frame video saja.
+      const photoRatio = bitmap.width / bitmap.height
+      const videoRatio = video.videoWidth / video.videoHeight
+      if (Math.abs(photoRatio - videoRatio) / videoRatio > 0.02) {
+        bitmap.close()
+        throw new Error('aspect-mismatch')
+      }
       let w = bitmap.width
       let h = bitmap.height
       if (w > MAX_CAPTURE_DIM || h > MAX_CAPTURE_DIM) {
