@@ -592,7 +592,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
         {/* ================= KONTEN ================= */}
         <div className="flex-1 flex flex-col min-w-0">
           {/* Topbar */}
-          <header className="h-16 bg-white border-b border-[#ECEEF5] px-4 sm:px-8 flex items-center justify-between gap-3 md:sticky md:top-0 z-20">
+          <header className="h-16 bg-white border-b border-[#ECEEF5] px-4 sm:px-8 flex items-center justify-between gap-3 md:sticky md:top-0 z-30">
             {/* Pencarian hanya ada di halaman Daftar Dokumen (Blueprint 3.7), bukan di bar atas */}
             <div className="flex items-center gap-2.5 min-w-0 md:hidden">
               <button
