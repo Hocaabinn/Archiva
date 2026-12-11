@@ -591,8 +591,18 @@ export function CamScannerView({
   }
 
   // ============================================================================
-  // RENDER: LIVE CAMSCANNER CAMERA WITH HYBRID EDGE SENSOR
+  // RENDER: LIVE CAMSCANNER CAMERA WITH EDGE SENSOR
   // ============================================================================
+  const liveHint = !detectedQuad
+    ? 'Mencari dokumen… atau tekan Tangkap, hasil dirapikan otomatis'
+    : quadArea < AUTO_MIN_AREA
+      ? 'Dekatkan kamera ke dokumen'
+      : !isLocked
+        ? 'Tahan kamera tetap stabil…'
+        : autoCapture
+          ? 'Jangan bergerak — memotret otomatis'
+          : 'Dokumen terdeteksi — tekan Tangkap'
+
   return (
     <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5' : 'space-y-2.5'}>
       {/* Toolbar Kamera HD */}
@@ -746,12 +756,18 @@ export function CamScannerView({
           </svg>
         </div>
 
-        <div className="pointer-events-none absolute bottom-2 left-0 right-0 text-center px-2">
+        <div className="pointer-events-none absolute bottom-2 left-0 right-0 flex flex-col items-center gap-1.5 px-2">
           <span className="inline-block rounded-md bg-black/75 px-3 py-1 text-[11px] font-mono text-white">
-            {isLocked
-              ? '4 sisi dokumen terkunci — Klik Tangkap'
-              : 'Arahkan kamera hingga ke-4 sisi kertas terlihat'}
+            {liveHint}
           </span>
+          {autoCapture && autoProgress > 0 && (
+            <span className="block h-1 w-40 overflow-hidden rounded-full bg-white/25">
+              <span
+                className="block h-full bg-emerald-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(autoProgress * 100)}%` }}
+              />
+            </span>
+          )}
         </div>
       </div>
 
