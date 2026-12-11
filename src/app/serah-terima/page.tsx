@@ -319,6 +319,21 @@ export default function SerahTerimaPage() {
     }
   }, [isCameraActive, cameraMode])
 
+  // Kunci scroll halaman & dukung tombol Escape saat kamera full-screen terbuka
+  useEffect(() => {
+    if (!isCameraActive) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopCamera()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [isCameraActive])
+
   // 4. Kamera HP Pemindai Barcode / QR (Full HD + Continuous Autofocus)
   const startCamera = async () => {
     // Hentikan stream lama terlebih dahulu bila sedang me-refresh kamera
@@ -844,45 +859,57 @@ export default function SerahTerimaPage() {
                   </button>
                 </div>
 
-                {/* Tampilan Kamera 1 Kamera 2 Fungsi (Scan Barcode/QR vs Foto Berkas Fisik) */}
+                {/* Tampilan Kamera Full-Screen (Scan Barcode/QR vs CamScanner Dokumen) */}
                 {isCameraActive && (
-                  <div className="mb-5 space-y-2.5">
-                    {/* Pilihan 2 Mode Kamera dengan Ikon */}
-                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F1F5F9] p-1 text-xs">
+                  <div className="fixed inset-0 z-50 flex flex-col bg-[#020617] p-3 sm:p-4 text-white">
+                    {/* Bar Atas Full-Screen: Switcher Mode + Tombol Tutup */}
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <div className="grid flex-1 max-w-xl grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => switchCameraMode('qr')}
+                          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
+                            cameraMode === 'qr'
+                              ? 'bg-white text-[#1E3A5F] shadow-xs'
+                              : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          <QrCode className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                          <span className="truncate">Scan QR</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchCameraMode('foto')}
+                          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
+                            cameraMode === 'foto'
+                              ? 'bg-white text-[#0284C7] shadow-xs'
+                              : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          <Camera className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                          <span className="truncate">Foto Dokumen (CamScanner)</span>
+                        </button>
+                      </div>
+
                       <button
                         type="button"
-                        onClick={() => switchCameraMode('qr')}
-                        className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
-                          cameraMode === 'qr'
-                            ? 'bg-white text-[#1E3A5F] shadow-2xs'
-                            : 'text-[#64748B] hover:text-[#1F2333]'
-                        }`}
+                        onClick={stopCamera}
+                        aria-label="Tutup Kamera"
+                        className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-[#D64545] hover:border-[#D64545] transition-colors cursor-pointer shrink-0"
                       >
-                        <QrCode className="h-4 w-4 text-[#0284C7] shrink-0" />
-                        <span className="truncate">Scan QR (Softcopy &rarr; Hardcopy)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => switchCameraMode('foto')}
-                        className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
-                          cameraMode === 'foto'
-                            ? 'bg-white text-[#0284C7] shadow-2xs'
-                            : 'text-[#64748B] hover:text-[#1F2333]'
-                        }`}
-                      >
-                        <Camera className="h-4 w-4 text-[#0284C7] shrink-0" />
-                        <span className="truncate">Foto Fisik (Hardcopy &rarr; Softcopy)</span>
+                        <X className="h-4 w-4" />
+                        <span className="hidden sm:inline">Tutup</span>
                       </button>
                     </div>
 
                     {cameraMode === 'qr' ? (
-                      <div className="relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
-                        <video ref={videoRef} playsInline muted className="h-64 w-full object-cover" />
+                      <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
+                        <video ref={videoRef} playsInline muted className="h-full w-full object-cover" />
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <div className="h-44 w-44 animate-pulse rounded-lg border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
+                          <div className="h-56 w-56 sm:h-64 sm:w-64 animate-pulse rounded-2xl border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
                         </div>
-                        <div className="absolute bottom-2 left-0 right-0 text-center">
-                          <span className="rounded-md bg-black/70 px-3 py-1 text-[11px] font-mono text-white">
+                        <div className="absolute bottom-4 left-0 right-0 text-center px-3">
+                          <span className="inline-block rounded-lg bg-black/75 px-3.5 py-1.5 text-xs font-mono text-white">
                             Mode QR/Barcode: Arahkan ke label QR dokumen (deteksi otomatis)
                           </span>
                         </div>
@@ -894,6 +921,8 @@ export default function SerahTerimaPage() {
                         capabilities={cameraCapabilities}
                         isOcrReading={isOcrReading}
                         capturedCount={capturedPhotos.length}
+                        isFullscreen
+                        onFinishCapture={stopCamera}
                         onRefreshCamera={startCamera}
                         onConfirmScan={handleConfirmCamScanner}
                       />

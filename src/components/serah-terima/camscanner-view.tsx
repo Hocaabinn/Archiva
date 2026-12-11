@@ -35,6 +35,8 @@ interface CamScannerViewProps {
   capabilities: CameraCapabilitiesInfo
   isOcrReading: boolean
   capturedCount: number
+  isFullscreen?: boolean
+  onFinishCapture?: () => void
   onRefreshCamera?: () => Promise<void> | void
   onConfirmScan: (result: {
     dataUrl: string
@@ -62,6 +64,8 @@ export function CamScannerView({
   capabilities,
   isOcrReading,
   capturedCount,
+  isFullscreen = false,
+  onFinishCapture,
   onRefreshCamera,
   onConfirmScan,
 }: CamScannerViewProps) {
@@ -345,8 +349,12 @@ export function CamScannerView({
   // ============================================================================
   if (rawCaptureCanvas && rawCaptureUrl) {
     return (
-      <div className="space-y-3">
-        <div className="rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-3">
+      <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5' : 'space-y-3'}>
+        <div
+          className={`rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-3 ${
+            isFullscreen ? 'flex flex-1 min-h-0 flex-col' : ''
+          }`}
+        >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/90">
             <span className="font-semibold flex items-center gap-1.5">
               {isAdjustingCorners ? (
@@ -403,7 +411,7 @@ export function CamScannerView({
               className="relative mx-auto overflow-hidden rounded-lg bg-black touch-none select-none"
               style={{
                 aspectRatio: `${rawCaptureCanvas.width} / ${rawCaptureCanvas.height}`,
-                maxHeight: '360px',
+                maxHeight: isFullscreen ? 'calc(100dvh - 240px)' : '360px',
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -451,7 +459,11 @@ export function CamScannerView({
               ))}
             </div>
           ) : (
-            <div className="flex min-h-[240px] max-h-[360px] items-center justify-center overflow-hidden rounded-lg bg-black/60 p-2">
+            <div
+              className={`flex items-center justify-center overflow-hidden rounded-lg bg-black/60 p-2 ${
+                isFullscreen ? 'flex-1 min-h-0' : 'min-h-[240px] max-h-[360px]'
+              }`}
+            >
               {isProcessingWarp || !previewResult ? (
                 <div className="flex flex-col items-center gap-2 py-10 text-xs text-white/80">
                   <Loader2 className="h-6 w-6 animate-spin text-[#38BDF8]" />
@@ -462,7 +474,9 @@ export function CamScannerView({
                 <img
                   src={previewResult.dataUrl}
                   alt="Hasil Scan"
-                  className="max-h-[340px] w-auto rounded border border-white/20 object-contain shadow-lg"
+                  className={`${
+                    isFullscreen ? 'max-h-full max-w-full' : 'max-h-[340px] w-auto'
+                  } rounded border border-white/20 object-contain shadow-lg`}
                 />
               )}
             </div>
@@ -559,7 +573,7 @@ export function CamScannerView({
   // RENDER: LIVE CAMSCANNER CAMERA WITH HYBRID EDGE SENSOR
   // ============================================================================
   return (
-    <div className="space-y-2.5">
+    <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5' : 'space-y-2.5'}>
       {/* Toolbar Kamera HD */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] text-white">
         <div className="flex items-center gap-2">
@@ -653,9 +667,13 @@ export function CamScannerView({
       </div>
 
       {/* Video Container */}
-      <div className="relative flex justify-center overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
+      <div
+        className={`relative flex items-center justify-center overflow-hidden rounded-xl border border-[#1E3A5F] bg-black ${
+          isFullscreen ? 'flex-1 min-h-0' : ''
+        }`}
+      >
         <div
-          className="relative w-full max-h-[380px]"
+          className={`relative ${isFullscreen ? 'h-full max-w-full' : 'w-full max-h-[380px]'}`}
           style={{ aspectRatio: `${videoSize.w} / ${videoSize.h}` }}
         >
           <video
@@ -716,29 +734,43 @@ export function CamScannerView({
         </div>
       </div>
 
-      {/* Tombol Shutter */}
-      <button
-        type="button"
-        disabled={isOcrReading || isCapturing}
-        onClick={captureFrame}
-        className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
-      >
-        {isCapturing ? (
-          <>
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Mengambil Foto HD...</span>
-          </>
-        ) : (
-          <>
-            <Camera className="h-4 w-4" />
-            <span>
-              {capturedCount > 0
-                ? `Tangkap Halaman ${capturedCount + 1}`
-                : 'Tangkap Dokumen'}
-            </span>
-          </>
+      {/* Tombol Shutter & Selesai */}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={isOcrReading || isCapturing}
+          onClick={captureFrame}
+          className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
+        >
+          {isCapturing ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Mengambil Foto HD...</span>
+            </>
+          ) : (
+            <>
+              <Camera className="h-4 w-4" />
+              <span>
+                {capturedCount > 0
+                  ? `Tangkap Halaman ${capturedCount + 1}`
+                  : 'Tangkap Dokumen'}
+              </span>
+            </>
+          )}
+        </button>
+
+        {isFullscreen && capturedCount > 0 && onFinishCapture && (
+          <button
+            type="button"
+            disabled={isOcrReading}
+            onClick={onFinishCapture}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#059669] disabled:opacity-60 cursor-pointer"
+          >
+            <Check className="h-4 w-4" />
+            <span>Selesai ({capturedCount})</span>
+          </button>
         )}
-      </button>
+      </div>
     </div>
   )
 }
