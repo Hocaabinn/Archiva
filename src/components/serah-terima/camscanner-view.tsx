@@ -51,6 +51,11 @@ const DEFAULT_QUAD: NormalizedQuad = [
   { x: 0.08, y: 0.92 },
 ]
 
+/** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,8 detik) */
+const AUTO_CAPTURE_FRAMES = 8
+/** Luas minimum dokumen (relatif frame) agar auto-capture jalan */
+const AUTO_MIN_AREA = 0.2
+
 const FULL_QUAD: NormalizedQuad = [
   { x: 0, y: 0 },
   { x: 1, y: 0 },
@@ -72,10 +77,13 @@ export function CamScannerView({
   const [videoSize, setVideoSize] = useState<{ w: number; h: number }>({ w: 16, h: 9 })
   const [detectedQuad, setDetectedQuad] = useState<NormalizedQuad | null>(null)
   const [isLocked, setIsLocked] = useState(false)
-  const [autoCapture, setAutoCapture] = useState(false)
+  const [autoCapture, setAutoCapture] = useState(true)
+  const [lockProgress, setLockProgress] = useState(0)
+  const [autoProgress, setAutoProgress] = useState(0)
+  const [quadArea, setQuadArea] = useState(0)
   const [torchOn, setTorchOn] = useState(false)
   const [zoomLevel, setZoomLevel] = useState<number>(1)
-  const [enhanceMode, setEnhanceMode] = useState<ScanEnhanceMode>('magic')
+  const [enhanceMode, setEnhanceMode] = useState<ScanEnhanceMode>('sharpen')
   const [isCapturing, setIsCapturing] = useState(false)
   const [isRefreshingCam, setIsRefreshingCam] = useState(false)
 
@@ -193,16 +201,27 @@ export function CamScannerView({
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
         setIsLocked(tracked.isLocked)
+        setLockProgress(tracked.progress)
+        setQuadArea(tracked.areaRatio)
 
-        if (autoCaptureRef.current && tracked.isLocked && tracked.quad) {
+        // Auto-capture seperti CamScanner: dokumen cukup besar + terkunci stabil ±0,8 detik
+        if (
+          autoCaptureRef.current &&
+          tracked.isLocked &&
+          tracked.quad &&
+          tracked.areaRatio >= AUTO_MIN_AREA
+        ) {
           stableAutoRef.current += 1
-          if (stableAutoRef.current >= 7) {
+          setAutoProgress(Math.min(1, stableAutoRef.current / AUTO_CAPTURE_FRAMES))
+          if (stableAutoRef.current >= AUTO_CAPTURE_FRAMES) {
             stableAutoRef.current = 0
+            setAutoProgress(0)
             captureFrameRef.current()
             return
           }
-        } else {
+        } else if (stableAutoRef.current !== 0) {
           stableAutoRef.current = 0
+          setAutoProgress(0)
         }
       }
       timerId = window.setTimeout(tick, 80)
@@ -329,6 +348,8 @@ export function CamScannerView({
     setIsRefreshingCam(true)
     setDetectedQuad(null)
     setIsLocked(false)
+    setLockProgress(0)
+    setAutoProgress(0)
     setTorchOn(false)
     setZoomLevel(1)
     trackerRef.current.reset()
@@ -592,10 +613,10 @@ export function CamScannerView({
               }`}
             />
             {isLocked
-              ? 'Dokumen Terkunci'
+              ? 'Dokumen Terdeteksi'
               : detectedQuad
-                ? 'Menstabilkan...'
-                : 'Cari Tepi Kertas'}
+                ? `Menstabilkan ${Math.round(lockProgress * 100)}%`
+                : 'Mencari Dokumen'}
           </span>
           <span className="hidden sm:inline font-mono text-[10px] text-white/50">
             {videoSize.w}×{videoSize.h}
