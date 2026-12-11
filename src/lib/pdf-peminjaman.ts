@@ -190,6 +190,7 @@ export interface BeritaAcaraPengembalianData {
     lokasi: string
   }
   keperluan: string
+  alasanPengembalian?: string | null
 }
 
 /**
@@ -245,7 +246,7 @@ export async function generateBeritaAcaraPengembalianPDF(
   y -= 34
 
   // Kotak Detail Pengembalian & Dokumen
-  const detailH = 164
+  const detailH = 180
   page.drawRectangle({
     x: 50,
     y: y - detailH,
@@ -267,6 +268,7 @@ export async function generateBeritaAcaraPengembalianPDF(
     ['Keperluan Sebelumnya', trunc(data.keperluan, 58)],
     ['Tanggal Pinjam', data.tanggalPinjam ? new Date(data.tanggalPinjam).toLocaleDateString('id-ID') : '-'],
     ['Tanggal Kembali', new Date(data.tanggalPengembalian).toLocaleDateString('id-ID')],
+    ['Alasan Pengembalian', trunc(data.alasanPengembalian || '-', 58)],
   ]
 
   let ry = y - 34
