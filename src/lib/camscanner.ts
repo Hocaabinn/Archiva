@@ -1,10 +1,9 @@
 /**
  * CamScanner-style client-side document detection, perspective warp (homography),
- * and image enhancement (Magic Color / B&W / Original) using pure TypeScript + Canvas.
+ * and image enhancement (Dokumen Asli / Pertajam) using pure TypeScript + Canvas.
  *
- * Sensor menggunakan pendekatan hibrid:
- * 1) Quantized Hough Transform untuk mengunci 4 garis lurus tepi kertas (tahan benda asing & meja terang)
- * 2) Adaptive Local Threshold + Connected Component (tahan bayangan ruangan tidak merata)
+ * Sensor mengikuti alur CamScanner: Gaussian blur → Canny edge → kontur → segi empat luas maksimum
+ * → sudut diperhalus dengan line-fitting tiap sisi, ditambah segmentasi kertas (Otsu) sebagai cadangan.
  * Hasil tangkapan mendukung ImageCapture (sensor penuh kamera) + Unsharp Mask + Normalisasi Cahaya.
  */
 
@@ -16,7 +15,14 @@ export interface Point2D {
 /** 4 sudut dokumen berurutan: Top-Left, Top-Right, Bottom-Right, Bottom-Left (koordinat ternormalisasi 0..1) */
 export type NormalizedQuad = [Point2D, Point2D, Point2D, Point2D]
 
-export type ScanEnhanceMode = 'magic' | 'bw' | 'original'
+/**
+ * Mode hasil yang dipilih pengguna:
+ * - 'original': warna asli dokumen, hanya diluruskan + dipertajam ringan
+ * - 'sharpen' : pencahayaan diratakan (bayangan hilang, kertas bersih), teks dipertajam
+ */
+export type ScanEnhanceMode = 'original' | 'sharpen'
+/** Mode internal; 'ocr' = hitam-putih kontras tinggi khusus untuk pembacaan teks (tidak tampil di UI) */
+type WarpMode = ScanEnhanceMode | 'ocr'
 
 export interface QuadDetectionResult {
   quad: NormalizedQuad | null
@@ -1376,17 +1382,28 @@ export function warpAndEnhanceDocument(
     }
   }
 
-  if (mode !== 'original') {
-    applyCamScannerFilter(outData, dstW, dstH, mode)
-    applyUnsharpMask(outData, dstW, dstH, mode === 'bw' ? 0.55 : 0.42)
+  if (mode === 'sharpen') {
+    applyCamScannerFilter(outData, dstW, dstH, 'magic')
+    // Dua lintasan: tepi huruf tegas tanpa halo berlebihan
+    applyUnsharpMask(outData, dstW, dstH, 0.55)
+    applyUnsharpMask(outData, dstW, dstH, 0.3)
+  } else if (mode === 'ocr') {
+    applyCamScannerFilter(outData, dstW, dstH, 'bw')
+    applyUnsharpMask(outData, dstW, dstH, 0.55)
   } else {
     applyUnsharpMask(outData, dstW, dstH, 0.28)
   }
 
   outCtx.putImageData(outImg, 0, 0)
+
+  let finalCanvas = outCanvas
+  if (autoOrient) {
+    const turns = detectTextOrientation(outCanvas)
+    if (turns) finalCanvas = rotateCanvasTimes(outCanvas, turns)
+  }
   return {
-    canvas: outCanvas,
-    dataUrl: outCanvas.toDataURL('image/jpeg', 0.93),
+    canvas: finalCanvas,
+    dataUrl: finalCanvas.toDataURL('image/jpeg', 0.93),
   }
 }
 
