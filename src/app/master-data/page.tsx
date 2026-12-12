@@ -2680,12 +2680,18 @@ export default function MasterDataPage() {
                                         {displayTingkat}
                                       </span>
 
-                                      {/* Counter badge turunan jika punya anak */}
+                                      {row.tingkat === 'Rak' && row.tingkatan_rak && (
+                                        <span className="inline-flex items-center whitespace-nowrap text-[10px] px-2 py-0.5 rounded-md font-semibold bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1]">
+                                          {row.tingkatan_rak}
+                                        </span>
+                                      )}
+
+                                      {/* Counter badge turunan jika punya anak (memanjang ke samping, bukan lingkaran) */}
                                       {row.hasChildren && (
                                         <button
                                           type="button"
                                           onClick={() => toggleNode(row.id)}
-                                          className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-medium transition-colors ${
+                                          className={`inline-flex items-center gap-1 whitespace-nowrap text-[10px] px-2 py-0.5 rounded-md font-medium transition-colors ${
                                             isCollapsed
                                               ? 'bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A] hover:bg-[#FDE68A]'
                                               : isGudang
@@ -2710,46 +2716,51 @@ export default function MasterDataPage() {
                                   </td>
 
                                   {/* Kode Lokasi */}
-                                  <td className="px-4 py-3.5 font-mono text-xs text-[#475569]">
+                                  <td className="px-4 py-3.5 whitespace-nowrap font-mono text-xs text-[#475569]">
                                     {row.kode || '-'}
                                   </td>
 
                                   {/* Status Badge */}
-                                  <td className="px-4 py-3.5">
-                                    <span
-                                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                        row.status === 'Aktif'
-                                          ? 'bg-[#E6F4EA] text-[#137333]'
-                                          : 'bg-[#F1F5F9] text-[#64748B]'
-                                      }`}
-                                    >
+                                  <td className="px-4 py-3.5 whitespace-nowrap">
+                                    {row.approval_status === 'menunggu' ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#FDE68A] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                                        Menunggu Approval Atasan
+                                      </span>
+                                    ) : row.approval_status === 'ditolak' ? (
                                       <span
-                                        className={`h-1.5 w-1.5 rounded-full ${
-                                          row.status === 'Aktif' ? 'bg-[#137333]' : 'bg-[#64748B]'
+                                        className="inline-flex items-center gap-1 rounded-full bg-[#FDECEC] border border-[#F5C2C2] px-2.5 py-0.5 text-[11px] font-semibold text-[#D64545]"
+                                        title={row.alasan_penolakan || 'Ditolak Atasan'}
+                                      >
+                                        Ditolak
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                          row.status === 'Aktif'
+                                            ? 'bg-[#E6F4EA] text-[#137333]'
+                                            : 'bg-[#F1F5F9] text-[#64748B]'
                                         }`}
-                                      />
-                                      {row.status}
-                                    </span>
+                                      >
+                                        <span
+                                          className={`h-1.5 w-1.5 rounded-full ${
+                                            row.status === 'Aktif' ? 'bg-[#137333]' : 'bg-[#64748B]'
+                                          }`}
+                                        />
+                                        {row.status}
+                                      </span>
+                                    )}
                                   </td>
 
-                                  {/* Kapasitas & Okupansi Real-Time */}
-                                  <td className="px-4 py-3.5">
+                                  {/* Kapasitas & Okupansi Real-Time (memanjang ke samping) */}
+                                  <td className="px-4 py-3.5 whitespace-nowrap">
                                     {occ ? (
-                                      <div className="flex flex-col gap-1 max-w-[210px]">
-                                        <div className="flex items-center justify-between text-[11px] gap-2">
-                                          <span className="font-semibold text-[#1F2333] font-mono">
+                                      <div className="flex flex-col gap-1 min-w-[190px]">
+                                        <div className="flex items-center justify-between text-[11px] gap-3 whitespace-nowrap">
+                                          <span className="font-semibold text-[#1F2333] font-mono whitespace-nowrap">
                                             {occ.totalTerisi} / {occ.totalKapasitas} box
                                           </span>
-                                          <span
-                                            className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
-                                              occ.status === 'penuh'
-                                                ? 'bg-[#FEF2F2] text-[#DC2626]'
-                                                : occ.status === 'hampir_penuh'
-                                                ? 'bg-[#FFFBEB] text-[#D97706]'
-                                                : 'bg-[#ECFDF5] text-[#059669]'
-                                            }`}
-                                          >
-                                            {occ.persentase}%
+                                          <span className="text-[10px] font-semibold text-[#0284C7] whitespace-nowrap">
+                                            Tersedia {Math.max(0, occ.totalKapasitas - occ.totalTerisi)} box
                                           </span>
                                         </div>
 
@@ -2772,52 +2783,86 @@ export default function MasterDataPage() {
                                     )}
                                   </td>
 
-                                  {/* Aksi: Ubah, Nonaktifkan / Aktifkan, Hapus */}
+                                  {/* Aksi: Approval Atasan atau Ubah/Nonaktifkan/Hapus PIC */}
                                   <td className="px-5 py-3.5 text-right">
                                     <div className="inline-flex items-center gap-1.5">
-                                      {/* Ubah */}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenEditLokasi(row)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F2333] hover:bg-[#F4F5FA] transition-colors"
-                                      >
-                                        <Edit2 className="h-3 w-3 text-[#64748B]" />
-                                        Ubah
-                                      </button>
+                                      {isAtasan && row.approval_status === 'menunggu' && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={approvingLokasiId === row.id}
+                                            onClick={() => handleApproveLokasi(row)}
+                                            className="inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#238148] disabled:opacity-50"
+                                          >
+                                            <CheckCircle2 className="h-3 w-3" />
+                                            Setujui
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={approvingLokasiId === row.id}
+                                            onClick={() => {
+                                              setAlasanTolakLokasi('')
+                                              setRejectingLokasi(row)
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-[#F5C2C2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#D64545] hover:bg-[#FDECEC] disabled:opacity-50"
+                                          >
+                                            <XCircle className="h-3 w-3" />
+                                            Tolak
+                                          </button>
+                                        </>
+                                      )}
+                                      {isAtasan && row.approval_status !== 'menunggu' && (
+                                        <span className="text-[11px] text-[#94A3B8]">View Only</span>
+                                      )}
+                                      {(isPic || isSuperadmin) && (
+                                        <>
+                                          {/* Ubah */}
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenEditLokasi(row)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1F2333] hover:bg-[#F4F5FA] transition-colors"
+                                          >
+                                            <Edit2 className="h-3 w-3 text-[#64748B]" />
+                                            Ubah
+                                          </button>
 
-                                      {/* Toggle Nonaktifkan / Aktifkan */}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleToggleStatusLokasi(row)}
-                                        title={row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}
-                                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                                          row.status === 'Aktif'
-                                            ? 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC]'
-                                            : 'border-[#BBEFCA] bg-[#E6F4EA] text-[#137333]'
-                                        }`}
-                                      >
-                                        {row.status === 'Aktif' ? (
-                                          <>
-                                            <PowerOff className="h-3 w-3 text-[#64748B]" />
-                                            Nonaktifkan
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Power className="h-3 w-3 text-[#137333]" />
-                                            Aktifkan
-                                          </>
-                                        )}
-                                      </button>
+                                          {/* Toggle Nonaktifkan / Aktifkan */}
+                                          {row.approval_status !== 'menunggu' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleStatusLokasi(row)}
+                                              title={row.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan'}
+                                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                                row.status === 'Aktif'
+                                                  ? 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC]'
+                                                  : 'border-[#BBEFCA] bg-[#E6F4EA] text-[#137333]'
+                                              }`}
+                                            >
+                                              {row.status === 'Aktif' ? (
+                                                <>
+                                                  <PowerOff className="h-3 w-3 text-[#64748B]" />
+                                                  Nonaktifkan
+                                                </>
+                                              ) : (
+                                                <>
+                                                  <Power className="h-3 w-3 text-[#137333]" />
+                                                  Aktifkan
+                                                </>
+                                              )}
+                                            </button>
+                                          )}
 
-                                      {/* Hapus */}
-                                      <button
-                                        type="button"
-                                        onClick={() => setDeletingLokasi(row)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-[#FCA5A5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#D64545] hover:bg-[#FDECEC] transition-colors"
-                                      >
-                                        <Trash2 className="h-3 w-3 text-[#D64545]" />
-                                        Hapus
-                                      </button>
+                                          {/* Hapus */}
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeletingLokasi(row)}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-[#FCA5A5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#D64545] hover:bg-[#FDECEC] transition-colors"
+                                          >
+                                            <Trash2 className="h-3 w-3 text-[#D64545]" />
+                                            Hapus
+                                          </button>
+                                        </>
+                                      )}
                                     </div>
                                   </td>
                                 </tr>
@@ -2826,6 +2871,66 @@ export default function MasterDataPage() {
                           )}
                         </tbody>
                       </table>
+                    </div>
+                    {openLokasiFilter && lokasiFilterPos && (
+                      <div
+                        ref={lokasiFilterRef}
+                        style={{ top: lokasiFilterPos.top, left: lokasiFilterPos.left }}
+                        className="fixed z-50 w-52 rounded-xl border border-[#E3E6F0] bg-white p-2 text-xs text-[#1F2333] shadow-xl flex flex-col space-y-0.5"
+                      >
+                        {openLokasiFilter === 'tingkat' && (
+                          <>
+                            <p className="px-2 py-1 font-semibold text-[#64748B]">Filter Tingkat</p>
+                            {(['semua', 'Gedung', 'Ruangan', 'Rak'] as const).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => {
+                                  setLokasiFilterTingkat(t)
+                                  setOpenLokasiFilter(null)
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                                  lokasiFilterTingkat === t
+                                    ? 'bg-[#EAF5FD] font-semibold text-[#0284C7]'
+                                    : 'text-[#4B5163] hover:bg-[#F7F8FC]'
+                                }`}
+                              >
+                                {t === 'semua' ? 'Semua Tingkat' : t}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        {openLokasiFilter === 'status' && (
+                          <>
+                            <p className="px-2 py-1 font-semibold text-[#64748B]">Filter Status</p>
+                            {[
+                              { id: 'semua', label: 'Semua Status' },
+                              { id: 'Aktif', label: 'Aktif' },
+                              { id: 'menunggu', label: 'Menunggu Approval Atasan' },
+                              { id: 'Nonaktif', label: 'Nonaktif' },
+                              { id: 'ditolak', label: 'Ditolak' },
+                            ].map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setLokasiFilterStatus(opt.id as any)
+                                  setOpenLokasiFilter(null)
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                                  lokasiFilterStatus === opt.id
+                                    ? 'bg-[#EAF5FD] font-semibold text-[#0284C7]'
+                                    : 'text-[#4B5163] hover:bg-[#F7F8FC]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
                     )}
                   </div>
                 </div>
@@ -2838,80 +2943,294 @@ export default function MasterDataPage() {
                     <div>
                       <h3 className="text-base font-bold text-[#1F2333]">Master Box</h3>
                       <p className="text-xs text-[#6B7185] mt-0.5">
-                        Setiap box tersimpan di dalam Rak, memiliki QR unik, dan berstatus Aktif/Penuh. Kapasitas dihitung dari jumlah box per rak (diatur di Master Lokasi), bukan jumlah lembar.
+                        Setiap box tersimpan di dalam Rak, memiliki QR unik, dan kapasitas isinya dihitung berdasarkan <strong>jumlah lembar</strong> (Kosong, Terisi Separuh/Sebagian, atau Penuh).
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => exportMasterExcel('boks')}
+                      disabled={boksList.length === 0}
+                      className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-xl border border-[#BBF7D0] bg-white px-3.5 py-2 text-xs font-semibold text-[#15803D] shadow-2xs hover:bg-[#F0FDF4] disabled:opacity-50 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      Ekspor Excel
+                    </button>
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-[#ECEEF5]">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-[#F8FBFE] text-xs font-semibold text-[#4B5163] uppercase border-b border-[#ECEEF5]">
-                        <tr>
-                          <th className="px-4 py-3">No. Box</th>
-                          <th className="px-4 py-3">Lokasi Rak</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3 text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ECEEF5]">
-                        {boksList.map((boks) => {
-                          return (
-                            <tr key={boks.id} className="hover:bg-[#F8FAFC]">
-                              <td className="px-4 py-3.5 font-bold font-mono text-[#1F2333]">
-                                BOX-{boks.nomor_boks}
-                              </td>
-                              <td className="px-4 py-3.5 text-xs text-[#4B5163]">
-                                {boks.rak?.nama || 'Rak Default'}
-                              </td>
-                              <td className="px-4 py-3.5">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                    boks.status === 'Penuh'
-                                      ? 'bg-[#FDECEC] text-[#D64545]'
-                                      : 'bg-[#E6F4EA] text-[#137333]'
-                                  }`}
-                                >
-                                  {boks.status || 'Aktif'}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3.5 text-right space-x-1.5 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenDetailBoks(boks)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F4F5FA]"
-                                  title="Lihat isi dokumen box"
-                                >
-                                  <Archive className="h-3.5 w-3.5 text-[#3BA4E8]" />
-                                  Isi
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingBoks(boks)
-                                    setEditNomorBoks(boks.nomor_boks)
-                                    setEditStatusBoks(boks.status || 'Aktif')
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F4F5FA]"
-                                  title="Edit Box"
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setQrModalBoks(boks)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA]"
-                                  title="Lihat QR Box"
-                                >
-                                  <QrCode className="h-3.5 w-3.5" />
-                                  QR
-                                </button>
+                  <div className="rounded-xl border border-[#ECEEF5] overflow-hidden">
+                    {/* Pencarian & Reset Filter Master Box */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 border-b border-[#ECEEF5] bg-[#FAFBFD]">
+                      <div className="relative flex-1">
+                        <Search className="h-3.5 w-3.5 text-[#94A3B8] absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          value={boksSearch}
+                          onChange={(e) => setBoksSearch(e.target.value)}
+                          placeholder="Cari No. Box atau Lokasi Rak..."
+                          className="w-full h-8.5 pl-8 pr-8 text-xs bg-white border border-[#DCE6F2] rounded-lg focus:outline-none focus:border-[#0284C7]"
+                        />
+                        {boksSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setBoksSearch('')}
+                            className="absolute right-2.5 top-2 text-[#94A3B8] hover:text-[#1F2333]"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                      {(boksSearch || boksFilterRak !== 'semua' || boksFilterKondisi !== 'semua' || boksFilterStatus !== 'semua') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBoksSearch('')
+                            setBoksFilterRak('semua')
+                            setBoksFilterKondisi('semua')
+                            setBoksFilterStatus('semua')
+                            setOpenBoksFilter(null)
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Reset Filter ({filteredBoksList.length}/{boksList.length})
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-[60vh] overflow-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="sticky top-0 z-10 bg-[#F8FBFE] text-xs font-semibold text-[#4B5163] uppercase border-b border-[#ECEEF5] shadow-[0_1px_0_#ECEEF5]">
+                          <tr>
+                            <th className="w-12 px-3 py-3 text-center whitespace-nowrap">No</th>
+                            <th className="px-4 py-3 whitespace-nowrap">No. Box</th>
+                            <th className="px-4 py-3 whitespace-nowrap">
+                              <button
+                                type="button"
+                                data-boks-filter-btn="true"
+                                onClick={(e) => toggleBoksFilter('rak', e)}
+                                className="inline-flex items-center gap-1.5 hover:text-[#0284C7] cursor-pointer"
+                              >
+                                <span>Lokasi Rak</span>
+                                <Filter className={`h-3 w-3 ${boksFilterRak !== 'semua' ? 'text-[#0284C7] fill-[#0284C7]/20' : 'text-[#94A3B8]'}`} />
+                              </button>
+                            </th>
+                            <th className="px-4 py-3 whitespace-nowrap">
+                              <button
+                                type="button"
+                                data-boks-filter-btn="true"
+                                onClick={(e) => toggleBoksFilter('kondisi', e)}
+                                className="inline-flex items-center gap-1.5 hover:text-[#0284C7] cursor-pointer"
+                              >
+                                <span>Kapasitas Lembar</span>
+                                <Filter className={`h-3 w-3 ${boksFilterKondisi !== 'semua' ? 'text-[#0284C7] fill-[#0284C7]/20' : 'text-[#94A3B8]'}`} />
+                              </button>
+                            </th>
+                            <th className="px-4 py-3 whitespace-nowrap">
+                              <button
+                                type="button"
+                                data-boks-filter-btn="true"
+                                onClick={(e) => toggleBoksFilter('status', e)}
+                                className="inline-flex items-center gap-1.5 hover:text-[#0284C7] cursor-pointer"
+                              >
+                                <span>Status</span>
+                                <Filter className={`h-3 w-3 ${boksFilterStatus !== 'semua' ? 'text-[#0284C7] fill-[#0284C7]/20' : 'text-[#94A3B8]'}`} />
+                              </button>
+                            </th>
+                            <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#ECEEF5]">
+                          {filteredBoksList.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-8 text-center text-xs text-[#8A90A2]">
+                                Tidak ada data box yang cocok dengan filter Anda.
                               </td>
                             </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
+                          ) : (
+                            filteredBoksList.map((boks, bIdx) => {
+                              const terisi = boks.jumlah_lembar_terisi ?? 0
+                              const maks = boks.kapasitas_maks_lembar ?? 500
+                              const persen = boks.persentase_lembar ?? Math.min(100, Math.round((terisi / maks) * 100))
+                              const kondisi = boks.kondisi_isi || (boks.status === 'Penuh' ? 'Penuh' : terisi === 0 ? 'Kosong' : 'Terisi Sebagian')
+                              return (
+                                <tr key={boks.id} className="hover:bg-[#F8FAFC]">
+                                  <td className="px-3 py-3.5 text-center font-mono text-xs font-semibold text-[#64748B]">
+                                    {bIdx + 1}
+                                  </td>
+                                  <td className="px-4 py-3.5 whitespace-nowrap font-bold font-mono text-[#1F2333]">
+                                    BOX-{boks.nomor_boks}
+                                  </td>
+                                  <td className="px-4 py-3.5 whitespace-nowrap text-xs text-[#4B5163]">
+                                    {boks.rak?.nama || 'Rak Default'}
+                                  </td>
+                                  <td className="px-4 py-3.5 whitespace-nowrap">
+                                    <div className="flex flex-col gap-1 min-w-[200px]">
+                                      <div className="flex items-center justify-between gap-3 text-[11px] whitespace-nowrap">
+                                        <span className="font-mono font-semibold text-[#1F2333] whitespace-nowrap">
+                                          {terisi} / {maks} lembar
+                                        </span>
+                                        <span
+                                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                                            kondisi === 'Penuh'
+                                              ? 'bg-[#FEF2F2] text-[#DC2626]'
+                                              : kondisi === 'Kosong'
+                                                ? 'bg-[#F1F5F9] text-[#64748B]'
+                                                : 'bg-[#E0F2FE] text-[#0284C7]'
+                                          }`}
+                                        >
+                                          {kondisi} ({persen}%)
+                                        </span>
+                                      </div>
+                                      <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full transition-all duration-300 ${
+                                            kondisi === 'Penuh'
+                                              ? 'bg-[#DC2626]'
+                                              : kondisi === 'Kosong'
+                                                ? 'bg-[#94A3B8]'
+                                                : 'bg-[#0284C7]'
+                                          }`}
+                                          style={{ width: `${persen}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3.5 whitespace-nowrap">
+                                    <span
+                                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                        boks.status === 'Penuh'
+                                          ? 'bg-[#FDECEC] text-[#D64545]'
+                                          : 'bg-[#E6F4EA] text-[#137333]'
+                                      }`}
+                                    >
+                                      {boks.status || 'Aktif'}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenDetailBoks(boks)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F4F5FA]"
+                                      title="Lihat isi dokumen box"
+                                    >
+                                      <Archive className="h-3.5 w-3.5 text-[#3BA4E8]" />
+                                      Isi
+                                    </button>
+                                    {(isPic || isSuperadmin) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingBoks(boks)
+                                          setEditNomorBoks(boks.nomor_boks)
+                                          setEditStatusBoks(boks.status || 'Aktif')
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F4F5FA]"
+                                        title="Edit Box"
+                                      >
+                                        <Edit2 className="h-3.5 w-3.5" />
+                                        Edit
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setQrModalBoks(boks)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA]"
+                                      title="Lihat QR Box"
+                                    >
+                                      <QrCode className="h-3.5 w-3.5" />
+                                      QR
+                                    </button>
+                                  </td>
+                                </tr>
+                              )
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {openBoksFilter && boksFilterPos && (
+                      <div
+                        ref={boksFilterRef}
+                        style={{ top: boksFilterPos.top, left: boksFilterPos.left }}
+                        className="fixed z-50 w-52 rounded-xl border border-[#E3E6F0] bg-white p-2 text-xs text-[#1F2333] shadow-xl flex flex-col space-y-0.5"
+                      >
+                        {openBoksFilter === 'rak' && (
+                          <>
+                            <p className="px-2 py-1 font-semibold text-[#64748B]">Filter Lokasi Rak</p>
+                            <div className="max-h-52 overflow-y-auto flex flex-col space-y-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBoksFilterRak('semua')
+                                  setOpenBoksFilter(null)
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                                  boksFilterRak === 'semua' ? 'bg-[#EAF5FD] font-semibold text-[#0284C7]' : 'text-[#4B5163] hover:bg-[#F7F8FC]'
+                                }`}
+                              >
+                                Semua Rak
+                              </button>
+                              {boksRakOptions.map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setBoksFilterRak(opt.id)
+                                    setOpenBoksFilter(null)
+                                  }}
+                                  className={`w-full truncate text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                                    boksFilterRak === opt.id ? 'bg-[#EAF5FD] font-semibold text-[#0284C7]' : 'text-[#4B5163] hover:bg-[#F7F8FC]'
+                                  }`}
+                                >
+                                  {opt.nama}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                        {openBoksFilter === 'kondisi' && (
+                          <>
+                            <p className="px-2 py-1 font-semibold text-[#64748B]">Filter Kondisi Isi</p>
+                            {['semua', 'Kosong', 'Terisi Separuh', 'Terisi Sebagian', 'Penuh'].map((k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => {
+                                  setBoksFilterKondisi(k)
+                                  setOpenBoksFilter(null)
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                                  boksFilterKondisi === k ? 'bg-[#EAF5FD] font-semibold text-[#0284C7]' : 'text-[#4B5163] hover:bg-[#F7F8FC]'
+                                }`}
+                              >
+                                {k === 'semua' ? 'Semua Kondisi' : k}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        {openBoksFilter === 'status' && (
+                          <>
+                            <p className="px-2 py-1 font-semibold text-[#64748B]">Filter Status</p>
+                            {(['semua', 'Aktif', 'Penuh'] as const).map((s) => (
+                              <button
+                                key={s}
+                                type="button"
+                                onClick={() => {
+                                  setBoksFilterStatus(s)
+                                  setOpenBoksFilter(null)
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                                  boksFilterStatus === s ? 'bg-[#EAF5FD] font-semibold text-[#0284C7]' : 'text-[#4B5163] hover:bg-[#F7F8FC]'
+                                }`}
+                              >
+                                {s === 'semua' ? 'Semua Status' : s}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2926,14 +3245,25 @@ export default function MasterDataPage() {
                         Dokumen yang dientri otomatis terikat ke unit PIC yang sedang login. Kode Perusahaan SIG: <strong>2000</strong>.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsAddOrgOpen(true)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#091E42] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#152843]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Tambah Unit
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => exportMasterExcel('organisasi')}
+                        disabled={organisasiList.length === 0}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#BBF7D0] bg-white px-3.5 py-2 text-xs font-semibold text-[#15803D] shadow-2xs hover:bg-[#F0FDF4] disabled:opacity-50 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5" />
+                        Ekspor Excel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddOrgOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#091E42] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#152843]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Tambah Unit
+                      </button>
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto rounded-xl border border-[#ECEEF5]">
@@ -2977,11 +3307,21 @@ export default function MasterDataPage() {
                         Kelola kategori dokumen resmi dengan singkatan kode SIG (contoh: KEU, SDM, KTR).
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingKategoriId(null)
-                        setFormKatKode('')
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => exportMasterExcel('kategori')}
+                        disabled={kategoriList.length === 0}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#BBF7D0] bg-white px-3.5 py-2 text-xs font-semibold text-[#15803D] shadow-2xs hover:bg-[#F0FDF4] disabled:opacity-50 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5" />
+                        Ekspor Excel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingKategoriId(null)
+                          setFormKatKode('')
                         setFormKatNama('')
                         setFormKatDeskripsi('')
                         setIsKategoriFormOpen(true)
@@ -2991,6 +3331,7 @@ export default function MasterDataPage() {
                       <Plus className="h-4 w-4" />
                       Tambah Kategori
                     </button>
+                    </div>
                   </div>
 
                   {isKategoriFormOpen && (
@@ -3546,6 +3887,68 @@ export default function MasterDataPage() {
           </div>
         )}
       </div>
+
+      {/* MODAL TOLAK PENAMBAHAN LOKASI OLEH ATASAN */}
+      {rejectingLokasi && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => !approvingLokasiId && setRejectingLokasi(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3 border-b border-[#ECEEF5] p-5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDECEC] text-[#D64545]">
+                <XCircle className="h-5 w-5" />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-[#1F2333]">Tolak Penambahan Lokasi</h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  {rejectingLokasi.nama} ({rejectingLokasi.tingkat})
+                </p>
+              </div>
+            </div>
+            <form onSubmit={handleRejectLokasiSubmit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#1F2333] mb-1.5">
+                  Alasan Penolakan <span className="text-[#D64545]">*</span>
+                </label>
+                <textarea
+                  value={alasanTolakLokasi}
+                  onChange={(e) => setAlasanTolakLokasi(e.target.value)}
+                  required
+                  rows={3}
+                  placeholder="Tuliskan alasan penolakan penambahan lokasi ini..."
+                  className="w-full rounded-lg border border-[#E3E6F0] px-3 py-2 text-xs text-[#1F2333] focus:border-[#D64545] focus:outline-none resize-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t border-[#ECEEF5] pt-3.5">
+                <button
+                  type="button"
+                  disabled={approvingLokasiId === rejectingLokasi.id}
+                  onClick={() => setRejectingLokasi(null)}
+                  className="px-4 py-2 rounded-lg border border-[#E3E6F0] bg-white text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={approvingLokasiId === rejectingLokasi.id}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D64545] hover:bg-[#C03A3A] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {approvingLokasiId === rejectingLokasi.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5" />
+                  )}
+                  Tolak Lokasi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppLayout>
   )
 }
