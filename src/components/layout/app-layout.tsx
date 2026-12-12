@@ -320,6 +320,12 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
       icon: History,
       roles: ['pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'],
     },
+    {
+      label: 'Master Lokasi & Box',
+      href: '/master-data',
+      icon: Building2,
+      roles: ['pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'],
+    },
   ]
 
   const accessibleNavs = currentRole === 'superadmin'
