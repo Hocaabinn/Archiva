@@ -393,7 +393,7 @@ export default function MasterDataPage() {
         setCheckingAuth(false)
       }
     }
-    checkSuperadmin()
+    checkAuth()
   }, [supabase, router])
 
   const handleOpenDetailBoks = async (boks: BoksItem) => {
@@ -455,7 +455,7 @@ export default function MasterDataPage() {
   }, [])
 
   useEffect(() => {
-    if (userRole === 'superadmin') {
+    if (['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'].includes(userRole || '')) {
       loadData(false)
     }
   }, [userRole, loadData])
@@ -709,8 +709,11 @@ export default function MasterDataPage() {
     nama: string
     tingkat: 'Gedung' | 'Ruangan' | 'Rak'
     status: 'Aktif' | 'Nonaktif'
+    approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
+    alasan_penolakan?: string | null
     parent_id: string | null
     parentGedungId?: string | null
+    tingkatan_rak?: string | null
     level: number // 0, 1, 2
     childCount: number
     hasChildren: boolean
@@ -730,6 +733,8 @@ export default function MasterDataPage() {
         nama: g.nama,
         tingkat: 'Gedung',
         status: g.status || 'Aktif',
+        approval_status: g.approval_status,
+        alasan_penolakan: g.alasan_penolakan,
         parent_id: null,
         level: 0,
         childCount: childR.length,
@@ -743,6 +748,8 @@ export default function MasterDataPage() {
           nama: r.nama,
           tingkat: 'Ruangan',
           status: r.status || 'Aktif',
+          approval_status: r.approval_status,
+          alasan_penolakan: r.alasan_penolakan,
           parent_id: g.id,
           parentGedungId: g.id,
           level: 1,
@@ -756,8 +763,11 @@ export default function MasterDataPage() {
             nama: k.nama,
             tingkat: 'Rak',
             status: k.status || 'Aktif',
+            approval_status: k.approval_status,
+            alasan_penolakan: k.alasan_penolakan,
             parent_id: r.id,
             parentGedungId: g.id,
+            tingkatan_rak: k.tingkatan_rak || null,
             level: 2,
             childCount: 0,
             hasChildren: false,
@@ -875,8 +885,10 @@ export default function MasterDataPage() {
     setFormLokasiKode('')
     setFormLokasiNama('')
     setFormLokasiInduk('root')
-    setFormRakKapasitasBoks(5)
+    setFormRakKapasitasBoks('')
+    setFormRakTingkatan('')
     setIsLokasiFormOpen(true)
+    tabContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
@@ -889,8 +901,11 @@ export default function MasterDataPage() {
     setFormLokasiKode(item.kode || '')
     setFormLokasiNama(item.nama)
     setFormLokasiInduk(item.parent_id || 'root')
-    setFormRakKapasitasBoks(rawItem?.kapasitas_boks || rakKapasitasBoksMap[item.id] || 5)
+    const existingCap = rawItem?.kapasitas_boks || rakKapasitasBoksMap[item.id]
+    setFormRakKapasitasBoks(existingCap ? String(existingCap) : '')
+    setFormRakTingkatan(rawItem?.tingkatan_rak || '')
     setIsLokasiFormOpen(true)
+    tabContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
@@ -901,6 +916,12 @@ export default function MasterDataPage() {
     e.preventDefault()
     if (!formLokasiNama.trim()) {
       showToast('error', 'Nama lokasi wajib diisi.')
+      return
+    }
+
+    const parsedCapBoks = parseInt(formRakKapasitasBoks, 10)
+    if (calculatedTingkat === 'Rak' && (Number.isNaN(parsedCapBoks) || parsedCapBoks < 1)) {
+      showToast('error', 'Kapasitas maksimal box wajib diisi (minimal 1) untuk tingkat Rak.')
       return
     }
 
@@ -917,13 +938,18 @@ export default function MasterDataPage() {
             kode: formLokasiKode.trim() || undefined,
             nama: formLokasiNama.trim(),
             parent_id: parentId,
-            ...(calculatedTingkat === 'Rak' ? { kapasitas_boks: Math.max(1, formRakKapasitasBoks) } : {}),
+            ...(calculatedTingkat === 'Rak'
+              ? {
+                  kapasitas_boks: parsedCapBoks,
+                  tingkatan_rak: formRakTingkatan.trim() || null,
+                }
+              : {}),
           }),
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Gagal mengubah lokasi.')
         if (calculatedTingkat === 'Rak') {
-          const nextMap = { ...rakKapasitasBoksMap, [editingLokasiId]: Math.max(1, formRakKapasitasBoks) }
+          const nextMap = { ...rakKapasitasBoksMap, [editingLokasiId]: parsedCapBoks }
           setRakKapasitasBoksMap(nextMap)
           try { localStorage.setItem('archiva_rak_kapasitas_boks', JSON.stringify(nextMap)) } catch {}
         }
