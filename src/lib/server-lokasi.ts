@@ -7,6 +7,13 @@ export interface LokasiMetaItem {
   kode?: string
   status?: 'Aktif' | 'Nonaktif'
   kapasitas_boks?: number
+  tingkatan_rak?: string | null
+  approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
+  diajukan_oleh?: string | null
+  diajukan_oleh_nama?: string | null
+  disetujui_oleh?: string | null
+  disetujui_oleh_nama?: string | null
+  alasan_penolakan?: string | null
 }
 
 export function getLokasiMetadataMap(): Record<string, LokasiMetaItem> {
