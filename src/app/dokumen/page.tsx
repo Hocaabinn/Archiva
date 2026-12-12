@@ -258,7 +258,7 @@ function mapRow(d: any, lokasiMap?: Map<string, LokasiNode>): DocRow {
     kategori: d.kategori_dokumen?.nama || 'Umum',
     deskripsi: d.deskripsi || '',
     status: d.status,
-    lokasi_saat_ini: d.lokasi_saat_ini || '-',
+    lokasi_saat_ini: resolvedLokasiText,
     pemegang_saat_ini: d.pemegang_saat_ini || d.pemilik_id,
     pemegang_nama: (d.pemegang as any)?.nama_lengkap || (d.pemegang as any)?.email || (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Unit',
     pemilik_nama: (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Arsip Aktif',
@@ -459,9 +459,17 @@ function DaftarDokumenContent() {
       }
     }
 
-    const { data, error } = await query
+    const [{ data, error }, lokasiRes] = await Promise.all([
+      query,
+      fetch('/api/lokasi').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ])
     if (error) throw error
-    const rows = (data || []).map(mapRow)
+    const lokasiMap = new Map<string, LokasiNode>()
+    const rawLok: LokasiNode[] = lokasiRes?.allRaw || lokasiRes?.raw || []
+    rawLok.forEach((l) => {
+      if (l?.id) lokasiMap.set(l.id, l)
+    })
+    const rows = (data || []).map((row) => mapRow(row, lokasiMap))
     setDocuments(rows)
 
     // Load persetujuan_hapus logs untuk audit & hak hapus Superadmin
@@ -1217,18 +1225,6 @@ function DaftarDokumenContent() {
           <Download className="h-3.5 w-3.5" />
         </a>
 
-        {/* Ikon Ubah (Pencil) HANYA untuk PIC Arsip Aktif selagi menunggu/ditolak. HAPUS/NONAKTIFKAN untuk Superadmin */}
-        {canEdit(doc) && (
-          <button
-            type="button"
-            onClick={() => openEdit(doc)}
-            title="Ubah"
-            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#EEF7FD] hover:text-[#1E86C8] transition-colors"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-        )}
-
         {/* Opsi Khusus Superadmin: Hapus Permanen */}
         {role === 'superadmin' && (
           <button
@@ -1797,14 +1793,14 @@ function DaftarDokumenContent() {
                         <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
                           <span className="font-medium text-[#111827] block">{doc.pemegang_nama || doc.pemilik_nama || 'PIC Unit'}</span>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[#64748B] flex items-center gap-1" title={doc.lokasi_saat_ini}>
-                              <MapPin className="h-3 w-3 shrink-0" />
-                              <span className="truncate max-w-[145px]">{doc.lokasi_saat_ini}</span>
+                        <td className="px-4 py-2.5 text-xs text-[#4B5163] min-w-[220px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[#475569] flex items-start gap-1 leading-snug" title={doc.lokasi_saat_ini}>
+                              <MapPin className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#0284C7]" />
+                              <span className="font-medium">{doc.lokasi_saat_ini}</span>
                             </span>
                             {doc.boks_nomor && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded">
+                              <span className="inline-flex items-center px-1.5 py-0.5 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded whitespace-nowrap">
                                 Box {doc.boks_nomor}
                               </span>
                             )}
