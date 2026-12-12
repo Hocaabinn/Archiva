@@ -851,7 +851,9 @@ function PeminjamanContent() {
                   : 'Peminjaman Dokumen Arsip'}
               </h1>
               <p className="mt-1 text-sm text-[#4B5163]">
-                Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.
+                {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
+                  ? 'Ajukan peminjaman berkas fisik arsip Aktif maupun Inaktif, pantau status persetujuan, unduh Berita Acara (PDF), dan ajukan pengembalian.'
+                  : 'Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.'}
               </p>
             </div>
             <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
