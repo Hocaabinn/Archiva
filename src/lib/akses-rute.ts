@@ -24,7 +24,8 @@ const ATURAN: { awalan: string; peran: UserRole[] }[] = [
   { awalan: '/laporan', peran: ['superadmin', ...OPERASIONAL] },
   { awalan: '/riwayat', peran: ['superadmin', ...OPERASIONAL] },
   { awalan: '/pengaturan', peran: ['superadmin'] },
-  { awalan: '/master-data', peran: ['superadmin'] },
+  { awalan: '/master-data', peran: ['superadmin', ...OPERASIONAL] },
+  { awalan: '/master-lokasi', peran: ['superadmin', ...OPERASIONAL] },
 ]
 
 export function bolehAksesRute(pathname: string, role: UserRole): boolean {
