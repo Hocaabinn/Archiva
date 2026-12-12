@@ -206,7 +206,7 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 
 ### 3.1 Manajemen Pengguna dan Organisasi
 
-1. Mendaftarkan pengguna baru melalui pendaftaran publik dengan peran default Staff (melihat dan mengunduh saja). Memberikan dan mengelola peran khusus hanya melalui Superadmin.
+1. Mendaftarkan pengguna baru melalui pendaftaran publik dengan peran default **Staff** (pengguna layanan arsip: melihat dan mengunduh arsip resmi serta mengajukan peminjaman fisik). Memberikan dan mengelola peran khusus hanya melalui Superadmin.
 2. Mengelola akun pengguna dengan menambah dan mengubah akun serta menetapkan peran pengguna.
 3. Mencatat unit/divisi setiap pengguna di Master Organisasi (Keuangan dan Legal). Mengikat dokumen otomatis ke unit PIC Arsip Aktif yang sedang login, tanpa memilih unit manual saat mengentri.
 4. Mencatat nomor pegawai dan jabatan sebagai info profil (misal Sekretaris), bukan sebagai penentu peran akun. Menetapkan kenaikan peran hanya melalui Superadmin, bukan otomatis dari jabatan.
@@ -246,15 +246,15 @@ Menjelaskan fitur-fitur aplikasi arsip dalam 9 sub-bab, karena hanya ada 1 jenis
 
 ### 3.6 Peminjaman Dokumen Arsip (Aktif & Inaktif)
 
-1. Mengajukan peminjaman dokumen berstatus **Aktif** maupun **Inaktif** oleh pengguna yang membutuhkan melalui fitur peminjaman (mencatat dokumen, peminjam, keperluan wajib diisi, dan tanggal → status `Diajukan`). Notifikasi dikirim ke Atasan dan PIC Arsip Inaktif.
+1. Mengajukan peminjaman dokumen berstatus **Aktif** maupun **Inaktif** oleh **Staff** maupun pengguna lain yang membutuhkan melalui menu **Peminjaman Saya** atau langsung dari tombol pinjam di **Daftar Dokumen** (mencatat dokumen, peminjam, keperluan wajib diisi, dan tanggal → status `Diajukan`). Notifikasi dikirim ke Atasan dan PIC Arsip terkait.
 2. Menyetujui atau menolak pengajuan peminjaman oleh **Atasan Arsip** (`atasan_aktif` / `atasan_inaktif`) → status berubah menjadi `Disetujui` (atau `Ditolak`).
-3. Menyerahkan berkas fisik oleh **PIC Arsip** setelah disetujui Atasan → status peminjaman menjadi `Dipinjam`, sekaligus menerbitkan **Berita Acara Penyerahan Peminjaman (PDF)** yang dapat diunduh oleh peminjam, PIC, maupun Atasan.
-4. Mengembalikan dokumen setelah selesai digunakan dan mencatat tanggal kembali → status peminjaman menjadi `Dikembalikan`.
+3. Menyerahkan berkas fisik oleh **PIC Arsip** setelah disetujui Atasan → status peminjaman menjadi `Dipinjam`, sekaligus menerbitkan **Berita Acara Penyerahan Peminjaman (PDF)** yang dapat diunduh oleh peminjam (**Staff**), PIC, maupun Atasan.
+4. Mengajukan pengembalian berkas fisik oleh **Staff** (melalui menu **Peminjaman Saya**) dan mengonfirmasi penerimaan fisik oleh **PIC Arsip**, lalu mencatat tanggal kembali → status peminjaman menjadi `Dikembalikan`.
 5. Menjaga status kearsipan dokumen (`aktif` atau `inaktif`) serta lokasi bucket penyimpanan tetap tidak berubah selama masa peminjaman.
 
 ### 3.7 Log History, Pencarian, dan Daftar Dokumen
 
-1. Menampilkan tabel Daftar Dokumen dengan satu kotak pencarian utama (mencari kode arsip, nomor payment / PPL, doc voucher, dan judul), filter dinamis per header kolom (gaya Excel), *freeze/sticky header*, kolom **Waktu Upload** (`DD/MM/YYYY` + jam), kolom **Pemegang Dokumen Saat Ini**, urutan **Lembar Terbanyak / Tersedikit**, serta fitur **Export Excel (`.xlsx`) siap cetak**. Default tampilan PIC Arsip Aktif menampilkan dokumen berstatus `Aktif`. Superadmin dapat melakukan seleksi centang semua dan hapus massal dengan alasan audit wajib.
+1. Menampilkan tabel Daftar Dokumen dengan satu kotak pencarian utama (mencari kode arsip, nomor payment / PPL, doc voucher, dan judul), filter dinamis per header kolom (gaya Excel), *freeze/sticky header*, kolom **Waktu Upload** (`DD/MM/YYYY` + jam), kolom **Pemegang Dokumen Saat Ini**, urutan **Lembar Terbanyak / Tersedikit**, serta fitur **Export Excel (`.xlsx`) siap cetak**. Default tampilan PIC Arsip Aktif menampilkan dokumen berstatus `Aktif`. Khusus peran **Staff**, Daftar Dokumen berfungsi sebagai katalog arsip resmi (hanya menampilkan dokumen berstatus `Aktif` dan `Inaktif`, tanpa draf `Menunggu Persetujuan` atau `Ditolak`) dengan aksi **Lihat Pratinjau PDF**, **Unduh PDF**, dan **Ajukan Pinjam Fisik**. Superadmin dapat melakukan seleksi centang semua dan hapus massal dengan alasan audit wajib.
 2. Mencatat log aktivitas per dokumen dan per user (entri, persetujuan Atasan Arsip Aktif, tolak, lihat, download, pindah Inaktif, peminjaman, serah terima, pembatalan, hapus permanen).
 3. Melarang penghapusan log oleh user biasa.
 
