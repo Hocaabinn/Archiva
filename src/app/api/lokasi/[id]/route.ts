@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getLokasiMetadataMap, saveLokasiMetadata, deleteLokasiMetadata } from '@/lib/server-lokasi'
+import { catatLogAktivitas, kirimNotifikasiKeUser } from '@/lib/server-dokumen'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * PATCH /api/lokasi/[id]
- * Ubah data lokasi atau ubah status (Aktif/Nonaktif)
- * Khusus Superadmin
+ * - aksi: 'setujui_lokasi' | 'tolak_lokasi' -> khusus Atasan (atasan_aktif / atasan_inaktif)
+ * - Edit data lokasi / status -> PIC Arsip (pic_aktif / pic_inaktif) atau Superadmin
  */
 export async function PATCH(
   req: NextRequest,
@@ -28,19 +29,17 @@ export async function PATCH(
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, nama_lengkap, nama')
       .eq('id', user.id)
       .single()
 
-    if (profile?.role !== 'superadmin') {
-      return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak mengubah Master Lokasi.' },
-        { status: 403 }
-      )
-    }
+    const role = profile?.role || 'staff'
+    const aktorNama = profile?.nama_lengkap || profile?.nama || user.email || 'Petugas'
+    const isAtasan = role === 'atasan_aktif' || role === 'atasan_inaktif'
+    const isPicOrAdmin = role === 'pic_aktif' || role === 'pic_inaktif' || role === 'superadmin'
 
     const body = await req.json()
-    const { nama, kode, status, parent_id, kapasitas_boks } = body
+    const { aksi, alasan_penolakan, nama, kode, status, parent_id, kapasitas_boks, tingkatan_rak } = body
     const admin = createAdminClient()
 
     // 1. Cek keberadaan lokasi
