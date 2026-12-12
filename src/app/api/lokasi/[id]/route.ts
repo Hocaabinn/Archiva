@@ -56,6 +56,92 @@ export async function PATCH(
     const metaMap = getLokasiMetadataMap()
     const currentMeta = metaMap[id] || {}
 
+    // APPROVAL PENAMBAHAN LOKASI OLEH ATASAN
+    if (aksi === 'setujui_lokasi' || aksi === 'tolak_lokasi') {
+      if (!isAtasan) {
+        return NextResponse.json(
+          { error: 'Akses Ditolak: Persetujuan penambahan Master Lokasi hanya dilakukan oleh Atasan Arsip.' },
+          { status: 403 }
+        )
+      }
+
+      if (aksi === 'tolak_lokasi' && (!alasan_penolakan || !String(alasan_penolakan).trim())) {
+        return NextResponse.json(
+          { error: 'Alasan penolakan lokasi wajib diisi.' },
+          { status: 400 }
+        )
+      }
+
+      const nextApproval = aksi === 'setujui_lokasi' ? 'disetujui' : 'ditolak'
+      const nextStatus: 'Aktif' | 'Nonaktif' = aksi === 'setujui_lokasi' ? 'Aktif' : 'Nonaktif'
+      const cleanAlasan = aksi === 'tolak_lokasi' ? String(alasan_penolakan).trim() : null
+
+      await admin
+        .from('lokasi')
+        .update({
+          status: nextStatus,
+          approval_status: nextApproval,
+          disetujui_oleh: user.id,
+          alasan_penolakan: cleanAlasan,
+        })
+        .eq('id', id)
+
+      saveLokasiMetadata(id, {
+        status: nextStatus,
+        approval_status: nextApproval,
+        disetujui_oleh: user.id,
+        disetujui_oleh_nama: aktorNama,
+        alasan_penolakan: cleanAlasan,
+      })
+
+      const pengajuId = currentLok.diajukan_oleh || currentMeta.diajukan_oleh
+      if (pengajuId) {
+        await kirimNotifikasiKeUser({
+          userId: pengajuId,
+          judul:
+            aksi === 'setujui_lokasi'
+              ? 'Pengajuan Master Lokasi Disetujui Atasan'
+              : 'Pengajuan Master Lokasi Ditolak Atasan',
+          isi:
+            aksi === 'setujui_lokasi'
+              ? `Pengajuan lokasi "${currentLok.nama}" (${currentLok.tingkat}) disetujui oleh ${aktorNama} dan kini aktif digunakan.`
+              : `Pengajuan lokasi "${currentLok.nama}" (${currentLok.tingkat}) ditolak oleh ${aktorNama}. Alasan: "${cleanAlasan}".`,
+        })
+      }
+
+      await catatLogAktivitas({
+        user_id: user.id,
+        aksi: 'lokasi',
+        keterangan:
+          aksi === 'setujui_lokasi'
+            ? `Atasan (${aktorNama}) menyetujui lokasi "${currentLok.nama}" (${currentLok.tingkat}).`
+            : `Atasan (${aktorNama}) menolak lokasi "${currentLok.nama}" (${currentLok.tingkat}). Alasan: "${cleanAlasan}".`,
+      })
+
+      return NextResponse.json({
+        success: true,
+        message:
+          aksi === 'setujui_lokasi'
+            ? `Lokasi "${currentLok.nama}" disetujui dan diaktifkan.`
+            : `Lokasi "${currentLok.nama}" ditolak.`,
+        data: {
+          ...currentLok,
+          ...currentMeta,
+          status: nextStatus,
+          approval_status: nextApproval,
+          disetujui_oleh_nama: aktorNama,
+          alasan_penolakan: cleanAlasan,
+        },
+      })
+    }
+
+    if (!isPicOrAdmin) {
+      return NextResponse.json(
+        { error: 'Akses Ditolak: Hanya PIC Arsip atau Superadmin yang berhak mengubah Master Lokasi.' },
+        { status: 403 }
+      )
+    }
+
     const dbPayload: Record<string, any> = {}
     const metaPayload: Record<string, any> = {}
 
@@ -86,6 +172,10 @@ export async function PATCH(
       if (!Number.isNaN(cap) && cap >= 1) {
         metaPayload.kapasitas_boks = cap
       }
+    }
+
+    if (tingkatan_rak !== undefined) {
+      metaPayload.tingkatan_rak = tingkatan_rak ? String(tingkatan_rak).trim() : null
     }
 
     // Update parent jika ada perubahan induk (dan sesuaikan tingkat)
@@ -166,6 +256,7 @@ export async function PATCH(
       ...(finalMeta.kapasitas_boks || currentMeta.kapasitas_boks
         ? { kapasitas_boks: finalMeta.kapasitas_boks || currentMeta.kapasitas_boks }
         : {}),
+      tingkatan_rak: finalMeta.tingkatan_rak ?? currentMeta.tingkatan_rak ?? null,
     }
 
     return NextResponse.json({
@@ -205,9 +296,9 @@ export async function DELETE(
       .eq('id', user.id)
       .single()
 
-    if (profile?.role !== 'superadmin') {
+    if (!['pic_aktif', 'pic_inaktif', 'superadmin'].includes(profile?.role || '')) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak menghapus Master Lokasi.' },
+        { error: 'Akses Ditolak: Hanya PIC Arsip atau Superadmin yang berhak menghapus Master Lokasi.' },
         { status: 403 }
       )
     }
