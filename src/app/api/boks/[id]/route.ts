@@ -31,10 +31,10 @@ export async function PATCH(
       .eq('id', user.id)
       .single()
 
-    // Hanya Superadmin yang boleh mengedit box
-    if (profile?.role !== 'superadmin') {
+    // PIC Arsip (aktif/inaktif) dan Superadmin boleh mengedit box operasional
+    if (!['pic_aktif', 'pic_inaktif', 'superadmin'].includes(profile?.role || '')) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak mengedit data Box Arsip.' },
+        { error: 'Akses Ditolak: Hanya PIC Arsip atau Superadmin yang berhak mengedit data Box Arsip.' },
         { status: 403 }
       )
     }
