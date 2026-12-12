@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
 import { DocumentQR } from '@/components/documents/qr-code'
@@ -37,6 +37,9 @@ import {
   Activity,
   Check,
   AlertCircle,
+  XCircle,
+  FileSpreadsheet,
+  LayoutGrid,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
@@ -61,8 +64,13 @@ export interface LokasiItem {
   nama: string
   tingkat: 'Gedung' | 'Ruangan' | 'Rak'
   status?: 'Aktif' | 'Nonaktif'
+  approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
+  diajukan_oleh_nama?: string | null
+  disetujui_oleh_nama?: string | null
+  alasan_penolakan?: string | null
   parent_id: string | null
   kapasitas_boks?: number
+  tingkatan_rak?: string | null
   created_at?: string
 }
 
@@ -85,6 +93,7 @@ export interface LokasiHierarchy {
       tingkat: 'Rak'
       status?: 'Aktif' | 'Nonaktif'
       kapasitas_boks?: number
+      tingkatan_rak?: string | null
     }[]
   }[]
 }
@@ -95,6 +104,11 @@ interface BoksItem {
   rak_id: string
   qr_path: string | null
   status: 'Aktif' | 'Penuh'
+  jumlah_lembar_terisi?: number
+  kapasitas_maks_lembar?: number
+  sisa_lembar?: number
+  persentase_lembar?: number
+  kondisi_isi?: string
   rak?: {
     id: string
     nama: string
@@ -153,9 +167,11 @@ export default function MasterDataPage() {
   const [formLokasiKode, setFormLokasiKode] = useState('')
   const [formLokasiNama, setFormLokasiNama] = useState('')
   const [formLokasiInduk, setFormLokasiInduk] = useState<string>('root')
-  const [formRakKapasitasBoks, setFormRakKapasitasBoks] = useState<number>(5)
+  const [formRakKapasitasBoks, setFormRakKapasitasBoks] = useState<string>('')
+  const [formRakTingkatan, setFormRakTingkatan] = useState<string>('')
   const [rakKapasitasBoksMap, setRakKapasitasBoksMap] = useState<Record<string, number>>({})
   const [savingLokasi, setSavingLokasi] = useState(false)
+  const tabContentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -171,6 +187,11 @@ export default function MasterDataPage() {
   // Modal Dialog Konfirmasi Hapus Lokasi
   const [deletingLokasi, setDeletingLokasi] = useState<LokasiItem | null>(null)
   const [isDeletingLokasi, setIsDeletingLokasi] = useState(false)
+
+  // Modal & State Approval Penambahan Lokasi oleh Atasan
+  const [rejectingLokasi, setRejectingLokasi] = useState<LokasiItem | null>(null)
+  const [alasanTolakLokasi, setAlasanTolakLokasi] = useState('')
+  const [approvingLokasiId, setApprovingLokasiId] = useState<string | null>(null)
 
   // State Tambah / Ubah / Hapus Kategori
   const [isKategoriFormOpen, setIsKategoriFormOpen] = useState(false)
@@ -210,7 +231,91 @@ export default function MasterDataPage() {
   }
 
   // Mode Tampilan Hierarki Lokasi: 'tabel' atau 'diagram' (diagram percabangan kurva kurung kurawal)
-  const [lokasiViewMode, setLokasiViewMode] = useState<'tabel' | 'diagram'>('diagram')
+  const [lokasiViewMode, setLokasiViewMode] = useState<'tabel' | 'diagram' | 'card'>('tabel')
+  const [expandedCardRakIds, setExpandedCardRakIds] = useState<Set<string>>(() => new Set())
+  const [lokasiSearch, setLokasiSearch] = useState('')
+  const [lokasiFilterTingkat, setLokasiFilterTingkat] = useState<'semua' | 'Gedung' | 'Ruangan' | 'Rak'>('semua')
+  const [lokasiFilterStatus, setLokasiFilterStatus] = useState<'semua' | 'Aktif' | 'menunggu' | 'Nonaktif' | 'ditolak'>('semua')
+  const [openLokasiFilter, setOpenLokasiFilter] = useState<'tingkat' | 'status' | null>(null)
+  const [lokasiFilterPos, setLokasiFilterPos] = useState<{ top: number; left: number } | null>(null)
+  const lokasiFilterRef = useRef<HTMLDivElement | null>(null)
+
+  // Filter & Search Master Box
+  const [boksSearch, setBoksSearch] = useState('')
+  const [boksFilterRak, setBoksFilterRak] = useState<string>('semua')
+  const [boksFilterKondisi, setBoksFilterKondisi] = useState<string>('semua')
+  const [boksFilterStatus, setBoksFilterStatus] = useState<'semua' | 'Aktif' | 'Penuh'>('semua')
+  const [openBoksFilter, setOpenBoksFilter] = useState<'rak' | 'kondisi' | 'status' | null>(null)
+  const [boksFilterPos, setBoksFilterPos] = useState<{ top: number; left: number } | null>(null)
+  const boksFilterRef = useRef<HTMLDivElement | null>(null)
+
+  const toggleBoksFilter = (key: 'rak' | 'kondisi' | 'status', e: React.MouseEvent<HTMLButtonElement>) => {
+    if (openBoksFilter === key) {
+      setOpenBoksFilter(null)
+      setBoksFilterPos(null)
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 230 : rect.left
+    setBoksFilterPos({
+      top: rect.bottom + 6,
+      left: Math.max(12, Math.min(rect.left, maxLeft)),
+    })
+    setOpenBoksFilter(key)
+  }
+
+  useEffect(() => {
+    if (!openBoksFilter) return
+    const onOutside = (e: MouseEvent) => {
+      if (boksFilterRef.current && boksFilterRef.current.contains(e.target as Node)) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('[data-boks-filter-btn="true"]')) return
+      setOpenBoksFilter(null)
+    }
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenBoksFilter(null)
+    }
+    document.addEventListener('mousedown', onOutside)
+    document.addEventListener('keydown', onEsc)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('keydown', onEsc)
+    }
+  }, [openBoksFilter])
+
+  const toggleLokasiFilter = (key: 'tingkat' | 'status', e: React.MouseEvent<HTMLButtonElement>) => {
+    if (openLokasiFilter === key) {
+      setOpenLokasiFilter(null)
+      setLokasiFilterPos(null)
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 230 : rect.left
+    setLokasiFilterPos({
+      top: rect.bottom + 6,
+      left: Math.max(12, Math.min(rect.left, maxLeft)),
+    })
+    setOpenLokasiFilter(key)
+  }
+
+  useEffect(() => {
+    if (!openLokasiFilter) return
+    const onOutside = (e: MouseEvent) => {
+      if (lokasiFilterRef.current && lokasiFilterRef.current.contains(e.target as Node)) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('[data-lokasi-filter-btn="true"]')) return
+      setOpenLokasiFilter(null)
+    }
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenLokasiFilter(null)
+    }
+    document.addEventListener('mousedown', onOutside)
+    document.addEventListener('keydown', onEsc)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('keydown', onEsc)
+    }
+  }, [openLokasiFilter])
 
   // Kontrol Diagram Responsif & Skala Zoom (untuk menampung data banyak)
   const [diagramScale, setDiagramScale] = useState<number>(85) // default 85% agar muat banyak
@@ -248,9 +353,9 @@ export default function MasterDataPage() {
     setTimeout(() => setToast(null), 4500)
   }
 
-  // 1. Otorisasi Ketat Superadmin (Frontend Check)
+  // 1. Otorisasi Peran (Superadmin untuk Master Statis; PIC & Atasan untuk Master Lokasi & Boks)
   useEffect(() => {
-    async function checkSuperadmin() {
+    async function checkAuth() {
       try {
         setCheckingAuth(true)
         const {
@@ -269,13 +374,19 @@ export default function MasterDataPage() {
           .eq('id', user.id)
           .single()
 
-        if (profile?.role !== 'superadmin') {
-          setUserRole(profile?.role || 'staff')
-          showToast('error', 'Akses Ditolak: Modul Master Lokasi hanya dapat diakses oleh Superadmin.')
+        const role = profile?.role || 'staff'
+        setUserRole(role)
+
+        if (!['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'].includes(role)) {
+          showToast('error', 'Akses Ditolak: Anda tidak memiliki akses ke modul Master Data.')
           return
         }
 
-        setUserRole('superadmin')
+        if (role === 'superadmin') {
+          setActiveTab('organisasi')
+        } else {
+          setActiveTab('lokasi')
+        }
       } catch (err) {
         console.error('Auth check error:', err)
       } finally {
