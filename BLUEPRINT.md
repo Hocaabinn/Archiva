@@ -2,7 +2,7 @@
 
 ## APLIKASI ARSIP DOKUMEN
 
-### Versi R.04
+### Versi R.05
 
 ### Kerja Praktik — 2026
 
@@ -25,6 +25,7 @@ baru, jangan timpa baris lama.
 | R.02 | 6 Nov 2026 | Penyesuaian struktur dokumen: penyempurnaan Kontrol Dokumen dan Daftar Isi; penambahan perusahaan tempat Kerja Praktik pada Latar Belakang; pemisahan Maksud dan Tujuan; serta penyesuaian Ruang Lingkup, Perancangan Sistem, dan Mapping Role dengan kebutuhan aplikasi arsip dokumen | Miftahul Ilmi (3022410701) |
 | R.03 | 14 Nov 2026 | Revisi ke-2 dari rekaman diskusi 14 Nov 2026 (Revisi ke2.aac dan Revisi2 (1).aac, diringkas NotebookLM, dikonfirmasi user): menghapus peran Pengaju, mengentri dokumen oleh PIC Arsip Aktif per unit, menyetujui dokumen oleh Atasan Arsip Aktif, memisah PIC dan Atasan menjadi Aktif/Inaktif, melebur Accounting+Viewer menjadi Staff, mengganti Admin Sistem menjadi Superadmin (maintainer), menyederhanakan input nomor menjadi satu nomor payment, menyusun kode arsip otomatis dari Master Organisasi, dan memakai Master Lokasi bertingkat Gedung > Ruangan > Rak dengan Boks di dalam Rak | Miftahul Ilmi (3022410701) |
 | R.04 | 9 Des 2026 | Revisi operasional hasil review client (Des 2026): penyempurnaan tabel Daftar Dokumen (filter per kolom gaya Excel, 1 kotak pencarian, default Aktif untuk PIC Aktif, freeze header, kolom Waktu Upload, Export Excel .xlsx siap cetak, centang semua & hapus massal Superadmin); penyempurnaan alur Transfer Aktif → Inaktif (Berita Acara PDF multi-halaman memuat tahun, kode perusahaan, total box, kategori, lokasi asal/tujuan; persetujuan Atasan sebelum masuk PIC Inaktif; wajib scan QR 1-per-1 di PIC Inaktif; unduh BA di pengirim & penerima); penyempurnaan Peminjaman (mendukung arsip Aktif & Inaktif, persetujuan Atasan, dan penerbitan Berita Acara Penyerahan PDF); serta pembacaan metadata isi PDF/OCR langsung di browser | Miftahul Ilmi (3022410701) |
+| R.05 | 12 Des 2026 | Penyempurnaan konsep peran **Staff** agar jelas bagi client dan mudah digunakan: menegaskan posisi Staff sebagai pengguna layanan arsip (pencari, pembaca, pengunduh arsip resmi, dan peminjam fisik); menetapkan 3 menu sidebar utama (**Dashboard**, **Daftar Dokumen**, dan **Peminjaman Saya**); membatasi katalog Staff hanya pada arsip resmi (`aktif` dan `inaktif`, tidak melihat draf `menunggu_persetujuan`/`ditolak`); serta melengkapi alur ajukan pinjam fisik dan ajukan pengembalian | Miftahul Ilmi (3022410701) |
 
 # LEMBAR PENGESAHAN
 
