@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getLokasiMetadataMap, saveLokasiMetadata } from '@/lib/server-lokasi'
+import { catatLogAktivitas, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,8 +12,15 @@ export interface LokasiItem {
   nama: string
   tingkat: 'Gedung' | 'Ruangan' | 'Rak'
   status: 'Aktif' | 'Nonaktif'
+  approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
+  diajukan_oleh?: string | null
+  diajukan_oleh_nama?: string | null
+  disetujui_oleh?: string | null
+  disetujui_oleh_nama?: string | null
+  alasan_penolakan?: string | null
   parent_id: string | null
   kapasitas_boks?: number
+  tingkatan_rak?: string | null
   created_at?: string
 }
 
@@ -22,19 +30,23 @@ export interface LokasiHierarchyGedung {
   nama: string
   tingkat: 'Gedung'
   status: 'Aktif' | 'Nonaktif'
+  approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
   ruangan: {
     id: string
     kode: string
     nama: string
     tingkat: 'Ruangan'
     status: 'Aktif' | 'Nonaktif'
+    approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
     rak: {
       id: string
       kode: string
       nama: string
       tingkat: 'Rak'
       status: 'Aktif' | 'Nonaktif'
+      approval_status?: 'menunggu' | 'disetujui' | 'ditolak'
       kapasitas_boks?: number
+      tingkatan_rak?: string | null
     }[]
   }[]
 }
@@ -72,8 +84,14 @@ export async function GET(req: NextRequest) {
     const lokasiList: LokasiItem[] = rawList.map((l: any) => {
       const meta = metaMap[l.id] || {}
       const resolvedKode = l.kode || meta.kode || generateFallbackCode(l)
+      const resolvedApproval: 'menunggu' | 'disetujui' | 'ditolak' =
+        (l.approval_status as 'menunggu' | 'disetujui' | 'ditolak') ||
+        meta.approval_status ||
+        'disetujui'
       const resolvedStatus: 'Aktif' | 'Nonaktif' =
-        (l.status as 'Aktif' | 'Nonaktif') || meta.status || 'Aktif'
+        resolvedApproval === 'menunggu' || resolvedApproval === 'ditolak'
+          ? 'Nonaktif'
+          : ((l.status as 'Aktif' | 'Nonaktif') || meta.status || 'Aktif')
       const resolvedKapasitasBoks =
         l.tingkat === 'Rak'
           ? Math.max(1, Number(l.kapasitas_boks || meta.kapasitas_boks) || 5)
@@ -85,8 +103,15 @@ export async function GET(req: NextRequest) {
         nama: l.nama,
         tingkat: l.tingkat,
         status: resolvedStatus,
+        approval_status: resolvedApproval,
+        diajukan_oleh: l.diajukan_oleh || meta.diajukan_oleh || null,
+        diajukan_oleh_nama: meta.diajukan_oleh_nama || null,
+        disetujui_oleh: l.disetujui_oleh || meta.disetujui_oleh || null,
+        disetujui_oleh_nama: meta.disetujui_oleh_nama || null,
+        alasan_penolakan: l.alasan_penolakan || meta.alasan_penolakan || null,
         parent_id: l.parent_id,
         kapasitas_boks: resolvedKapasitasBoks,
+        tingkatan_rak: l.tingkatan_rak || meta.tingkatan_rak || null,
         created_at: l.created_at,
       }
     })
@@ -113,7 +138,9 @@ export async function GET(req: NextRequest) {
               nama: k.nama,
               tingkat: 'Rak' as const,
               status: k.status,
+              approval_status: k.approval_status,
               kapasitas_boks: k.kapasitas_boks,
+              tingkatan_rak: k.tingkatan_rak || null,
             }))
 
           return {
@@ -122,6 +149,7 @@ export async function GET(req: NextRequest) {
             nama: r.nama,
             tingkat: 'Ruangan' as const,
             status: r.status,
+            approval_status: r.approval_status,
             rak: childRak,
           }
         })
@@ -132,6 +160,7 @@ export async function GET(req: NextRequest) {
         nama: g.nama,
         tingkat: 'Gedung' as const,
         status: g.status,
+        approval_status: g.approval_status,
         ruangan: childRuangan,
       }
     })
@@ -166,7 +195,7 @@ export async function POST(req: NextRequest) {
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, nama_lengkap, nama')
       .eq('id', user.id)
       .single()
 
