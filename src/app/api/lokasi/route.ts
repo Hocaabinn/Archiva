@@ -199,15 +199,18 @@ export async function POST(req: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    if (profile?.role !== 'superadmin') {
+    const isPic = profile?.role === 'pic_aktif' || profile?.role === 'pic_inaktif'
+    const isAdmin = profile?.role === 'superadmin'
+
+    if (!isPic && !isAdmin) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak mengelola Master Lokasi.' },
+        { error: 'Akses Ditolak: Hanya PIC Arsip yang berhak mengajukan penambahan Master Lokasi.' },
         { status: 403 }
       )
     }
 
     const body = await req.json()
-    const { kode, nama, parent_id, status, kapasitas_boks } = body
+    const { kode, nama, parent_id, status, kapasitas_boks, tingkatan_rak } = body
 
     if (!nama || !nama.trim()) {
       return NextResponse.json({ error: 'Nama lokasi wajib diisi.' }, { status: 400 })
@@ -215,7 +218,11 @@ export async function POST(req: NextRequest) {
 
     const cleanNama = nama.trim()
     const cleanKode = kode ? kode.trim().toUpperCase() : ''
-    const cleanStatus: 'Aktif' | 'Nonaktif' = status === 'Nonaktif' ? 'Nonaktif' : 'Aktif'
+    // Penambahan lokasi oleh PIC wajib menunggu approval Atasan terlebih dahulu
+    const approvalStatus: 'menunggu' | 'disetujui' = isPic ? 'menunggu' : 'disetujui'
+    const cleanStatus: 'Aktif' | 'Nonaktif' =
+      approvalStatus === 'menunggu' ? 'Nonaktif' : status === 'Nonaktif' ? 'Nonaktif' : 'Aktif'
+    const pengajuNama = profile?.nama_lengkap || profile?.nama || user.email || 'PIC Arsip'
 
     const admin = createAdminClient()
 
@@ -247,6 +254,16 @@ export async function POST(req: NextRequest) {
         )
       }
     }
+
+    const parsedCapBoks = Number(kapasitas_boks)
+    if (tingkat === 'Rak' && (!Number.isFinite(parsedCapBoks) || parsedCapBoks < 1)) {
+      return NextResponse.json(
+        { error: 'Kapasitas maksimal box wajib diisi minimal 1 untuk tingkat Rak.' },
+        { status: 400 }
+      )
+    }
+    const cleanTingkatanRak =
+      tingkat === 'Rak' && tingkatan_rak ? String(tingkatan_rak).trim() : null
 
     // Cek duplikasi kode
     if (cleanKode) {
@@ -287,6 +304,8 @@ export async function POST(req: NextRequest) {
       nama: cleanNama,
       tingkat,
       parent_id: resolvedParentId,
+      approval_status: approvalStatus,
+      diajukan_oleh: user.id,
     }
     if (cleanKode) insertPayload.kode = cleanKode
     insertPayload.status = cleanStatus
@@ -298,7 +317,7 @@ export async function POST(req: NextRequest) {
       .select()
 
     if (insertErr) {
-      // Jika kolom kode/status belum ada di DB table, insert kolom dasar
+      // Jika kolom kode/status/approval_status belum ada di DB table, insert kolom dasar
       const { data: fallbackIns, error: fbErr } = await admin
         .from('lokasi')
         .insert({
@@ -314,30 +333,73 @@ export async function POST(req: NextRequest) {
 
       const row = fallbackIns[0]
       const finalKode = cleanKode || generateFallbackCode(row)
-      const capBoks = tingkat === 'Rak' ? Math.max(1, Number(kapasitas_boks) || 5) : undefined
+      const capBoks = tingkat === 'Rak' ? Math.floor(parsedCapBoks) : undefined
       saveLokasiMetadata(row.id, {
         kode: finalKode,
         status: cleanStatus,
+        approval_status: approvalStatus,
+        diajukan_oleh: user.id,
+        diajukan_oleh_nama: pengajuNama,
         ...(capBoks ? { kapasitas_boks: capBoks } : {}),
+        ...(cleanTingkatanRak ? { tingkatan_rak: cleanTingkatanRak } : {}),
       })
       created = {
         ...row,
         kode: finalKode,
         status: cleanStatus,
+        approval_status: approvalStatus,
+        diajukan_oleh: user.id,
+        diajukan_oleh_nama: pengajuNama,
         ...(capBoks ? { kapasitas_boks: capBoks } : {}),
+        ...(cleanTingkatanRak ? { tingkatan_rak: cleanTingkatanRak } : {}),
       }
     } else {
       created = insData[0]
-      if (tingkat === 'Rak' && created?.id) {
-        const capBoks = Math.max(1, Number(kapasitas_boks) || 5)
-        saveLokasiMetadata(created.id, { kapasitas_boks: capBoks })
-        created = { ...created, kapasitas_boks: capBoks }
+      const capBoks = tingkat === 'Rak' ? Math.floor(parsedCapBoks) : undefined
+      if (created?.id) {
+        saveLokasiMetadata(created.id, {
+          status: cleanStatus,
+          approval_status: approvalStatus,
+          diajukan_oleh: user.id,
+          diajukan_oleh_nama: pengajuNama,
+          ...(capBoks ? { kapasitas_boks: capBoks } : {}),
+          ...(cleanTingkatanRak ? { tingkatan_rak: cleanTingkatanRak } : {}),
+        })
+        created = {
+          ...created,
+          approval_status: approvalStatus,
+          diajukan_oleh_nama: pengajuNama,
+          ...(capBoks ? { kapasitas_boks: capBoks } : {}),
+          ...(cleanTingkatanRak ? { tingkatan_rak: cleanTingkatanRak } : {}),
+        }
       }
     }
 
+    if (approvalStatus === 'menunggu') {
+      const targetAtasan: ('atasan_aktif' | 'atasan_inaktif')[] =
+        profile?.role === 'pic_inaktif' ? ['atasan_inaktif'] : ['atasan_aktif']
+      await kirimNotifikasiKePeran({
+        roles: targetAtasan,
+        judul: 'Pengajuan Penambahan Master Lokasi Baru',
+        isi: `${pengajuNama} mengajukan penambahan lokasi "${cleanNama}" (${tingkat}). Menunggu persetujuan Atasan.`,
+      })
+    }
+
+    await catatLogAktivitas({
+      user_id: user.id,
+      aksi: 'lokasi',
+      keterangan:
+        approvalStatus === 'menunggu'
+          ? `${pengajuNama} mengajukan lokasi baru "${cleanNama}" (${tingkat}) — menunggu persetujuan Atasan.`
+          : `${pengajuNama} menambahkan lokasi "${cleanNama}" (${tingkat}).`,
+    })
+
     return NextResponse.json({
       success: true,
-      message: `Lokasi "${cleanNama}" (${tingkat}) berhasil ditambahkan.`,
+      message:
+        approvalStatus === 'menunggu'
+          ? `Lokasi "${cleanNama}" (${tingkat}) berhasil diajukan dan menunggu persetujuan Atasan.`
+          : `Lokasi "${cleanNama}" (${tingkat}) berhasil ditambahkan.`,
       data: created,
     })
   } catch (err: unknown) {
