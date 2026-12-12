@@ -12,7 +12,6 @@ import { UserRole, DokumenStatus } from '@/types'
 import {
   Search,
   X,
-  Pencil,
   Trash2,
   Eye,
   Check,
@@ -155,8 +154,8 @@ const DOC_SELECT = `
   tanggal_kadaluarsa, tanggal_masuk, created_at, disetujui_oleh, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
   kategori_dokumen ( id, nama, kode ),
   unit_organisasi:unit_id ( id, nama, kode_perusahaan ),
-  boks:boks_id ( id, nomor_boks, status ),
-  dokumen_boks ( urutan, jumlah_lembar, boks:boks_id ( nomor_boks ) ),
+  boks:boks_id ( id, nomor_boks, status, rak_id ),
+  dokumen_boks ( urutan, jumlah_lembar, boks:boks_id ( nomor_boks, rak_id ) ),
   pemegang:profiles!dokumen_pemegang_saat_ini_fkey ( id, nama_lengkap, email ),
   pemilik:profiles!dokumen_pemilik_id_fkey ( id, nama_lengkap, email )
 `
@@ -202,18 +201,46 @@ function sisaHari(iso: string | null) {
   return Math.max(0, Math.ceil(diff / 86_400_000))
 }
 
+type LokasiNode = {
+  id: string
+  nama: string
+  tingkat: string
+  parent_id: string | null
+  tingkatan_rak?: string | null
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapRow(d: any): DocRow {
+function mapRow(d: any, lokasiMap?: Map<string, LokasiNode>): DocRow {
   let boksDisplay: string | undefined = undefined
+  let resolvedLokasiId: string | undefined = undefined
   if (Array.isArray(d.dokumen_boks) && d.dokumen_boks.length > 0) {
     const sorted = [...d.dokumen_boks].sort((a, b) => (a.urutan || 1) - (b.urutan || 1))
     const boksNomorList = sorted.map((item: any) => item.boks?.nomor_boks).filter(Boolean)
     if (boksNomorList.length > 0) {
       boksDisplay = boksNomorList.join(', ')
     }
+    resolvedLokasiId = sorted.find((item: any) => item.boks?.rak_id)?.boks?.rak_id
   }
   if (!boksDisplay) {
     boksDisplay = (d.boks as any)?.nomor_boks || undefined
+  }
+  if (!resolvedLokasiId) {
+    resolvedLokasiId = (d.boks as any)?.rak_id || undefined
+  }
+
+  let resolvedLokasiText = typeof d.lokasi_saat_ini === 'string' && d.lokasi_saat_ini.trim()
+    ? d.lokasi_saat_ini.replace(/\s*>\s*/g, ' → ')
+    : '-'
+
+  if (resolvedLokasiId && lokasiMap && lokasiMap.has(resolvedLokasiId)) {
+    const rak = lokasiMap.get(resolvedLokasiId)!
+    const ruangan = rak.parent_id ? lokasiMap.get(rak.parent_id) : undefined
+    const gedung = ruangan?.parent_id ? lokasiMap.get(ruangan.parent_id) : undefined
+    const rakLabel = rak.tingkatan_rak ? `${rak.nama} (${rak.tingkatan_rak})` : rak.nama
+    const parts = [gedung?.nama, ruangan?.nama, rakLabel].filter(Boolean)
+    if (parts.length > 0) {
+      resolvedLokasiText = parts.join(' → ')
+    }
   }
 
   const sigParts = typeof d.kode_arsip === 'string' ? d.kode_arsip.split('_') : []
