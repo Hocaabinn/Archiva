@@ -194,7 +194,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
             }
           }
         } else {
-          setUserName('Tamu')
+          setUserName('Staff')
           setRoleVerified(true)
         }
       } catch (err) {
