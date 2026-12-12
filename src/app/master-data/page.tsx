@@ -964,14 +964,19 @@ export default function MasterDataPage() {
             nama: formLokasiNama.trim(),
             parent_id: parentId,
             status: 'Aktif',
-            ...(calculatedTingkat === 'Rak' ? { kapasitas_boks: Math.max(1, formRakKapasitasBoks) } : {}),
+            ...(calculatedTingkat === 'Rak'
+              ? {
+                  kapasitas_boks: parsedCapBoks,
+                  tingkatan_rak: formRakTingkatan.trim() || null,
+                }
+              : {}),
           }),
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Gagal menambahkan lokasi.')
         const createdId = json?.data?.id || json?.lokasi?.id
         if (calculatedTingkat === 'Rak' && createdId) {
-          const nextMap = { ...rakKapasitasBoksMap, [createdId]: Math.max(1, formRakKapasitasBoks) }
+          const nextMap = { ...rakKapasitasBoksMap, [createdId]: parsedCapBoks }
           setRakKapasitasBoksMap(nextMap)
           try { localStorage.setItem('archiva_rak_kapasitas_boks', JSON.stringify(nextMap)) } catch {}
         }
@@ -1026,6 +1031,197 @@ export default function MasterDataPage() {
       showToast('error', err.message || 'Gagal menghapus lokasi.')
     } finally {
       setIsDeletingLokasi(false)
+    }
+  }
+
+  const exportMasterExcel = async (jenis: 'lokasi' | 'boks' | 'organisasi' | 'kategori') => {
+    try {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+      const makeHead = (cols: { judul: string; lebar: number; tengah?: boolean }[]) =>
+        cols.map((k) => ({
+          ...garis,
+          type: String,
+          value: k.judul,
+          fontWeight: 'bold' as const,
+          backgroundColor: '#DBEAFE',
+          align: 'center' as const,
+          alignVertical: 'center' as const,
+        }))
+      const makeRow = (values: (string | number)[], cols: { lebar: number; tengah?: boolean }[]) =>
+        values.map((value, c) => {
+          const gaya = {
+            ...garis,
+            align: cols[c].tengah ? ('center' as const) : ('left' as const),
+            alignVertical: 'top' as const,
+          }
+          return typeof value === 'number'
+            ? { ...gaya, type: Number, value }
+            : { ...gaya, type: String, value }
+        })
+
+      const today = new Date().toISOString().slice(0, 10)
+
+      if (jenis === 'lokasi') {
+        const cols = [
+          { judul: 'No.', lebar: 6, tengah: true },
+          { judul: 'Nama Lokasi', lebar: 32 },
+          { judul: 'Tingkat', lebar: 14, tengah: true },
+          { judul: 'Kode Lokasi', lebar: 18, tengah: true },
+          { judul: 'Status', lebar: 22, tengah: true },
+          { judul: 'Kapasitas (Box)', lebar: 16, tengah: true },
+          { judul: 'Terpakai (Box)', lebar: 16, tengah: true },
+          { judul: 'Tersedia (Box)', lebar: 16, tengah: true },
+        ]
+        const rows = treeRows.map((r, i) => {
+          const occ = occupancyMap.get(r.id)
+          const st =
+            r.approval_status === 'menunggu'
+              ? 'Menunggu Approval Atasan'
+              : r.approval_status === 'ditolak'
+                ? 'Ditolak'
+                : r.status
+          return makeRow(
+            [
+              i + 1,
+              `${'  '.repeat(r.level)}${r.nama}`,
+              r.tingkat,
+              r.kode || '-',
+              st,
+              occ ? occ.totalKapasitas : 0,
+              occ ? occ.totalTerisi : 0,
+              occ ? Math.max(0, occ.totalKapasitas - occ.totalTerisi) : 0,
+            ],
+            cols
+          )
+        })
+        await writeXlsxFile([makeHead(cols), ...rows], {
+          columns: cols.map((c) => ({ width: c.lebar })),
+          sheet: 'Master Lokasi',
+          stickyRowsCount: 1,
+          orientation: 'landscape',
+        }).toFile(`master-lokasi-${today}.xlsx`)
+        showToast('success', `Berhasil mengekspor ${treeRows.length} data lokasi ke Excel.`)
+        return
+      }
+
+      if (jenis === 'boks') {
+        const cols = [
+          { judul: 'No.', lebar: 6, tengah: true },
+          { judul: 'No. Box', lebar: 16, tengah: true },
+          { judul: 'Lokasi Rak', lebar: 28 },
+          { judul: 'Lembar Terisi', lebar: 16, tengah: true },
+          { judul: 'Kapasitas Maks (Lembar)', lebar: 22, tengah: true },
+          { judul: 'Kondisi Isi', lebar: 20, tengah: true },
+          { judul: 'Status', lebar: 14, tengah: true },
+        ]
+        const rows = boksList.map((b, i) => {
+          const terisi = b.jumlah_lembar_terisi ?? 0
+          const maks = b.kapasitas_maks_lembar ?? 500
+          const kondisi = b.kondisi_isi || (b.status === 'Penuh' ? 'Penuh' : terisi === 0 ? 'Kosong' : 'Terisi Sebagian')
+          return makeRow(
+            [i + 1, `BOX-${b.nomor_boks}`, b.rak?.nama || 'Rak Default', terisi, maks, kondisi, b.status || 'Aktif'],
+            cols
+          )
+        })
+        await writeXlsxFile([makeHead(cols), ...rows], {
+          columns: cols.map((c) => ({ width: c.lebar })),
+          sheet: 'Master Box',
+          stickyRowsCount: 1,
+          orientation: 'landscape',
+        }).toFile(`master-box-${today}.xlsx`)
+        showToast('success', `Berhasil mengekspor ${boksList.length} data box ke Excel.`)
+        return
+      }
+
+      if (jenis === 'organisasi') {
+        const cols = [
+          { judul: 'No.', lebar: 6, tengah: true },
+          { judul: 'Nama Unit Organisasi', lebar: 38 },
+          { judul: 'Kode Perusahaan', lebar: 18, tengah: true },
+          { judul: 'Status', lebar: 14, tengah: true },
+        ]
+        const rows = organisasiList.map((o, i) =>
+          makeRow([i + 1, o.nama, o.kode_perusahaan || '2000', 'Aktif'], cols)
+        )
+        await writeXlsxFile([makeHead(cols), ...rows], {
+          columns: cols.map((c) => ({ width: c.lebar })),
+          sheet: 'Master Organisasi',
+          stickyRowsCount: 1,
+        }).toFile(`master-organisasi-${today}.xlsx`)
+        showToast('success', `Berhasil mengekspor ${organisasiList.length} data organisasi ke Excel.`)
+        return
+      }
+
+      const cols = [
+        { judul: 'No.', lebar: 6, tengah: true },
+        { judul: 'Kode', lebar: 14, tengah: true },
+        { judul: 'Nama Kategori', lebar: 30 },
+        { judul: 'Deskripsi', lebar: 40 },
+        { judul: 'Status', lebar: 14, tengah: true },
+      ]
+      const rows = kategoriList.map((k, i) =>
+        makeRow([i + 1, k.kode, k.nama, k.deskripsi || '-', k.is_active ? 'Aktif' : 'Nonaktif'], cols)
+      )
+      await writeXlsxFile([makeHead(cols), ...rows], {
+        columns: cols.map((c) => ({ width: c.lebar })),
+        sheet: 'Master Kategori',
+        stickyRowsCount: 1,
+      }).toFile(`master-kategori-${today}.xlsx`)
+      showToast('success', `Berhasil mengekspor ${kategoriList.length} data kategori ke Excel.`)
+    } catch (err) {
+      console.error('Gagal ekspor Excel:', err)
+      showToast('error', 'Gagal mengekspor data ke Excel.')
+    }
+  }
+
+  // Handle Approval Penambahan Lokasi oleh Atasan
+  const handleApproveLokasi = async (lok: LokasiItem) => {
+    setApprovingLokasiId(lok.id)
+    try {
+      const res = await fetch(`/api/lokasi/${lok.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aksi: 'setujui_lokasi' }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gagal menyetujui lokasi.')
+      showToast('success', json.message || `Lokasi "${lok.nama}" disetujui dan diaktifkan.`)
+      await loadData()
+    } catch (err: any) {
+      showToast('error', err.message || 'Gagal menyetujui lokasi.')
+    } finally {
+      setApprovingLokasiId(null)
+    }
+  }
+
+  const handleRejectLokasiSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!rejectingLokasi) return
+    if (!alasanTolakLokasi.trim()) {
+      showToast('error', 'Alasan penolakan lokasi wajib diisi.')
+      return
+    }
+    setApprovingLokasiId(rejectingLokasi.id)
+    try {
+      const res = await fetch(`/api/lokasi/${rejectingLokasi.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aksi: 'tolak_lokasi',
+          alasan_penolakan: alasanTolakLokasi.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gagal menolak lokasi.')
+      showToast('success', json.message || `Lokasi "${rejectingLokasi.nama}" ditolak.`)
+      setRejectingLokasi(null)
+      setAlasanTolakLokasi('')
+      await loadData()
+    } catch (err: any) {
+      showToast('error', err.message || 'Gagal menolak lokasi.')
+    } finally {
+      setApprovingLokasiId(null)
     }
   }
 
@@ -1089,27 +1285,86 @@ export default function MasterDataPage() {
     }
   }
 
+  const filteredTableRows = useMemo(() => {
+    const q = lokasiSearch.trim().toLowerCase()
+    const hasFilter = q || lokasiFilterTingkat !== 'semua' || lokasiFilterStatus !== 'semua'
+    const source = hasFilter ? treeRows : visibleTreeRows
+    return source.filter((row) => {
+      if (lokasiFilterTingkat !== 'semua' && row.tingkat !== lokasiFilterTingkat) return false
+      if (lokasiFilterStatus !== 'semua') {
+        if (lokasiFilterStatus === 'menunggu' && row.approval_status !== 'menunggu') return false
+        else if (lokasiFilterStatus === 'ditolak' && row.approval_status !== 'ditolak') return false
+        else if (
+          (lokasiFilterStatus === 'Aktif' || lokasiFilterStatus === 'Nonaktif') &&
+          (row.approval_status === 'menunggu' || row.approval_status === 'ditolak' || row.status !== lokasiFilterStatus)
+        ) {
+          return false
+        }
+      }
+      if (q) {
+        const match = row.nama.toLowerCase().includes(q) || (row.kode || '').toLowerCase().includes(q)
+        if (!match) return false
+      }
+      return true
+    })
+  }, [treeRows, visibleTreeRows, lokasiSearch, lokasiFilterTingkat, lokasiFilterStatus])
+
+  const boksRakOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    boksList.forEach((b) => {
+      if (b.rak_id && b.rak?.nama) map.set(b.rak_id, b.rak.nama)
+    })
+    return Array.from(map.entries()).map(([id, nama]) => ({ id, nama }))
+  }, [boksList])
+
+  const filteredBoksList = useMemo(() => {
+    const q = boksSearch.trim().toLowerCase()
+    return boksList.filter((b) => {
+      if (boksFilterRak !== 'semua' && b.rak_id !== boksFilterRak) return false
+      if (boksFilterStatus !== 'semua' && (b.status || 'Aktif') !== boksFilterStatus) return false
+      const terisi = b.jumlah_lembar_terisi ?? 0
+      const kondisi = b.kondisi_isi || (b.status === 'Penuh' ? 'Penuh' : terisi === 0 ? 'Kosong' : 'Terisi Sebagian')
+      if (boksFilterKondisi !== 'semua' && kondisi !== boksFilterKondisi) return false
+      if (q) {
+        const match =
+          `box-${b.nomor_boks}`.toLowerCase().includes(q) ||
+          b.nomor_boks.toLowerCase().includes(q) ||
+          (b.rak?.nama || '').toLowerCase().includes(q)
+        if (!match) return false
+      }
+      return true
+    })
+  }, [boksList, boksSearch, boksFilterRak, boksFilterKondisi, boksFilterStatus])
+
+  const isSuperadmin = userRole === 'superadmin'
+  const isPic = userRole === 'pic_aktif' || userRole === 'pic_inaktif'
+  const isAtasan = userRole === 'atasan_aktif' || userRole === 'atasan_inaktif'
+  const pendingLokasiList = useMemo(
+    () => rawLokasi.filter((l) => l.approval_status === 'menunggu'),
+    [rawLokasi]
+  )
+
   if (checkingAuth) {
     return (
-      <AppLayout currentRole="superadmin">
+      <AppLayout currentRole={(userRole as any) || 'staff'}>
         <div className="py-24 flex flex-col items-center justify-center gap-3 text-[#6B7185]">
           <Loader2 className="h-8 w-8 animate-spin text-[#1E3A5F]" />
-          <p className="text-sm font-medium">Memeriksa hak akses Superadmin...</p>
+          <p className="text-sm font-medium">Memeriksa hak akses...</p>
         </div>
       </AppLayout>
     )
   }
 
-  if (userRole !== 'superadmin') {
+  if (!['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif'].includes(userRole || '')) {
     return (
       <AppLayout currentRole={(userRole as any) || 'staff'}>
         <div className="max-w-2xl mx-auto py-16 text-center space-y-4">
           <div className="w-16 h-16 rounded-full bg-[#FDECEC] text-[#D64545] flex items-center justify-center mx-auto">
             <ShieldAlert className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-[#1F2333]">Akses Terbatas: Khusus Superadmin</h2>
+          <h2 className="text-xl font-bold text-[#1F2333]">Akses Terbatas</h2>
           <p className="text-sm text-[#64748B] leading-relaxed">
-            Halaman Kelola Master Lokasi dan Master Data lainnya hanya dapat diakses dan dikelola oleh Superadmin sistem Archiva.
+            Halaman Master Data (Organisasi &amp; Kategori oleh Admin; Lokasi &amp; Boks oleh PIC/Atasan) hanya dapat diakses oleh pengguna berwenang.
           </p>
           <button
             type="button"
@@ -1124,8 +1379,8 @@ export default function MasterDataPage() {
   }
 
   return (
-    <AppLayout currentRole="superadmin">
-      <div className="max-w-6xl mx-auto space-y-6">
+    <AppLayout currentRole={(userRole as any) || 'staff'}>
+      <div className="w-full flex flex-col md:h-[calc(100vh-6.5rem)] lg:h-[calc(100vh-8rem)]">
         {/* Toast Notifikasi */}
         {toast && (
           <div
@@ -1144,75 +1399,97 @@ export default function MasterDataPage() {
           </div>
         )}
 
-        {/* Header Modul Master Lokasi */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0284C7] text-white shadow-sm">
-              <MapPin className="h-4 w-4 text-white" />
-            </span>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#1F2333]">Lokasi Fisik Arsip</h1>
-              <p className="text-xs text-[#6B7185] mt-0.5">
-                Struktur berjenjang <strong>Gedung &gt; Ruangan &gt; Rak</strong> untuk penyimpanan dokumen &amp; wadah boks.
-              </p>
+        {/* Freeze Header & Tab Navigasi */}
+        <div className="shrink-0 sticky top-0 md:top-16 z-20 bg-[#F7F8FC] pt-1 space-y-4">
+          {/* Header Modul Master Lokasi */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0284C7] text-white shadow-sm">
+                <MapPin className="h-4 w-4 text-white" />
+              </span>
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-[#1F2333]">
+                  {isSuperadmin ? 'Master Data Statis (Admin)' : 'Master Lokasi & Box'}
+                </h1>
+                <p className="text-xs text-[#6B7185] mt-0.5">
+                  {isSuperadmin
+                    ? 'Pengelolaan data template statis: Master Organisasi dan Master Kategori Dokumen.'
+                    : 'Pengelolaan operasional struktur Gedung > Ruangan > Rak & Box (penambahan lokasi baru oleh PIC memerlukan persetujuan Atasan).'}
+                </p>
+              </div>
             </div>
+          </div>
+
+          {/* Tab Navigasi Master Data (dipisah sesuai peran) */}
+          <div className="flex border border-[#ECEEF5] overflow-x-auto bg-white rounded-t-xl px-4 pt-2 shadow-2xs">
+          {!isSuperadmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('lokasi')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
+                  activeTab === 'lokasi'
+                    ? 'border-[#0284C7] text-[#0284C7]'
+                    : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5 text-[#0284C7]" />
+                Master Lokasi ({rawLokasi.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('box')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
+                  activeTab === 'box'
+                    ? 'border-[#0284C7] text-[#0284C7]'
+                    : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
+                }`}
+              >
+                <Archive className="h-3.5 w-3.5 text-[#0284C7]" />
+                Master Box ({boksList.length})
+              </button>
+            </>
+          )}
+          {isSuperadmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('organisasi')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
+                  activeTab === 'organisasi'
+                    ? 'border-[#0284C7] text-[#0284C7]'
+                    : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
+                }`}
+              >
+                <Building2 className="h-3.5 w-3.5 text-[#0284C7]" />
+                Master Organisasi ({organisasiList.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('kategori')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
+                  activeTab === 'kategori'
+                    ? 'border-[#0284C7] text-[#0284C7]'
+                    : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
+                }`}
+              >
+                <FolderArchive className="h-3.5 w-3.5 text-[#0284C7]" />
+                Master Kategori ({kategoriList.length})
+              </button>
+            </>
+          )}
           </div>
         </div>
 
-        {/* Tab Navigasi Master Data */}
-        <div className="flex border-b border-[#ECEEF5] overflow-x-auto bg-white rounded-t-xl px-4 pt-2 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab('lokasi')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'lokasi'
-                ? 'border-[#0284C7] text-[#0284C7]'
-                : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
-            }`}
-          >
-            <MapPin className="h-3.5 w-3.5 text-[#0284C7]" />
-            Master Lokasi ({rawLokasi.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('box')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'box'
-                ? 'border-[#0284C7] text-[#0284C7]'
-                : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
-            }`}
-          >
-            <Archive className="h-3.5 w-3.5 text-[#0284C7]" />
-            Master Box ({boksList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('organisasi')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'organisasi'
-                ? 'border-[#0284C7] text-[#0284C7]'
-                : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
-            }`}
-          >
-            <Building2 className="h-3.5 w-3.5 text-[#0284C7]" />
-            Master Organisasi ({organisasiList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('kategori')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'kategori'
-                ? 'border-[#0284C7] text-[#0284C7]'
-                : 'border-transparent text-[#6B7185] hover:text-[#1F2333]'
-            }`}
-          >
-            <FolderArchive className="h-3.5 w-3.5 text-[#0284C7]" />
-            Master Kategori ({kategoriList.length})
-          </button>
-        </div>
-
         {/* Tab Content */}
-        <div className="bg-white rounded-b-xl border border-t-0 border-[#ECEEF5] p-3 sm:p-6 shadow-xs min-h-[420px]">
+        <div
+          ref={tabContentRef}
+          onScroll={() => {
+            if (openLokasiFilter) setOpenLokasiFilter(null)
+            if (openBoksFilter) setOpenBoksFilter(null)
+          }}
+          className="flex-1 min-h-0 overflow-y-auto bg-white rounded-b-xl border border-t-0 border-[#ECEEF5] p-3 sm:p-6 shadow-xs"
+        >
           {loading ? (
             <div className="py-24 flex flex-col items-center justify-center gap-3 text-[#6B7185]">
               <Loader2 className="h-8 w-8 animate-spin text-[#1E3A5F]" />
@@ -1223,6 +1500,83 @@ export default function MasterDataPage() {
               {/* TAB 1: MASTER LOKASI (TREE VIEW TABEL & PANEL FORM) */}
               {activeTab === 'lokasi' && (
                 <div className="space-y-6">
+                  {/* Banner Pengajuan Lokasi Menunggu Approval Atasan */}
+                  {pendingLokasiList.length > 0 && (
+                    <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="h-4 w-4 text-[#D97706] shrink-0" />
+                          <p className="text-xs font-bold text-[#92400E]">
+                            {pendingLokasiList.length} Pengajuan Lokasi Baru Menunggu Persetujuan Atasan
+                          </p>
+                        </div>
+                        {!isAtasan && (
+                          <span className="text-[11px] font-medium text-[#B45309]">
+                            Lokasi baru aktif setelah disetujui Atasan
+                          </span>
+                        )}
+                      </div>
+                      <div className="divide-y divide-[#FDE68A]/70 rounded-lg border border-[#FDE68A] bg-white">
+                        {pendingLokasiList.map((lok) => (
+                          <div
+                            key={lok.id}
+                            className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-[#1F2333]">{lok.nama}</span>
+                                <span className="rounded bg-[#E0F2FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0284C7]">
+                                  {lok.tingkat}
+                                </span>
+                                {lok.kode && (
+                                  <span className="font-mono text-[11px] text-[#64748B]">{lok.kode}</span>
+                                )}
+                              </div>
+                              {lok.diajukan_oleh_nama && (
+                                <p className="text-[11px] text-[#64748B] mt-0.5">
+                                  Diajukan oleh: <span className="font-semibold text-[#1F2333]">{lok.diajukan_oleh_nama}</span>
+                                </p>
+                              )}
+                            </div>
+                            {isAtasan ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={approvingLokasiId === lok.id}
+                                  onClick={() => handleApproveLokasi(lok)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#238148] disabled:opacity-50 cursor-pointer"
+                                >
+                                  {approvingLokasiId === lok.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 className="h-3 w-3" />
+                                  )}
+                                  Setujui Lokasi
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={approvingLokasiId === lok.id}
+                                  onClick={() => {
+                                    setAlasanTolakLokasi('')
+                                    setRejectingLokasi(lok)
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#F5C2C2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#D64545] hover:bg-[#FDECEC] disabled:opacity-50 cursor-pointer"
+                                >
+                                  <XCircle className="h-3 w-3" />
+                                  Tolak
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="shrink-0 rounded-full bg-[#FEF3C7] px-2.5 py-1 text-[11px] font-semibold text-[#B45309]">
+                                Menunggu Approval Atasan
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Form Panel Tambah / Ubah Lokasi (Card Panel sesuai referensi UI) */}
                   {isLokasiFormOpen && (
                     <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-5 shadow-xs space-y-4 animate-in fade-in duration-150">
