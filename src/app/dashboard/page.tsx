@@ -51,6 +51,9 @@ import {
   Building2,
   Archive,
   MapPin,
+  FileSpreadsheet,
+  Filter,
+  ArrowUpDown,
 } from 'lucide-react'
 
 type DocStatus = DokumenStatus
@@ -1031,6 +1034,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   }, [userRole])
 
   const [statusFilter, setStatusFilter] = useState<'semua' | DocStatus>(defaultStatusFilter)
+  const [unitDocSearch, setUnitDocSearch] = useState('')
+  const [unitDocSort, setUnitDocSort] = useState<'terbaru' | 'terlama' | 'judul_asc' | 'judul_desc'>('terbaru')
+  const [unitHeaderStatusOpen, setUnitHeaderStatusOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [isLive, setIsLive] = useState(false)
@@ -2002,10 +2008,29 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     return Math.ceil(highest * 1.3)
   }, [trenTahunanData, unitMode])
 
-  const activities = useMemo(
-    () => documents.filter((d) => statusFilter === 'semua' || d.status === statusFilter),
-    [documents, statusFilter]
-  )
+  const activities = useMemo(() => {
+    const q = unitDocSearch.trim().toLowerCase()
+    const list = documents.filter((d) => {
+      if (statusFilter !== 'semua' && d.status !== statusFilter) return false
+      if (q) {
+        const match =
+          d.judul.toLowerCase().includes(q) ||
+          d.kode_arsip.toLowerCase().includes(q) ||
+          d.pemegang.toLowerCase().includes(q) ||
+          d.kategori.toLowerCase().includes(q)
+        if (!match) return false
+      }
+      return true
+    })
+
+    return [...list].sort((a, b) => {
+      if (unitDocSort === 'judul_asc') return a.judul.localeCompare(b.judul, 'id')
+      if (unitDocSort === 'judul_desc') return b.judul.localeCompare(a.judul, 'id')
+      const ta = a.created_at ? new Date(a.created_at).getTime() : 0
+      const tb = b.created_at ? new Date(b.created_at).getTime() : 0
+      return unitDocSort === 'terlama' ? ta - tb : tb - ta
+    })
+  }, [documents, statusFilter, unitDocSearch, unitDocSort])
 
   const filterOptions: { id: 'semua' | DocStatus; label: string }[] = [
     { id: 'semua', label: 'Semua Status' },
@@ -2013,8 +2038,159 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     { id: 'menunggu_persetujuan', label: 'Menunggu Persetujuan' },
     { id: 'inaktif', label: 'Inaktif' },
     { id: 'ditolak', label: 'Ditolak' },
-    { id: 'dibatalkan', label: 'Dibatalkan' },
   ]
+
+  const exportUnitExcel = async () => {
+    try {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+      const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
+        { judul: 'No.', lebar: 6, tengah: true },
+        { judul: 'Judul Dokumen', lebar: 42 },
+        { judul: 'Pemegang', lebar: 24 },
+        { judul: 'Kategori', lebar: 18 },
+        { judul: 'Status', lebar: 22, tengah: true },
+        { judul: 'Kode Arsip SIG', lebar: 30, tengah: true },
+        { judul: 'Waktu', lebar: 18, tengah: true },
+        { judul: 'Ukuran', lebar: 14, tengah: true },
+      ]
+      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+      const kepala = kolom.map((k) => ({
+        ...garis,
+        type: String,
+        value: k.judul,
+        fontWeight: 'bold' as const,
+        backgroundColor: '#DBEAFE',
+        align: 'center' as const,
+        alignVertical: 'center' as const,
+      }))
+      const baris = activities.map((doc, i) => {
+        const values = [
+          i + 1,
+          doc.judul,
+          doc.pemegang || '-',
+          doc.kategori || '-',
+          statusPill[doc.status]?.label || doc.status,
+          doc.kode_arsip || '-',
+          doc.waktu || '-',
+          doc.ukuran_file || '-',
+        ]
+        return values.map((value, c) => {
+          const gaya = {
+            ...garis,
+            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
+            alignVertical: 'top' as const,
+          }
+          return typeof value === 'number'
+            ? { ...gaya, type: Number, value }
+            : { ...gaya, type: String, value }
+        })
+      })
+      const today = new Date().toISOString().slice(0, 10)
+      await writeXlsxFile([kepala, ...baris], {
+        columns: kolom.map((k) => ({ width: k.lebar })),
+        sheet: 'Daftar Dokumen Unit',
+        stickyRowsCount: 1,
+        orientation: 'landscape',
+      }).toFile(`daftar-dokumen-unit-${today}.xlsx`)
+    } catch (err) {
+      console.error('Gagal ekspor Excel dashboard:', err)
+    }
+  }
+
+  const exportUnitPdf = async () => {
+    try {
+      const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
+      const pdfDoc = await PDFDocument.create()
+      const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica)
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
+      const pageW = 841.89
+      const pageH = 595.28
+      const margin = 36
+      const rowH = 22
+      const trunc = (s: string, max: number) => (s.length > max ? s.slice(0, max - 2) + '..' : s)
+
+      const cols = [
+        { label: 'No', x: margin, w: 28 },
+        { label: 'Judul Dokumen', x: margin + 28, w: 230 },
+        { label: 'Pemegang', x: margin + 258, w: 110 },
+        { label: 'Kategori', x: margin + 368, w: 80 },
+        { label: 'Status', x: margin + 448, w: 100 },
+        { label: 'Kode Arsip SIG', x: margin + 548, w: 140 },
+        { label: 'Waktu', x: margin + 688, w: 80 },
+      ]
+
+      let page = pdfDoc.addPage([pageW, pageH])
+      let y = pageH - 42
+
+      const drawHeader = (p: typeof page, startY: number) => {
+        p.drawText('PT SEMEN INDONESIA (PERSERO) Tbk — ARCHIVA', {
+          x: margin,
+          y: startY,
+          size: 11,
+          font: fontBold,
+          color: rgb(0.12, 0.23, 0.37),
+        })
+        p.drawText(`Daftar Seluruh Dokumen Unit (${activities.length} dokumen) • Dicetak ${new Date().toLocaleDateString('id-ID')}`, {
+          x: margin,
+          y: startY - 14,
+          size: 8.5,
+          font: fontRegular,
+          color: rgb(0.38, 0.43, 0.49),
+        })
+        const hy = startY - 34
+        p.drawRectangle({
+          x: margin,
+          y: hy - 14,
+          width: pageW - margin * 2,
+          height: 20,
+          color: rgb(0.86, 0.92, 0.99),
+        })
+        cols.forEach((c) => {
+          p.drawText(c.label, { x: c.x + 4, y: hy - 8, size: 8, font: fontBold, color: rgb(0.12, 0.2, 0.35) })
+        })
+        return hy - 22
+      }
+
+      y = drawHeader(page, y)
+
+      activities.forEach((doc, idx) => {
+        if (y < 48) {
+          page = pdfDoc.addPage([pageW, pageH])
+          y = drawHeader(page, pageH - 42)
+        }
+        const vals = [
+          String(idx + 1),
+          trunc(doc.judul || '-', 42),
+          trunc(doc.pemegang || '-', 18),
+          trunc(doc.kategori || '-', 14),
+          trunc(statusPill[doc.status]?.label || doc.status, 18),
+          trunc(doc.kode_arsip || '-', 26),
+          trunc(doc.waktu || '-', 14),
+        ]
+        vals.forEach((v, ci) => {
+          page.drawText(v, { x: cols[ci].x + 4, y: y - 4, size: 7.5, font: fontRegular, color: rgb(0.15, 0.17, 0.22) })
+        })
+        page.drawLine({
+          start: { x: margin, y: y - 10 },
+          end: { x: pageW - margin, y: y - 10 },
+          thickness: 0.4,
+          color: rgb(0.88, 0.9, 0.94),
+        })
+        y -= rowH
+      })
+
+      const bytes = await pdfDoc.save()
+      const blob = new Blob([Buffer.from(bytes)], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `daftar-dokumen-unit-${new Date().toISOString().slice(0, 10)}.pdf`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      console.error('Gagal ekspor PDF dashboard:', err)
+    }
+  }
 
   if (loading) {
     return (
@@ -4262,7 +4438,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Filter Status */}
             <div className="relative">
               <button
@@ -4271,10 +4447,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   setFilterOpen((v) => !v)
                   setExportOpen(false)
                 }}
-                className="flex items-center gap-2 rounded-lg border border-[#D5D9E2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F7F8FC] transition-colors"
+                className="flex items-center gap-2 rounded-lg border border-[#D5D9E2] bg-white px-3 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#F7F8FC] transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#8A90A2]" />
-                <span>Status: <strong className="capitalize">{statusFilter}</strong></span>
+                <span>Status: <strong className="capitalize">{statusFilter === 'menunggu_persetujuan' ? 'Menunggu' : statusFilter}</strong></span>
               </button>
               {filterOpen && (
                 <div className="absolute right-0 mt-2 w-56 rounded-lg border border-[#ECEEF5] bg-white p-1.5 shadow-lg z-30">
