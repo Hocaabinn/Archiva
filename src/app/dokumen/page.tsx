@@ -124,7 +124,7 @@ const roleHeaderConfig: Record<
   pic_aktif: {
     badge: 'PIC ARSIP AKTIF',
     badgeClass: 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]',
-    subtitle: 'Entri dokumen unit, edit metadata, serah terima, dan pencetakan label QR berkas',
+    subtitle: 'Mengunggah dokumen unit, memperbarui metadata, menyimpan fisik ke box, dan mengelola QR dokumen',
   },
   atasan_aktif: {
     badge: 'ATASAN ARSIP AKTIF',

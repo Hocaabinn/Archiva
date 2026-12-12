@@ -35,7 +35,7 @@ interface Pengguna {
 
 const PERAN: { id: UserRole; label: string; desc: string; icon: React.ComponentType<{ className?: string }>; pill: string }[] = [
   { id: 'superadmin', label: 'Superadmin', desc: 'Maintainer master data, pengguna & pengaturan sistem', icon: ShieldCheck, pill: 'bg-[#EEF0F4] text-[#374151] border-[#D1D5DB]' },
-  { id: 'pic_aktif', label: 'PIC Arsip Aktif', desc: 'Entri dokumen unit, edit metadata, serah terima, cetak QR', icon: ClipboardCheck, pill: 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]' },
+  { id: 'pic_aktif', label: 'PIC Arsip Aktif', desc: 'Mengunggah dokumen unit, memperbarui metadata, menyimpan fisik ke box, dan mengelola QR dokumen', icon: ClipboardCheck, pill: 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]' },
   { id: 'atasan_aktif', label: 'Atasan Arsip Aktif', desc: 'Persetujuan entri PIC unit, pembatalan dokumen aktif', icon: BadgeCheck, pill: 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]' },
   { id: 'pic_inaktif', label: 'PIC Arsip Inaktif', desc: 'Kelola gudang inaktif, layanan peminjaman inaktif', icon: Archive, pill: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]' },
   { id: 'atasan_inaktif', label: 'Atasan Arsip Inaktif', desc: 'Pengawasan berkas inaktif & kapasitas gudang inaktif', icon: Building2, pill: 'bg-[#F3E8FD] text-[#7E3FBF] border-[#E2CCF9]' },
