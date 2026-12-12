@@ -1660,30 +1660,65 @@ export default function MasterDataPage() {
                           </p>
                         </div>
 
-                        {/* 4. Kapasitas Maksimal Box (Khusus tingkat Rak) */}
+                        {/* 4. Kapasitas Maksimal Box & Tingkatan Rak (Khusus tingkat Rak) */}
                         {calculatedTingkat === 'Rak' && (
-                          <div>
-                            <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                              Kapasitas Maksimal Box (Rak Pendek / Panjang)
-                            </label>
-                            <div className="flex items-center gap-3">
-                              <input
-                                type="number"
-                                min={1}
-                                max={100}
-                                value={formRakKapasitasBoks}
-                                onChange={(e) => setFormRakKapasitasBoks(Math.max(1, parseInt(e.target.value || '1', 10)))}
-                                className="w-28 h-10 px-3.5 text-xs font-mono bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
-                              />
-                                <span className="text-xs text-[#0369A1] font-medium">
-                                  <strong className="font-mono">{Math.max(1, formRakKapasitasBoks)} Box</strong> maksimal di rak ini
-                                </span>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#1F2333] mb-1">
+                                Kapasitas Maksimal Box (Rak Pendek / Panjang) <span className="text-[#D64545]">*</span>
+                              </label>
+                              <div className="flex items-center gap-3">
+                                <input
+                                  type="number"
+                                  required
+                                  min={1}
+                                  max={500}
+                                  placeholder="Contoh: 5"
+                                  value={formRakKapasitasBoks}
+                                  onChange={(e) => setFormRakKapasitasBoks(e.target.value)}
+                                  className="w-32 h-10 px-3.5 text-xs font-mono bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
+                                />
+                                {parseInt(formRakKapasitasBoks, 10) >= 1 && (
+                                  <span className="text-xs text-[#0369A1] font-medium">
+                                    <strong className="font-mono">{parseInt(formRakKapasitasBoks, 10)} Box</strong> maksimal di rak ini
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[11px] text-[#64748B] mt-1">
-                                Kapasitas rak dihitung berdasarkan jumlah box (mis. rak pendek 3 box, standar 5 box, rak panjang 8 box).
+                                Tidak ada kapasitas default — mengikuti jumlah box yang Anda input (baik rak pendek maupun rak panjang).
                               </p>
                             </div>
-                          )}
+
+                            <div>
+                              <label className="block text-xs font-semibold text-[#1F2333] mb-1">
+                                Tingkatan / Baris Rak (Row / Lantai)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Contoh: Lantai 1, Lantai 2, Row 1"
+                                value={formRakTingkatan}
+                                onChange={(e) => setFormRakTingkatan(e.target.value)}
+                                className="w-full h-10 px-3.5 text-xs bg-white border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#0284C7] text-[#111827]"
+                              />
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                {['Lantai 1', 'Lantai 2', 'Lantai 3', 'Row 1', 'Row 2'].map((preset) => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => setFormRakTingkatan(preset)}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                                      formRakTingkatan === preset
+                                        ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                                        : 'bg-white text-[#475569] border-[#CBD5E1] hover:border-[#0284C7] hover:text-[#0284C7]'
+                                    }`}
+                                  >
+                                    {preset}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        )}
 
                         {/* Tombol Batal & Simpan */}
                         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E0F2FE]">
@@ -1724,33 +1759,46 @@ export default function MasterDataPage() {
                           </span>
                         </div>
 
-                        {/* View Mode Toggle: Diagram Bercabang vs Tabel */}
+                        {/* View Mode Toggle: Tabel (Default) vs Diagram vs Card Denah */}
                         <div className="inline-flex items-center rounded-lg border border-[#BAE6FD] bg-white p-0.5 shadow-2xs">
                           <button
                             type="button"
+                            onClick={() => setLokasiViewMode('tabel')}
+                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                              lokasiViewMode === 'tabel'
+                                ? 'bg-[#0284C7] text-white shadow-xs'
+                                : 'text-[#64748B] hover:text-[#1F2333] hover:bg-[#F0F9FF]'
+                            }`}
+                            title="Tampilkan tabel hierarki (default)"
+                          >
+                            <List className="h-3.5 w-3.5" />
+                            <span>Tabel</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setLokasiViewMode('diagram')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                               lokasiViewMode === 'diagram'
                                 ? 'bg-[#0284C7] text-white shadow-xs'
                                 : 'text-[#64748B] hover:text-[#1F2333] hover:bg-[#F0F9FF]'
                             }`}
-                            title="Tampilkan visual diagram bercabang kurva kurung kurawal"
+                            title="Tampilkan visual diagram bercabang"
                           >
                             <GitFork className="h-3.5 w-3.5" />
                             <span>Diagram</span>
                           </button>
                           <button
                             type="button"
-                            onClick={() => setLokasiViewMode('tabel')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                              lokasiViewMode === 'tabel'
+                            onClick={() => setLokasiViewMode('card')}
+                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                              lokasiViewMode === 'card'
                                 ? 'bg-[#0284C7] text-white shadow-xs'
                                 : 'text-[#64748B] hover:text-[#1F2333] hover:bg-[#F0F9FF]'
                             }`}
-                            title="Tampilkan tabel hierarki"
+                            title="Tampilkan denah kartu Gedung > Ruangan > Rak > Box"
                           >
-                            <List className="h-3.5 w-3.5" />
-                            <span>Tabel</span>
+                            <LayoutGrid className="h-3.5 w-3.5" />
+                            <span>Card</span>
                           </button>
                         </div>
                       </div>
@@ -1829,12 +1877,24 @@ export default function MasterDataPage() {
 
                         <button
                           type="button"
-                          onClick={handleOpenAddLokasi}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#0284C7] px-2.5 sm:px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-[#0369A1] transition-colors shrink-0"
+                          onClick={() => exportMasterExcel('lokasi')}
+                          disabled={treeRows.length === 0}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#BBF7D0] bg-white px-2.5 py-1 text-xs font-semibold text-[#15803D] shadow-2xs hover:bg-[#F0FDF4] disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
+                          title="Ekspor tabel Master Lokasi ke Excel"
                         >
-                          <Plus className="h-3.5 w-3.5 text-white" />
-                          <span>Tambah Lokasi</span>
+                          <FileSpreadsheet className="h-3.5 w-3.5" />
+                          <span>Ekspor Excel</span>
                         </button>
+                        {(isPic || isSuperadmin) && (
+                          <button
+                            type="button"
+                            onClick={handleOpenAddLokasi}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#0284C7] px-2.5 sm:px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-[#0369A1] transition-colors shrink-0"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-white" />
+                            <span>Tambah Lokasi</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -2226,6 +2286,11 @@ export default function MasterDataPage() {
                                                               <span className="text-[10.5px] font-medium whitespace-nowrap">
                                                                 {rak.nama}
                                                               </span>
+                                                              {rak.tingkatan_rak && (
+                                                                <span className="text-[9px] font-semibold text-[#0369A1] bg-[#E0F2FE] border border-[#BAE6FD] px-1.5 py-0.2 rounded shrink-0">
+                                                                  {rak.tingkatan_rak}
+                                                                </span>
+                                                              )}
                                                               <span className="text-[9px] font-mono text-[#64748B] bg-white border border-[#BAE6FD] px-1.5 py-0.2 rounded font-semibold shrink-0">
                                                                 {rak.kode}
                                                              </span>
@@ -2249,50 +2314,274 @@ export default function MasterDataPage() {
                           </div>
                         )}
                       </div>
+                    ) : lokasiViewMode === 'card' ? (
+                      /* ================================================================ */
+                      /* MODE CARD DENAH: GEDUNG -> RUANGAN -> RAK -> BOX BERNOMOR -> ISI */
+                      /* ================================================================ */
+                      <div className="p-4 sm:p-5 bg-[#FAFBFD] space-y-5">
+                        {nestedLokasiTree.length === 0 ? (
+                          <p className="py-10 text-center text-xs text-[#6B7185]">
+                            Belum ada data lokasi yang terdaftar.
+                          </p>
+                        ) : (
+                          nestedLokasiTree.map((gedung) => {
+                            const gedungOcc = occupancyMap.get(gedung.id)
+                            return (
+                              <div key={gedung.id} className="rounded-xl border border-[#DCE6F2] bg-white p-4 space-y-4 shadow-2xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-2.5">
+                                  <div className="flex items-center gap-2">
+                                    <Building2 className="h-4 w-4 text-[#0284C7]" />
+                                    <span className="text-sm font-bold text-[#1F2333]">{gedung.nama}</span>
+                                    <span className="font-mono text-[11px] text-[#64748B] bg-[#F1F5F9] px-2 py-0.5 rounded">
+                                      {gedung.kode}
+                                    </span>
+                                  </div>
+                                  {gedungOcc && (
+                                    <span className="text-xs font-semibold text-[#0284C7]">
+                                      {gedungOcc.totalTerisi} / {gedungOcc.totalKapasitas} box • Tersedia {Math.max(0, gedungOcc.totalKapasitas - gedungOcc.totalTerisi)} box
+                                    </span>
+                                  )}
+                                </div>
+
+                                {gedung.ruangans.length === 0 ? (
+                                  <p className="text-xs text-[#94A3B8] italic">Belum ada ruangan di gedung ini.</p>
+                                ) : (
+                                  <div className="space-y-3">
+                                    {gedung.ruangans.map((ruangan) => {
+                                      const ruangOcc = occupancyMap.get(ruangan.id)
+                                      return (
+                                        <div key={ruangan.id} className="rounded-lg border border-[#ECEEF5] bg-[#F8FAFC] p-3.5 space-y-3">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                              <Warehouse className="h-3.5 w-3.5 text-[#0369A1]" />
+                                              <span className="text-xs font-bold text-[#1F2333]">{ruangan.nama}</span>
+                                              <span className="font-mono text-[10px] text-[#64748B]">{ruangan.kode}</span>
+                                            </div>
+                                            {ruangOcc && (
+                                              <span className="text-[11px] font-semibold text-[#475569]">
+                                                {ruangOcc.totalTerisi} / {ruangOcc.totalKapasitas} box (Tersedia {Math.max(0, ruangOcc.totalKapasitas - ruangOcc.totalTerisi)} box)
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          {ruangan.raks.length === 0 ? (
+                                            <p className="text-[11px] text-[#94A3B8] italic">Belum ada rak di ruangan ini.</p>
+                                          ) : (
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                              {ruangan.raks.map((rak) => {
+                                                const rakOcc = occupancyMap.get(rak.id)
+                                                const kapBoks = rak.kapasitas_boks || rakOcc?.totalKapasitas || 5
+                                                const rakBoxes = boksList
+                                                  .filter((b) => b.rak_id === rak.id)
+                                                  .sort((a, b) => Number(a.nomor_boks) - Number(b.nomor_boks))
+                                                const isExpanded = expandedCardRakIds.has(rak.id)
+                                                const totalSlots = Math.max(kapBoks, rakBoxes.length)
+
+                                                return (
+                                                  <div key={rak.id} className="rounded-xl border border-[#BAE6FD] bg-white overflow-hidden">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        setExpandedCardRakIds((prev) => {
+                                                          const next = new Set(prev)
+                                                          if (next.has(rak.id)) next.delete(rak.id)
+                                                          else next.add(rak.id)
+                                                          return next
+                                                        })
+                                                      }
+                                                      className="w-full p-3 flex items-center justify-between gap-2 text-left hover:bg-[#F0F9FF] transition-colors cursor-pointer"
+                                                    >
+                                                      <div className="min-w-0">
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                          <Archive className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
+                                                          <span className="text-xs font-bold text-[#1F2333] truncate">{rak.nama}</span>
+                                                          {rak.tingkatan_rak && (
+                                                            <span className="text-[10px] font-semibold text-[#0369A1] bg-[#E0F2FE] border border-[#BAE6FD] px-1.5 py-0.5 rounded">
+                                                              {rak.tingkatan_rak}
+                                                            </span>
+                                                          )}
+                                                          <span className="font-mono text-[10px] text-[#64748B]">{rak.kode}</span>
+                                                        </div>
+                                                        <p className="text-[11px] text-[#64748B] mt-0.5">
+                                                          {rakBoxes.length} / {kapBoks} box • Tersedia {Math.max(0, kapBoks - rakBoxes.length)} box
+                                                        </p>
+                                                      </div>
+                                                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] shrink-0">
+                                                        {isExpanded ? 'Tutup Box' : 'Lihat Box'}
+                                                        {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                                      </span>
+                                                    </button>
+
+                                                    {isExpanded && (
+                                                      <div className="border-t border-[#E0F2FE] bg-[#FAFBFD] p-3">
+                                                        <p className="text-[10px] font-semibold text-[#64748B] mb-2">
+                                                          Klik kotak Box untuk melihat daftar dokumen di dalamnya:
+                                                        </p>
+                                                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                                                          {Array.from({ length: totalSlots }).map((_, slotIdx) => {
+                                                            const boks = rakBoxes[slotIdx]
+                                                            const nomorLabel = boks ? boks.nomor_boks : String(slotIdx + 1).padStart(2, '0')
+                                                            if (!boks) {
+                                                              return (
+                                                                <div
+                                                                  key={`empty-${rak.id}-${slotIdx}`}
+                                                                  className="rounded-lg border border-dashed border-[#CBD5E1] bg-white p-2 text-center text-[10px] text-[#94A3B8]"
+                                                                >
+                                                                  <p className="font-mono font-bold">#{nomorLabel}</p>
+                                                                  <p className="mt-0.5">Kosong</p>
+                                                                </div>
+                                                              )
+                                                            }
+                                                            const terisi = boks.jumlah_lembar_terisi ?? 0
+                                                            const maks = boks.kapasitas_maks_lembar ?? 500
+                                                            const isPenuh = boks.status === 'Penuh' || terisi >= maks
+                                                            return (
+                                                              <button
+                                                                key={boks.id}
+                                                                type="button"
+                                                                onClick={() => handleOpenDetailBoks(boks)}
+                                                                className={`rounded-lg border p-2 text-center transition-all hover:shadow-xs cursor-pointer ${
+                                                                  isPenuh
+                                                                    ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
+                                                                    : terisi > 0
+                                                                      ? 'border-[#7DD3FC] bg-[#F0F9FF] text-[#0369A1] hover:bg-[#E0F2FE]'
+                                                                      : 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7]'
+                                                                }`}
+                                                                title={`BOX-${boks.nomor_boks}: ${terisi}/${maks} lembar. Klik untuk lihat isi dokumen.`}
+                                                              >
+                                                                <p className="font-mono text-[11px] font-bold">BOX-{boks.nomor_boks}</p>
+                                                                <p className="text-[10px] mt-0.5">{terisi}/{maks} lbr</p>
+                                                              </button>
+                                                            )
+                                                          })}
+                                                        </div>
+                                                      </div>
+                                                    )}
+                                                  </div>
+                                                )
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+                                      )
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })
+                        )}
+                      </div>
                     ) : (
                       /* ================================================================ */
                       /* MODE 2: TABEL HIERARKI DENGAN KURVA CABANG HALUS KURUNG KURAWAL */
                       /* ================================================================ */
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] uppercase border-b border-[#BAE6FD]">
-                          <tr>
-                            <th className="px-5 py-3">Nama / Hierarki</th>
-                            <th className="px-4 py-3 font-mono">Kode</th>
-                            <th className="px-4 py-3">Status</th>
-                            <th className="px-4 py-3">Kapasitas &amp; Okupansi</th>
-                            <th className="px-5 py-3 text-right">Tindakan</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#ECEEF5]">
-                          {visibleTreeRows.length === 0 ? (
-                            <tr>
-                              <td colSpan={5} className="py-8 text-center text-[#8A90A2]">
-                                Belum ada data hierarki lokasi.
-                              </td>
-                            </tr>
-                          ) : (
-                            visibleTreeRows.map((row) => {
-                              const isCollapsed = collapsedNodes.has(row.id)
-                              const isGudang =
-                                row.nama.toLowerCase().includes('gudang') ||
-                                row.kode === 'LOC-G-INAKTIF'
-                              const displayTingkat = isGudang ? 'Gudang' : row.tingkat
-                              const occ = occupancyMap.get(row.id)
+                      <div className="bg-white">
+                        {/* Pencarian & Reset Filter di dalam Tabel Lokasi */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 border-b border-[#ECEEF5] bg-[#FAFBFD]">
+                          <div className="relative flex-1">
+                            <Search className="h-3.5 w-3.5 text-[#94A3B8] absolute left-3 top-2.5" />
+                            <input
+                              type="text"
+                              value={lokasiSearch}
+                              onChange={(e) => setLokasiSearch(e.target.value)}
+                              placeholder="Cari nama lokasi atau kode lokasi..."
+                              className="w-full h-8.5 pl-8 pr-8 text-xs bg-white border border-[#DCE6F2] rounded-lg focus:outline-none focus:border-[#0284C7]"
+                            />
+                            {lokasiSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setLokasiSearch('')}
+                                className="absolute right-2.5 top-2 text-[#94A3B8] hover:text-[#1F2333]"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                          {(lokasiSearch || lokasiFilterTingkat !== 'semua' || lokasiFilterStatus !== 'semua') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLokasiSearch('')
+                                setLokasiFilterTingkat('semua')
+                                setLokasiFilterStatus('semua')
+                                setOpenLokasiFilter(null)
+                              }}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              Reset Filter ({filteredTableRows.length}/{treeRows.length})
+                            </button>
+                          )}
+                        </div>
 
-                              const isHighlighted = highlightedRakId === row.id
+                        <div className="max-h-[60vh] overflow-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 z-10 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] uppercase border-b border-[#BAE6FD] shadow-[0_1px_0_#BAE6FD]">
+                              <tr>
+                                <th className="w-12 px-3 py-3 text-center whitespace-nowrap">No</th>
+                                <th className="px-4 py-3 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    data-lokasi-filter-btn="true"
+                                    onClick={(e) => toggleLokasiFilter('tingkat', e)}
+                                    className="inline-flex items-center gap-1.5 hover:text-[#0284C7] cursor-pointer"
+                                    title="Filter tingkat lokasi"
+                                  >
+                                    <span>Nama / Hierarki</span>
+                                    <Filter className={`h-3 w-3 ${lokasiFilterTingkat !== 'semua' ? 'text-[#0284C7] fill-[#0284C7]/20' : 'text-[#94A3B8]'}`} />
+                                  </button>
+                                </th>
+                                <th className="px-4 py-3 font-mono whitespace-nowrap">Kode</th>
+                                <th className="px-4 py-3 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    data-lokasi-filter-btn="true"
+                                    onClick={(e) => toggleLokasiFilter('status', e)}
+                                    className="inline-flex items-center gap-1.5 hover:text-[#0284C7] cursor-pointer"
+                                    title="Filter status lokasi"
+                                  >
+                                    <span>Status</span>
+                                    <Filter className={`h-3 w-3 ${lokasiFilterStatus !== 'semua' ? 'text-[#0284C7] fill-[#0284C7]/20' : 'text-[#94A3B8]'}`} />
+                                  </button>
+                                </th>
+                                <th className="px-4 py-3 whitespace-nowrap">Kapasitas &amp; Okupansi</th>
+                                <th className="px-4 py-3 text-right whitespace-nowrap">Tindakan</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#ECEEF5]">
+                              {filteredTableRows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={6} className="py-8 text-center text-[#8A90A2]">
+                                    Belum ada data hierarki lokasi yang cocok.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredTableRows.map((row, rowIdx) => {
+                                  const isCollapsed = collapsedNodes.has(row.id)
+                                  const isGudang =
+                                    row.nama.toLowerCase().includes('gudang') ||
+                                    row.kode === 'LOC-G-INAKTIF'
+                                  const displayTingkat = isGudang ? 'Gudang' : row.tingkat
+                                  const occ = occupancyMap.get(row.id)
 
-                              return (
-                                <tr
-                                  key={row.id}
-                                  id={`rak-table-row-${row.id}`}
-                                  className={`transition-colors duration-300 ${
-                                    isHighlighted
-                                      ? 'bg-[#EAF5FD] ring-2 ring-[#1E3A5F]'
-                                      : 'hover:bg-[#F8FAFC]'
-                                  }`}
-                                >
-                                  {/* Nama / Hierarki dengan Desain Kurva Cabang Halus & Dropdown Collapsible */}
-                                  <td className="px-5 py-3.5 text-[#1F2333]">
+                                  const isHighlighted = highlightedRakId === row.id
+
+                                  return (
+                                    <tr
+                                      key={row.id}
+                                      id={`rak-table-row-${row.id}`}
+                                      className={`transition-colors duration-300 ${
+                                        isHighlighted
+                                          ? 'bg-[#EAF5FD] ring-2 ring-[#1E3A5F]'
+                                          : 'hover:bg-[#F8FAFC]'
+                                      }`}
+                                    >
+                                      <td className="px-3 py-3.5 text-center font-mono text-xs font-semibold text-[#64748B]">
+                                        {rowIdx + 1}
+                                      </td>
+                                      {/* Nama / Hierarki */}
+                                      <td className="px-4 py-3.5 whitespace-nowrap text-[#1F2333]">
                                     <div className="flex items-center gap-1.5">
                                       {/* Diagram Garis Percabangan Kurva Halus (Mindmap Bracket Curve) */}
                                       {row.level > 0 && (
