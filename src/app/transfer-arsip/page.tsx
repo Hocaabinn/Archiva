@@ -473,7 +473,7 @@ function TransferArsipContent() {
                 Transfer Dokumen
               </h1>
               <p className="text-xs sm:text-sm text-[#4B5163]">
-                Daftar dokumen Aktif yang mendekati atau telah melampaui masa retensi aktif 3 tahun. Centang berkas yang siap diserahkan fisik beserta Berita Acara resmi.
+                Memilih dokumen Aktif yang mendekati atau melewati masa retensi 3 tahun untuk dipindahkan ke Arsip Inaktif beserta Berita Acara resmi.
               </p>
             </div>
 
