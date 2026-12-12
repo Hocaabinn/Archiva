@@ -530,7 +530,7 @@ Tabel 2. Mapping Role (6 Role)
 | 3 | Atasan Arsip Aktif | — | ✓ (dokumen unitnya) | ✓ (approval) | — | Memberikan persetujuan akhir entri PIC Arsip Aktif unitnya, membatalkan dokumen Aktif, dan menyetujui hapus dokumen sensitif. Mengecualikan upload, pengeditan isi, dan pengelolaan user |
 | 4 | PIC Arsip Inaktif | ✓ | ✓ | ✓ | — | Mengelola arsip Inaktif, melayani peminjaman Inaktif, dan mengawasi kapasitas gudang Inaktif. Mengecualikan pengelolaan user |
 | 5 | Atasan Arsip Inaktif | — | ✓ | ✓ (approval) | — | Mengawasi penerimaan berkas Inaktif, kapasitas gudang Inaktif, dan proses lanjutan arsip setelah masa retensi aktif. Mengecualikan upload, pengeditan isi, dan pengelolaan user |
-| 6 | Staff | — | ✓ | — | — | Melihat dan mengunduh dokumen saja, mis. Staff Accounting. Tidak mengentri, mengedit, menghapus, atau menyetujui dokumen |
+| 6 | Staff | — | ✓ (arsip resmi) | — | — | Pengguna layanan arsip (mis. Staff Accounting). Melihat, mencari, dan mengunduh dokumen resmi (`Aktif` & `Inaktif`), serta mengajukan peminjaman & pengembalian berkas fisik. Tidak mengentri, mengedit, menghapus, atau menyetujui dokumen |
 
 Catatan penting: teman hanya punya 3 role sistem (Super Admin, Pegawai,
 Approver) plus kewenangan yang melekat pada jabatan. Kita punya 6 role
@@ -550,7 +550,19 @@ Tabel 3. Hak Akses terhadap Dokumen
 | PIC Arsip Inaktif | Semua dokumen Inaktif | Melayani peminjaman Inaktif dan mengelola gudang Inaktif |
 | Atasan Arsip Inaktif | Semua dokumen Inaktif | Mengawasi penerimaan berkas Inaktif dan kapasitas gudang Inaktif |
 | Superadmin | Semua dokumen | Mengelola akun dan master, mengeksekusi hapus setelah Atasan menyetujui |
-| Staff | Semua dokumen | Melihat dan mengunduh, tanpa mengubah |
+| Staff | Dokumen resmi (`Aktif` & `Inaktif`) | Melihat, mencari, mengunduh arsip digital, serta mengajukan peminjaman & pengembalian fisik tanpa mengubah data arsip |
+
+### 5.3 Konsep Navigasi & Ruang Lingkup Kerja Staff
+
+Untuk menghindari ambiguitas bagi pengguna umum (client) dan menjaga antarmuka tetap sederhana, peran **Staff** diposisikan sebagai **konsumen/pengguna layanan arsip** dengan **3 menu sidebar utama**:
+
+| Menu Sidebar | Rute | Fungsi Utama untuk Staff |
+| --- | --- | --- |
+| **Dashboard** | `/dashboard` | Ringkasan status peminjaman pribadi, pintasan pencarian cepat, dan daftar arsip resmi terbaru |
+| **Daftar Dokumen** | `/dokumen` | Katalog arsip resmi (`Aktif` & `Inaktif`) dengan pencarian Kode Arsip / No. PPL / Judul, filter kolom, pratinjau PDF, unduh PDF, dan tombol **Ajukan Pinjam Fisik** |
+| **Peminjaman Saya** | `/peminjaman-saya` | Memantau status pengajuan pinjam pribadi (`Diajukan` → `Disetujui` → `Dipinjam` → `Dikembalikan`), mengunduh **Berita Acara Penyerahan (PDF)**, dan menekan tombol **Ajukan Pengembalian** |
+
+Menu operasional kearsipan (Upload/Entri, Persetujuan, Serah Terima/Penyimpanan, Transfer Arsip, Verifikasi, Laporan Rekapitulasi, Master Lokasi & Box, Log Aktivitas Sistem, dan Pengaturan) **disembunyikan di UI dan ditolak di API** untuk peran Staff.
 
 ---
 
