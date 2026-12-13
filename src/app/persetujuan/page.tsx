@@ -437,8 +437,8 @@ function VerifikasiContent() {
           </div>
         </div>
 
-        {/* Peringatan Hak Akses jika bukan Atasan / Superadmin */}
-        {!canApprove && (
+        {/* Peringatan Hak Akses jika bukan Atasan / Superadmin (tampil hanya setelah loading selesai) */}
+        {!isLoading && !canApprove && (
           <div className="rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] p-4 text-[#D64545] text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
             <div>
