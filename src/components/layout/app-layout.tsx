@@ -79,18 +79,18 @@ const roleBadgeStyles: Record<UserRole, { icon: React.ComponentType<{ className?
 }
 
 /** Kartu identitas workspace + lencana peran aktif di sidebar. */
-function RoleCard({ role, roleTitle, compact = false, fotoUrl, onEditFoto }: { role: UserRole; roleTitle: string; compact?: boolean; fotoUrl?: string | null; onEditFoto?: () => void }) {
+function RoleCard({ role, roleTitle, compact = false, fotoUrl, initials = '', onEditFoto }: { role: UserRole; roleTitle: string; compact?: boolean; fotoUrl?: string | null; initials?: string; onEditFoto?: () => void }) {
   const style = roleBadgeStyles[role] || roleBadgeStyles.staff
   if (compact) {
     return (
       <div className="flex justify-center pt-4" title={`Arsip Instansi — ${roleTitle}`}>
-        <button type="button" onClick={onEditFoto} title="Ubah foto profil" className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4E8]"><RoleAvatar role={role} initials="" size={48} fotoUrl={fotoUrl} /></button>
+        <button type="button" onClick={onEditFoto} title="Ubah foto profil" className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4E8]"><RoleAvatar role={role} initials={initials} size={48} fotoUrl={fotoUrl} /></button>
       </div>
     )
   }
   return (
     <div className="flex items-center gap-3.5 rounded-xl border border-[#ECEEF5] bg-[#F8FBFE] p-3.5">
-      <button type="button" onClick={onEditFoto} title="Ubah foto profil" className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4E8]"><RoleAvatar role={role} initials="" size={56} fotoUrl={fotoUrl} /></button>
+      <button type="button" onClick={onEditFoto} title="Ubah foto profil" className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4E8]"><RoleAvatar role={role} initials={initials} size={56} fotoUrl={fotoUrl} /></button>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px] font-semibold leading-tight text-[#1F2333]">Arsip Instansi</p>
         <span
@@ -158,6 +158,8 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
     if (savedRole) setProfileRole(savedRole)
     const savedName = localStorage.getItem('archiva_user_name')
     if (savedName) setUserName(savedName)
+    const savedAvatar = localStorage.getItem('archiva_user_avatar')
+    if (savedAvatar) setFotoUrl(savedAvatar)
   }, [])
 
   useEffect(() => {
@@ -179,7 +181,14 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
             setUserName(name)
             // Query terpisah: kegagalan kolom foto tidak boleh memengaruhi pembacaan role.
             supabase.from('profiles').select('avatar_url').eq('id', user.id).single()
-              .then(({ data }) => setFotoUrl(data?.avatar_url || null), () => {})
+              .then(({ data }) => {
+                const url = data?.avatar_url || null
+                setFotoUrl(url)
+                if (typeof window !== 'undefined') {
+                  if (url) localStorage.setItem('archiva_user_avatar', url)
+                  else localStorage.removeItem('archiva_user_avatar')
+                }
+              }, () => {})
             if (typeof window !== 'undefined') {
               localStorage.setItem('archiva_user_role', role)
               localStorage.setItem('archiva_user_name', name)
@@ -217,6 +226,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
       if (typeof window !== 'undefined') {
         localStorage.removeItem('archiva_user_role')
         localStorage.removeItem('archiva_user_name')
+        localStorage.removeItem('archiva_user_avatar')
       }
       window.location.href = '/login'
     }
@@ -387,7 +397,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
               </div>
 
               <div className="px-4 pt-4 pb-3">
-                <RoleCard fotoUrl={fotoUrl} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} />
+                <RoleCard fotoUrl={fotoUrl} initials={getInitials(userName)} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} />
               </div>
 
               <nav className="px-3 pb-4 space-y-1 flex-1 overflow-y-auto overflow-x-hidden">
@@ -505,10 +515,10 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
 
           {/* Workspace / Peran aktif */}
           {isCollapsed ? (
-            <RoleCard fotoUrl={fotoUrl} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} compact />
+            <RoleCard fotoUrl={fotoUrl} initials={getInitials(userName)} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} compact />
           ) : (
             <div className="px-4 pt-4 pb-3">
-              <RoleCard fotoUrl={fotoUrl} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} />
+              <RoleCard fotoUrl={fotoUrl} initials={getInitials(userName)} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} />
             </div>
           )}
 
@@ -650,7 +660,13 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
           userName={userName}
           fotoUrl={fotoUrl}
           onClose={() => setFotoOpen(false)}
-          onChanged={setFotoUrl}
+          onChanged={(url) => {
+            setFotoUrl(url)
+            if (typeof window !== 'undefined') {
+              if (url) localStorage.setItem('archiva_user_avatar', url)
+              else localStorage.removeItem('archiva_user_avatar')
+            }
+          }}
         />
       )}
     </AppUserContext.Provider>
