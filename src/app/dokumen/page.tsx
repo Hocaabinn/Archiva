@@ -139,7 +139,7 @@ const roleHeaderConfig: Record<
   atasan_inaktif: {
     badge: 'ATASAN ARSIP INAKTIF',
     badgeClass: 'bg-[#F3E8FD] text-[#7E3FBF] border-[#E2CCF9]',
-    subtitle: 'Pengawasan penerimaan berkas inaktif dan monitoring kapasitas gudang inaktif',
+    subtitle: 'Memantau penerimaan berkas arsip Inaktif, mencatat penempatan berkas berdasarkan lokasi penyimpanan, dan mengawasi kapasitas gudang arsip Inaktif.',
   },
   staff: {
     badge: 'STAFF',
