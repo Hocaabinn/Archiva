@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react'
 import Link from 'next/link'
 import { useSearchParams, usePathname } from 'next/navigation'
-import { AppLayout } from '@/components/layout/app-layout'
+import { AppLayout, useAppUser } from '@/components/layout/app-layout'
 import { UserRole, PeminjamanStatus } from '@/types'
 import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
 import {
@@ -101,16 +101,23 @@ interface InactiveDocOption {
 }
 
 function PeminjamanContent() {
+  const { role: appUserRole } = useAppUser()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const preselectedDocId = searchParams.get('dokumen_id')
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff')
+  const [currentUserRole, setCurrentUserRole] = useState<UserRole>(appUserRole || 'staff')
+
+  useEffect(() => {
+    if (appUserRole) setCurrentUserRole(appUserRole)
+  }, [appUserRole])
+
   const [loans, setLoans] = useState<PeminjamanRow[]>([])
   const [inactiveDocs, setInactiveDocs] = useState<InactiveDocOption[]>([])
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const isStaffView = pathname.includes('peminjaman-saya') || (!loading && currentUserRole === 'staff')
 
   // Filter, Sort & Search State
   const [filterStatus, setFilterStatus] = useState<string>('semua')
@@ -885,12 +892,10 @@ function parseKodeArsip(kode?: string | null) {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <h1 className="text-2xl font-bold tracking-tight text-[#1F2333] sm:text-[28px]">
-                {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
-                  ? 'Peminjaman Arsip'
-                  : 'Peminjaman Dokumen Arsip'}
+                {isStaffView ? 'Peminjaman Arsip' : 'Peminjaman Dokumen Arsip'}
               </h1>
               <p className="mt-1 text-sm text-[#4B5163]">
-                {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
+                {isStaffView
                   ? 'Ajukan peminjaman berkas fisik arsip Aktif maupun Inaktif, pantau status persetujuan, unduh Berita Acara (PDF), dan ajukan pengembalian.'
                   : 'Mengajukan peminjaman arsip Aktif maupun Inaktif, memproses persetujuan Atasan, mencatat penyerahan berkas fisik beserta Berita Acara (PDF), dan memantau status pengembalian arsip.'}
               </p>
@@ -921,7 +926,7 @@ function parseKodeArsip(kode?: string | null) {
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
             {[
               {
-                label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Total Pengajuan Saya' : 'Total Peminjaman',
+                label: isStaffView ? 'Total Pengajuan Saya' : 'Total Peminjaman',
                 value: counts.semua,
                 color: 'text-[#1F2333]',
                 bar: 'bg-[#3BA4E8]',
