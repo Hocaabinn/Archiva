@@ -1421,7 +1421,7 @@ export default function MasterDataPage() {
                 <p className="text-xs text-[#6B7185] mt-0.5">
                   {isSuperadmin
                     ? 'Pengelolaan data template statis: Master Organisasi dan Master Kategori Dokumen.'
-                    : 'Pengelolaan operasional struktur Gedung > Ruangan > Rak & Box (penambahan lokasi baru oleh PIC memerlukan persetujuan Atasan).'}
+                    : 'Mengelola struktur penyimpanan arsip berdasarkan gedung, ruangan, rak, dan boks serta memproses persetujuan Atasan atas penambahan lokasi baru yang diajukan PIC.'}
                 </p>
               </div>
             </div>
@@ -1957,19 +1957,18 @@ export default function MasterDataPage() {
                               const totalRuangans = ruangans.length
                               const isGedungCollapsed = collapsedDiagramNodes.has(gedung.id)
 
-                              // Hitung tinggi kumulatif ruangan (memperhatikan rak di dalamnya)
+                              // Hitung tinggi masing-masing ruangan (memperhatikan rak di dalamnya) agar titik kurva pas di tengah pill
+                              const ruangHeights = ruangans.map((r) => {
+                                const isRCollapsed = collapsedDiagramNodes.has(r.id)
+                                const raksCount = r.raks?.length || 0
+                                return isRCollapsed || raksCount === 0 ? 38 : Math.max(raksCount * 32 - 6, 38)
+                              })
                               const calculatedHeightRuangans = isGedungCollapsed
                                 ? 0
                                 : Math.max(
-                                    ruangans.reduce((acc, r) => {
-                                      const isRCollapsed = collapsedDiagramNodes.has(r.id)
-                                      const raksCount = r.raks?.length || 0
-                                      const rHeight =
-                                        isRCollapsed || raksCount === 0
-                                          ? 38
-                                          : Math.max(raksCount * 30, 38)
-                                      return acc + rHeight + 10
-                                    }, 0),
+                                    8 +
+                                      ruangHeights.reduce((acc, h) => acc + h, 0) +
+                                      Math.max(0, ruangans.length - 1) * 10,
                                     50
                                   )
 
@@ -2113,11 +2112,14 @@ export default function MasterDataPage() {
                                             >
                                               {ruangans.map((_, idx) => {
                                                 const yMid = calculatedHeightRuangans / 2
+                                                let yCursor = 4
+                                                for (let k = 0; k < idx; k++) {
+                                                  yCursor += (ruangHeights[k] || 38) + 10
+                                                }
                                                 const yChild =
                                                   totalRuangans === 1
                                                     ? yMid
-                                                    : (idx + 0.5) *
-                                                      (calculatedHeightRuangans / totalRuangans)
+                                                    : yCursor + (ruangHeights[idx] || 38) / 2
                                                 return (
                                                   <g key={idx}>
                                                     {/* Kurva kurung kurawal halus */}
