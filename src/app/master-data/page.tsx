@@ -233,6 +233,13 @@ export default function MasterDataPage() {
   // Mode Tampilan Hierarki Lokasi: 'tabel' atau 'diagram' (diagram percabangan kurva kurung kurawal)
   const [lokasiViewMode, setLokasiViewMode] = useState<'tabel' | 'diagram' | 'card'>('tabel')
   const [expandedCardRakIds, setExpandedCardRakIds] = useState<Set<string>>(() => new Set())
+  const [cardSearch, setCardSearch] = useState('')
+  const [cardGedungFilter, setCardGedungFilter] = useState<string>('semua')
+  const [cardRuanganFilter, setCardRuanganFilter] = useState<string>('semua')
+  const [cardKapasitasFilter, setCardKapasitasFilter] = useState<'semua' | 'tersedia' | 'terisi' | 'penuh'>('semua')
+  const [cardGedungPage, setCardGedungPage] = useState(1)
+  const [cardRuanganPages, setCardRuanganPages] = useState<Record<string, number>>({})
+  const [cardRakPages, setCardRakPages] = useState<Record<string, number>>({})
   const [lokasiSearch, setLokasiSearch] = useState('')
   const [lokasiFilterTingkat, setLokasiFilterTingkat] = useState<'semua' | 'Gedung' | 'Ruangan' | 'Rak'>('semua')
   const [lokasiFilterStatus, setLokasiFilterStatus] = useState<'semua' | 'Aktif' | 'menunggu' | 'Nonaktif' | 'ditolak'>('semua')
@@ -2318,160 +2325,423 @@ export default function MasterDataPage() {
                       /* ================================================================ */
                       /* MODE CARD DENAH: GEDUNG -> RUANGAN -> RAK -> BOX BERNOMOR -> ISI */
                       /* ================================================================ */
-                      <div className="p-4 sm:p-5 bg-[#FAFBFD] space-y-5">
-                        {nestedLokasiTree.length === 0 ? (
-                          <p className="py-10 text-center text-xs text-[#6B7185]">
-                            Belum ada data lokasi yang terdaftar.
-                          </p>
-                        ) : (
-                          nestedLokasiTree.map((gedung) => {
-                            const gedungOcc = occupancyMap.get(gedung.id)
-                            return (
-                              <div key={gedung.id} className="rounded-xl border border-[#DCE6F2] bg-white p-4 space-y-4 shadow-2xs">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-2.5">
-                                  <div className="flex items-center gap-2">
-                                    <Building2 className="h-4 w-4 text-[#0284C7]" />
-                                    <span className="text-sm font-bold text-[#1F2333]">{gedung.nama}</span>
-                                    <span className="font-mono text-[11px] text-[#64748B] bg-[#F1F5F9] px-2 py-0.5 rounded">
-                                      {gedung.kode}
-                                    </span>
-                                  </div>
-                                  {gedungOcc && (
-                                    <span className="text-xs font-semibold text-[#0284C7]">
-                                      {gedungOcc.totalTerisi} / {gedungOcc.totalKapasitas} box • Tersedia {Math.max(0, gedungOcc.totalKapasitas - gedungOcc.totalTerisi)} box
-                                    </span>
-                                  )}
-                                </div>
+                      (() => {
+                        const CARD_GEDUNG_PAGE_SIZE = 3
+                        const CARD_RUANGAN_PAGE_SIZE = 4
+                        const CARD_RAK_PAGE_SIZE = 6
+                        const q = cardSearch.trim().toLowerCase()
 
-                                {gedung.ruangans.length === 0 ? (
-                                  <p className="text-xs text-[#94A3B8] italic">Belum ada ruangan di gedung ini.</p>
-                                ) : (
-                                  <div className="space-y-3">
-                                    {gedung.ruangans.map((ruangan) => {
-                                      const ruangOcc = occupancyMap.get(ruangan.id)
-                                      return (
-                                        <div key={ruangan.id} className="rounded-lg border border-[#ECEEF5] bg-[#F8FAFC] p-3.5 space-y-3">
-                                          <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2">
-                                              <Warehouse className="h-3.5 w-3.5 text-[#0369A1]" />
-                                              <span className="text-xs font-bold text-[#1F2333]">{ruangan.nama}</span>
-                                              <span className="font-mono text-[10px] text-[#64748B]">{ruangan.kode}</span>
-                                            </div>
-                                            {ruangOcc && (
-                                              <span className="text-[11px] font-semibold text-[#475569]">
-                                                {ruangOcc.totalTerisi} / {ruangOcc.totalKapasitas} box (Tersedia {Math.max(0, ruangOcc.totalKapasitas - ruangOcc.totalTerisi)} box)
-                                              </span>
-                                            )}
-                                          </div>
+                        const ruanganFilterOpts =
+                          cardGedungFilter === 'semua'
+                            ? nestedLokasiTree.flatMap((g) => g.ruangans)
+                            : (nestedLokasiTree.find((g) => g.id === cardGedungFilter)?.ruangans ?? [])
 
-                                          {ruangan.raks.length === 0 ? (
-                                            <p className="text-[11px] text-[#94A3B8] italic">Belum ada rak di ruangan ini.</p>
-                                          ) : (
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                              {ruangan.raks.map((rak) => {
-                                                const rakOcc = occupancyMap.get(rak.id)
-                                                const kapBoks = rak.kapasitas_boks || rakOcc?.totalKapasitas || 5
-                                                const rakBoxes = boksList
-                                                  .filter((b) => b.rak_id === rak.id)
-                                                  .sort((a, b) => Number(a.nomor_boks) - Number(b.nomor_boks))
-                                                const isExpanded = expandedCardRakIds.has(rak.id)
-                                                const totalSlots = Math.max(kapBoks, rakBoxes.length)
+                        const filteredGedungs = nestedLokasiTree
+                          .filter((g) => cardGedungFilter === 'semua' || g.id === cardGedungFilter)
+                          .map((gedung) => {
+                            const gedungMatch =
+                              !q ||
+                              gedung.nama.toLowerCase().includes(q) ||
+                              gedung.kode.toLowerCase().includes(q)
 
-                                                return (
-                                                  <div key={rak.id} className="rounded-xl border border-[#BAE6FD] bg-white overflow-hidden">
-                                                    <button
-                                                      type="button"
-                                                      onClick={() =>
-                                                        setExpandedCardRakIds((prev) => {
-                                                          const next = new Set(prev)
-                                                          if (next.has(rak.id)) next.delete(rak.id)
-                                                          else next.add(rak.id)
-                                                          return next
-                                                        })
-                                                      }
-                                                      className="w-full p-3 flex items-center justify-between gap-2 text-left hover:bg-[#F0F9FF] transition-colors cursor-pointer"
-                                                    >
-                                                      <div className="min-w-0">
-                                                        <div className="flex items-center gap-2 flex-wrap">
-                                                          <Archive className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
-                                                          <span className="text-xs font-bold text-[#1F2333] truncate">{rak.nama}</span>
-                                                          {rak.tingkatan_rak && (
-                                                            <span className="text-[10px] font-semibold text-[#0369A1] bg-[#E0F2FE] border border-[#BAE6FD] px-1.5 py-0.5 rounded">
-                                                              {rak.tingkatan_rak}
-                                                            </span>
-                                                          )}
-                                                          <span className="font-mono text-[10px] text-[#64748B]">{rak.kode}</span>
-                                                        </div>
-                                                        <p className="text-[11px] text-[#64748B] mt-0.5">
-                                                          {rakBoxes.length} / {kapBoks} box • Tersedia {Math.max(0, kapBoks - rakBoxes.length)} box
-                                                        </p>
-                                                      </div>
-                                                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] shrink-0">
-                                                        {isExpanded ? 'Tutup Box' : 'Lihat Box'}
-                                                        {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                                                      </span>
-                                                    </button>
+                            const filteredRuangans = gedung.ruangans
+                              .filter((r) => cardRuanganFilter === 'semua' || r.id === cardRuanganFilter)
+                              .map((ruangan) => {
+                                const ruangMatch =
+                                  gedungMatch ||
+                                  ruangan.nama.toLowerCase().includes(q) ||
+                                  ruangan.kode.toLowerCase().includes(q)
 
-                                                    {isExpanded && (
-                                                      <div className="border-t border-[#E0F2FE] bg-[#FAFBFD] p-3">
-                                                        <p className="text-[10px] font-semibold text-[#64748B] mb-2">
-                                                          Klik kotak Box untuk melihat daftar dokumen di dalamnya:
-                                                        </p>
-                                                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                                                          {Array.from({ length: totalSlots }).map((_, slotIdx) => {
-                                                            const boks = rakBoxes[slotIdx]
-                                                            const nomorLabel = boks ? boks.nomor_boks : String(slotIdx + 1).padStart(2, '0')
-                                                            if (!boks) {
-                                                              return (
-                                                                <div
-                                                                  key={`empty-${rak.id}-${slotIdx}`}
-                                                                  className="rounded-lg border border-dashed border-[#CBD5E1] bg-white p-2 text-center text-[10px] text-[#94A3B8]"
-                                                                >
-                                                                  <p className="font-mono font-bold">#{nomorLabel}</p>
-                                                                  <p className="mt-0.5">Kosong</p>
-                                                                </div>
-                                                              )
-                                                            }
-                                                            const terisi = boks.jumlah_lembar_terisi ?? 0
-                                                            const maks = boks.kapasitas_maks_lembar ?? 500
-                                                            const isPenuh = boks.status === 'Penuh' || terisi >= maks
-                                                            return (
-                                                              <button
-                                                                key={boks.id}
-                                                                type="button"
-                                                                onClick={() => handleOpenDetailBoks(boks)}
-                                                                className={`rounded-lg border p-2 text-center transition-all hover:shadow-xs cursor-pointer ${
-                                                                  isPenuh
-                                                                    ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
-                                                                    : terisi > 0
-                                                                      ? 'border-[#7DD3FC] bg-[#F0F9FF] text-[#0369A1] hover:bg-[#E0F2FE]'
-                                                                      : 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7]'
-                                                                }`}
-                                                                title={`BOX-${boks.nomor_boks}: ${terisi}/${maks} lembar. Klik untuk lihat isi dokumen.`}
-                                                              >
-                                                                <p className="font-mono text-[11px] font-bold">BOX-{boks.nomor_boks}</p>
-                                                                <p className="text-[10px] mt-0.5">{terisi}/{maks} lbr</p>
-                                                              </button>
-                                                            )
-                                                          })}
-                                                        </div>
-                                                      </div>
-                                                    )}
-                                                  </div>
-                                                )
-                                              })}
-                                            </div>
-                                          )}
-                                        </div>
-                                      )
-                                    })}
-                                  </div>
+                                const filteredRaks = ruangan.raks.filter((rak) => {
+                                  const rakMatch =
+                                    ruangMatch ||
+                                    rak.nama.toLowerCase().includes(q) ||
+                                    rak.kode.toLowerCase().includes(q)
+                                  if (!rakMatch) return false
+
+                                  if (cardKapasitasFilter === 'semua') return true
+                                  const rakOcc = occupancyMap.get(rak.id)
+                                  const kapBoks = rak.kapasitas_boks || rakOcc?.totalKapasitas || 5
+                                  const terisi = boksList.filter((b) => b.rak_id === rak.id).length
+                                  if (cardKapasitasFilter === 'tersedia') return terisi < kapBoks
+                                  if (cardKapasitasFilter === 'terisi') return terisi > 0 && terisi < kapBoks
+                                  if (cardKapasitasFilter === 'penuh') return terisi >= kapBoks
+                                  return true
+                                })
+
+                                return { ...ruangan, raks: filteredRaks }
+                              })
+                              .filter((r) => r.raks.length > 0 || (!q && cardKapasitasFilter === 'semua'))
+
+                            return { ...gedung, ruangans: filteredRuangans }
+                          })
+                          .filter((g) => g.ruangans.length > 0 || (!q && cardRuanganFilter === 'semua' && cardKapasitasFilter === 'semua'))
+
+                        const totalGedungPages = Math.max(1, Math.ceil(filteredGedungs.length / CARD_GEDUNG_PAGE_SIZE))
+                        const safeGedungPage = Math.min(cardGedungPage, totalGedungPages)
+                        const pagedGedungs = filteredGedungs.slice(
+                          (safeGedungPage - 1) * CARD_GEDUNG_PAGE_SIZE,
+                          safeGedungPage * CARD_GEDUNG_PAGE_SIZE
+                        )
+
+                        const hasCardFilter =
+                          cardSearch.trim() !== '' ||
+                          cardGedungFilter !== 'semua' ||
+                          cardRuanganFilter !== 'semua' ||
+                          cardKapasitasFilter !== 'semua'
+
+                        return (
+                          <div className="p-4 sm:p-5 bg-[#FAFBFD] space-y-4">
+                            {/* Bar Filter Mode Card */}
+                            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 rounded-xl border border-[#DCE6F2] bg-white p-3">
+                              <div className="relative flex-1 min-w-[200px]">
+                                <Search className="h-3.5 w-3.5 text-[#94A3B8] absolute left-3 top-2.5" />
+                                <input
+                                  type="text"
+                                  value={cardSearch}
+                                  onChange={(e) => {
+                                    setCardSearch(e.target.value)
+                                    setCardGedungPage(1)
+                                    setCardRuanganPages({})
+                                    setCardRakPages({})
+                                  }}
+                                  placeholder="Cari gedung, ruangan, rak, atau kode..."
+                                  className="w-full h-8.5 pl-8 pr-3 text-xs bg-[#FAFBFD] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#0284C7]"
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                  value={cardGedungFilter}
+                                  onChange={(e) => {
+                                    setCardGedungFilter(e.target.value)
+                                    setCardRuanganFilter('semua')
+                                    setCardGedungPage(1)
+                                    setCardRuanganPages({})
+                                    setCardRakPages({})
+                                  }}
+                                  className="h-8.5 px-2.5 text-xs bg-white border border-[#CBD7E3] rounded-lg text-[#1F2333]"
+                                >
+                                  <option value="semua">Semua Gedung</option>
+                                  {nestedLokasiTree.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                      {g.nama}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={cardRuanganFilter}
+                                  onChange={(e) => {
+                                    setCardRuanganFilter(e.target.value)
+                                    setCardGedungPage(1)
+                                    setCardRuanganPages({})
+                                    setCardRakPages({})
+                                  }}
+                                  className="h-8.5 px-2.5 text-xs bg-white border border-[#CBD7E3] rounded-lg text-[#1F2333]"
+                                >
+                                  <option value="semua">Semua Ruangan</option>
+                                  {ruanganFilterOpts.map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      {r.nama}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  value={cardKapasitasFilter}
+                                  onChange={(e) => {
+                                    setCardKapasitasFilter(e.target.value as 'semua' | 'tersedia' | 'terisi' | 'penuh')
+                                    setCardGedungPage(1)
+                                    setCardRuanganPages({})
+                                    setCardRakPages({})
+                                  }}
+                                  className="h-8.5 px-2.5 text-xs bg-white border border-[#CBD7E3] rounded-lg text-[#1F2333]"
+                                >
+                                  <option value="semua">Semua Kapasitas</option>
+                                  <option value="tersedia">Masih Tersedia</option>
+                                  <option value="terisi">Terisi Sebagian</option>
+                                  <option value="penuh">Sudah Penuh</option>
+                                </select>
+                                {hasCardFilter && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCardSearch('')
+                                      setCardGedungFilter('semua')
+                                      setCardRuanganFilter('semua')
+                                      setCardKapasitasFilter('semua')
+                                      setCardGedungPage(1)
+                                      setCardRuanganPages({})
+                                      setCardRakPages({})
+                                    }}
+                                    className="h-8.5 px-3 text-xs font-semibold text-[#475569] bg-[#F1F5F9] hover:bg-[#E2E8F0] rounded-lg cursor-pointer"
+                                  >
+                                    Reset
+                                  </button>
                                 )}
                               </div>
-                            )
-                          })
-                        )}
-                      </div>
+                            </div>
+
+                            {pagedGedungs.length === 0 ? (
+                              <p className="py-10 text-center text-xs text-[#6B7185]">
+                                Tidak ada lokasi yang sesuai dengan filter saat ini.
+                              </p>
+                            ) : (
+                              pagedGedungs.map((gedung) => {
+                                const gedungOcc = occupancyMap.get(gedung.id)
+                                const totalRuanganPages = Math.max(1, Math.ceil(gedung.ruangans.length / CARD_RUANGAN_PAGE_SIZE))
+                                const curRuanganPage = Math.min(cardRuanganPages[gedung.id] || 1, totalRuanganPages)
+                                const pagedRuangans = gedung.ruangans.slice(
+                                  (curRuanganPage - 1) * CARD_RUANGAN_PAGE_SIZE,
+                                  curRuanganPage * CARD_RUANGAN_PAGE_SIZE
+                                )
+
+                                return (
+                                  <div key={gedung.id} className="rounded-xl border border-[#DCE6F2] bg-white p-4 space-y-4 shadow-2xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-2.5">
+                                      <div className="flex items-center gap-2">
+                                        <Building2 className="h-4 w-4 text-[#0284C7]" />
+                                        <span className="text-sm font-bold text-[#1F2333]">{gedung.nama}</span>
+                                        <span className="font-mono text-[11px] text-[#64748B] bg-[#F1F5F9] px-2 py-0.5 rounded">
+                                          {gedung.kode}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {gedungOcc && (
+                                          <span className="text-xs font-semibold text-[#0284C7]">
+                                            {gedungOcc.totalTerisi} / {gedungOcc.totalKapasitas} box • Tersedia {Math.max(0, gedungOcc.totalKapasitas - gedungOcc.totalTerisi)} box
+                                          </span>
+                                        )}
+                                        {totalRuanganPages > 1 && (
+                                          <div className="inline-flex items-center gap-1.5 pl-2 border-l border-[#CBD7E3]">
+                                            <button
+                                              type="button"
+                                              disabled={curRuanganPage <= 1}
+                                              onClick={() =>
+                                                setCardRuanganPages((prev) => ({ ...prev, [gedung.id]: Math.max(1, curRuanganPage - 1) }))
+                                              }
+                                              className="rounded-md border border-[#CBD7E3] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+                                            >
+                                              Sebelumnya
+                                            </button>
+                                            <span className="text-[11px] font-mono text-[#64748B]">
+                                              {curRuanganPage}/{totalRuanganPages}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              disabled={curRuanganPage >= totalRuanganPages}
+                                              onClick={() =>
+                                                setCardRuanganPages((prev) => ({
+                                                  ...prev,
+                                                  [gedung.id]: Math.min(totalRuanganPages, curRuanganPage + 1),
+                                                }))
+                                              }
+                                              className="rounded-md border border-[#CBD7E3] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+                                            >
+                                              Berikutnya
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {pagedRuangans.length === 0 ? (
+                                      <p className="text-xs text-[#94A3B8] italic">Belum ada ruangan di gedung ini.</p>
+                                    ) : (
+                                      <div className="space-y-3">
+                                        {pagedRuangans.map((ruangan) => {
+                                          const ruangOcc = occupancyMap.get(ruangan.id)
+                                          const totalRakPages = Math.max(1, Math.ceil(ruangan.raks.length / CARD_RAK_PAGE_SIZE))
+                                          const curRakPage = Math.min(cardRakPages[ruangan.id] || 1, totalRakPages)
+                                          const pagedRaks = ruangan.raks.slice(
+                                            (curRakPage - 1) * CARD_RAK_PAGE_SIZE,
+                                            curRakPage * CARD_RAK_PAGE_SIZE
+                                          )
+
+                                          return (
+                                            <div key={ruangan.id} className="rounded-lg border border-[#ECEEF5] bg-[#F8FAFC] p-3.5 space-y-3">
+                                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                  <Warehouse className="h-3.5 w-3.5 text-[#0369A1]" />
+                                                  <span className="text-xs font-bold text-[#1F2333]">{ruangan.nama}</span>
+                                                  <span className="font-mono text-[10px] text-[#64748B]">{ruangan.kode}</span>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                  {ruangOcc && (
+                                                    <span className="text-[11px] font-semibold text-[#475569]">
+                                                      {ruangOcc.totalTerisi} / {ruangOcc.totalKapasitas} box (Tersedia {Math.max(0, ruangOcc.totalKapasitas - ruangOcc.totalTerisi)} box)
+                                                    </span>
+                                                  )}
+                                                  {totalRakPages > 1 && (
+                                                    <div className="inline-flex items-center gap-1.5 pl-2 border-l border-[#CBD7E3]">
+                                                      <button
+                                                        type="button"
+                                                        disabled={curRakPage <= 1}
+                                                        onClick={() =>
+                                                          setCardRakPages((prev) => ({ ...prev, [ruangan.id]: Math.max(1, curRakPage - 1) }))
+                                                        }
+                                                        className="rounded-md border border-[#CBD7E3] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+                                                      >
+                                                        Sebelumnya
+                                                      </button>
+                                                      <span className="text-[11px] font-mono text-[#64748B]">
+                                                        {curRakPage}/{totalRakPages}
+                                                      </span>
+                                                      <button
+                                                        type="button"
+                                                        disabled={curRakPage >= totalRakPages}
+                                                        onClick={() =>
+                                                          setCardRakPages((prev) => ({
+                                                            ...prev,
+                                                            [ruangan.id]: Math.min(totalRakPages, curRakPage + 1),
+                                                          }))
+                                                        }
+                                                        className="rounded-md border border-[#CBD7E3] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+                                                      >
+                                                        Berikutnya
+                                                      </button>
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              </div>
+
+                                              {pagedRaks.length === 0 ? (
+                                                <p className="text-[11px] text-[#94A3B8] italic">Belum ada rak di ruangan ini.</p>
+                                              ) : (
+                                                <>
+                                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                    {pagedRaks.map((rak) => {
+                                                      const rakOcc = occupancyMap.get(rak.id)
+                                                      const kapBoks = rak.kapasitas_boks || rakOcc?.totalKapasitas || 5
+                                                      const rakBoxes = boksList
+                                                        .filter((b) => b.rak_id === rak.id)
+                                                        .sort((a, b) => Number(a.nomor_boks) - Number(b.nomor_boks))
+                                                      const isExpanded = expandedCardRakIds.has(rak.id)
+                                                      const totalSlots = Math.max(kapBoks, rakBoxes.length)
+
+                                                      return (
+                                                        <div key={rak.id} className="rounded-xl border border-[#BAE6FD] bg-white overflow-hidden">
+                                                          <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                              setExpandedCardRakIds((prev) => {
+                                                                const next = new Set(prev)
+                                                                if (next.has(rak.id)) next.delete(rak.id)
+                                                                else next.add(rak.id)
+                                                                return next
+                                                              })
+                                                            }
+                                                            className="w-full p-3 flex items-center justify-between gap-2 text-left hover:bg-[#F0F9FF] transition-colors cursor-pointer"
+                                                          >
+                                                            <div className="min-w-0">
+                                                              <div className="flex items-center gap-2 flex-wrap">
+                                                                <Archive className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
+                                                                <span className="text-xs font-bold text-[#1F2333] truncate">{rak.nama}</span>
+                                                                {rak.tingkatan_rak && (
+                                                                  <span className="text-[10px] font-semibold text-[#0369A1] bg-[#E0F2FE] border border-[#BAE6FD] px-1.5 py-0.5 rounded">
+                                                                    {rak.tingkatan_rak}
+                                                                  </span>
+                                                                )}
+                                                                <span className="font-mono text-[10px] text-[#64748B]">{rak.kode}</span>
+                                                              </div>
+                                                              <p className="text-[11px] text-[#64748B] mt-0.5">
+                                                                {rakBoxes.length} / {kapBoks} box • Tersedia {Math.max(0, kapBoks - rakBoxes.length)} box
+                                                              </p>
+                                                            </div>
+                                                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] shrink-0">
+                                                              {isExpanded ? 'Tutup Box' : 'Lihat Box'}
+                                                              {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                                            </span>
+                                                          </button>
+
+                                                          {isExpanded && (
+                                                            <div className="border-t border-[#E0F2FE] bg-[#FAFBFD] p-3">
+                                                              <p className="text-[10px] font-semibold text-[#64748B] mb-2">
+                                                                Klik kotak Box untuk melihat daftar dokumen di dalamnya:
+                                                              </p>
+                                                              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                                                                {Array.from({ length: totalSlots }).map((_, slotIdx) => {
+                                                                  const boks = rakBoxes[slotIdx]
+                                                                  const nomorLabel = boks ? boks.nomor_boks : String(slotIdx + 1).padStart(2, '0')
+                                                                  if (!boks) {
+                                                                    return (
+                                                                      <div
+                                                                        key={`empty-${rak.id}-${slotIdx}`}
+                                                                        className="rounded-lg border border-dashed border-[#CBD5E1] bg-white p-2 text-center text-[10px] text-[#94A3B8]"
+                                                                      >
+                                                                        <p className="font-mono font-bold">#{nomorLabel}</p>
+                                                                        <p className="mt-0.5">Kosong</p>
+                                                                      </div>
+                                                                    )
+                                                                  }
+                                                                  const terisi = boks.jumlah_lembar_terisi ?? 0
+                                                                  const maks = boks.kapasitas_maks_lembar ?? 500
+                                                                  const isPenuh = boks.status === 'Penuh' || terisi >= maks
+                                                                  return (
+                                                                    <button
+                                                                      key={boks.id}
+                                                                      type="button"
+                                                                      onClick={() => handleOpenDetailBoks(boks)}
+                                                                      className={`rounded-lg border p-2 text-center transition-all hover:shadow-xs cursor-pointer ${
+                                                                        isPenuh
+                                                                          ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
+                                                                          : terisi > 0
+                                                                            ? 'border-[#7DD3FC] bg-[#F0F9FF] text-[#0369A1] hover:bg-[#E0F2FE]'
+                                                                            : 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7]'
+                                                                      }`}
+                                                                      title={`BOX-${boks.nomor_boks}: ${terisi}/${maks} lembar. Klik untuk lihat isi dokumen.`}
+                                                                    >
+                                                                      <p className="font-mono text-[11px] font-bold">BOX-{boks.nomor_boks}</p>
+                                                                      <p className="text-[10px] mt-0.5">{terisi}/{maks} lbr</p>
+                                                                    </button>
+                                                                  )
+                                                                })}
+                                                              </div>
+                                                            </div>
+                                                          )}
+                                                        </div>
+                                                      )
+                                                    })}
+                                                  </div>
+                                                </>
+                                              )}
+                                            </div>
+                                          )
+                                        })}
+
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })
+                            )}
+
+                            {totalGedungPages > 1 && (
+                              <div className="flex items-center justify-between rounded-xl border border-[#DCE6F2] bg-white px-4 py-2.5 text-xs text-[#64748B]">
+                                <span>
+                                  Gedung Halaman <strong className="text-[#1F2333]">{safeGedungPage}</strong> dari {totalGedungPages} ({filteredGedungs.length} gedung)
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={safeGedungPage <= 1}
+                                    onClick={() => setCardGedungPage((p) => Math.max(1, p - 1))}
+                                    className="rounded-lg border border-[#CBD7E3] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+                                  >
+                                    Sebelumnya
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={safeGedungPage >= totalGedungPages}
+                                    onClick={() => setCardGedungPage((p) => Math.min(totalGedungPages, p + 1))}
+                                    className="rounded-lg border border-[#CBD7E3] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] disabled:opacity-40 cursor-pointer"
+                                  >
+                                    Berikutnya
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })()
                     ) : (
                       /* ================================================================ */
                       /* MODE 2: TABEL HIERARKI DENGAN KURVA CABANG HALUS KURUNG KURAWAL */
