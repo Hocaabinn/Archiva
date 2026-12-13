@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { User } from 'lucide-react'
 import { UserRole } from '@/types'
 
 /** Warna cincin + cahaya per role (selaras dengan lencana peran di sidebar). */
@@ -28,7 +29,25 @@ interface RoleAvatarProps {
 export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarProps) {
   const [gagal, setGagal] = useState(false)
   const [siap, setSiap] = useState(false)
+  const [imgGagal, setImgGagal] = useState(false)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   const warna = ringColor[role] || ringColor.staff
+
+  useEffect(() => {
+    setImgGagal(false)
+  }, [fotoUrl])
+
+  useEffect(() => {
+    setGagal(false)
+    const v = videoRef.current
+    if (v && v.readyState >= 2) {
+      setSiap(true)
+    } else {
+      setSiap(false)
+    }
+  }, [role])
+
+  const showCustomFoto = Boolean(fotoUrl) && !imgGagal
 
   return (
     <div
@@ -39,11 +58,17 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
       {/* cahaya lembut berdenyut di belakang */}
       <span className="role-avatar-glow absolute -inset-1 rounded-full" aria-hidden />
       <div className="relative h-full w-full overflow-hidden rounded-full bg-white ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-white shadow-sm transition-transform duration-300 ease-out group-hover:scale-110">
-        {fotoUrl ? (
+        {showCustomFoto ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={fotoUrl} alt="Foto profil" className="absolute inset-0 h-full w-full object-cover" />
+          <img
+            src={fotoUrl!}
+            alt="Foto profil"
+            onError={() => setImgGagal(true)}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
         ) : !gagal && (
           <video
+            ref={videoRef}
             key={role}
             src={`/pic/profile/${role}.mp4`}
             autoPlay
@@ -53,16 +78,17 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
             preload="auto"
             aria-hidden
             onLoadedData={() => setSiap(true)}
+            onCanPlay={() => setSiap(true)}
             onError={() => setGagal(true)}
             className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${siap ? 'opacity-100' : 'opacity-0'}`}
           />
         )}
-        {!fotoUrl && (!siap || gagal) && (
+        {!showCustomFoto && (!siap || gagal) && (
           <span
             className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-white"
             style={{ background: warna }}
           >
-            {initials || '?'}
+            {initials && initials !== '?' ? initials : <User className="h-1/2 w-1/2" aria-hidden />}
           </span>
         )}
       </div>
