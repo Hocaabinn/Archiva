@@ -185,7 +185,7 @@ export function DocumentQR({
     >
       <div>
         <span className="font-sans text-sm text-[#0284C7] block font-semibold">
-          Label QR Code
+          Kode QR Dokumen
         </span>
         <span className="text-xs text-[#64748B] mt-0.5 block">
           Tempelkan pada Map Berkas
@@ -215,7 +215,7 @@ export function DocumentQR({
       </div>
 
       <div className="text-[11px] text-[#64748B] leading-relaxed max-w-[240px]">
-        <span>Format SIG: TAHUN_PERUSAHAAN_PPL_DOCVOUCHER. Dipindai saat serah terima.</span>
+        <span>Kode QR Dokumen (Tahun · Kode Perusahaan · No. Payment · Doc Voucher). Dipindai saat serah terima.</span>
       </div>
 
       {showActions && (
@@ -224,17 +224,17 @@ export function DocumentQR({
             type="button"
             onClick={handleCopyCode}
             className="w-full py-2 px-3 bg-white border border-[#CBD7E3] hover:border-[#3BA4E8] hover:bg-[#F8FAFC] text-[#1F2333] font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
-            title="Salin Kode Arsip"
+            title="Salin Kode QR Dokumen"
           >
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-600" />
-                <span className="text-emerald-700 font-semibold">Kode Berhasil Disalin!</span>
+                <span className="text-emerald-700 font-semibold">Kode QR Berhasil Disalin!</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-[#64748B]" />
-                <span>Salin Kode Arsip</span>
+                <span>Salin Kode QR Dokumen</span>
               </>
             )}
           </button>
