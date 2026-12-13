@@ -8,6 +8,7 @@ import { UserRole, DokumenStatus } from '@/types'
 import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
 import {
   ArrowRight,
   MoreHorizontal,
@@ -1442,6 +1443,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     }
     if (!staffLoanKeperluan.trim()) {
       showActionToast('reject', 'Wajib mengisi keperluan peminjaman.')
+      return
+    }
+    const jumlahKata = hitungJumlahKata(staffLoanKeperluan)
+    if (jumlahKata < MIN_KATA_KEPERLUAN) {
+      showActionToast('reject', `Keperluan peminjaman minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKata} kata).`)
       return
     }
     setStaffLoanSubmitting(true)
@@ -5400,17 +5406,51 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#334155] uppercase tracking-wider mb-1.5">
-                  KEPERLUAN PEMINJAMAN *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-[#334155] uppercase tracking-wider">
+                    KEPERLUAN PEMINJAMAN *
+                  </label>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                      hitungJumlahKata(staffLoanKeperluan) >= MIN_KATA_KEPERLUAN
+                        ? 'bg-[#E6F4EA] text-[#137333]'
+                        : 'bg-[#FEF3C7] text-[#B45309]'
+                    }`}
+                  >
+                    {hitungJumlahKata(staffLoanKeperluan)} / {MIN_KATA_KEPERLUAN} kata
+                  </span>
+                </div>
                 <textarea
                   value={staffLoanKeperluan}
                   onChange={(e) => setStaffLoanKeperluan(e.target.value)}
                   required
-                  rows={3}
-                  placeholder="Jelaskan keperluan peminjaman berkas (misal: Audit keuangan tahunan, rekonsiliasi vendor, verifikasi faktur pajak)..."
+                  rows={4}
+                  placeholder="Jelaskan keperluan peminjaman berkas (minimal 5 kata, misal: Audit keuangan tahunan untuk rekonsiliasi vendor)..."
                   className="w-full rounded-xl border border-[#CBD5E1] bg-white p-3 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7]"
                 />
+                {(() => {
+                  const jumlahKata = hitungJumlahKata(staffLoanKeperluan)
+                  const sisaKata = Math.max(0, MIN_KATA_KEPERLUAN - jumlahKata)
+                  if (jumlahKata === 0) {
+                    return (
+                      <p className="mt-1 text-[11px] text-[#D64545]">
+                        Keperluan peminjaman wajib diisi minimal {MIN_KATA_KEPERLUAN} kata sebelum mengirim pengajuan.
+                      </p>
+                    )
+                  }
+                  if (sisaKata > 0) {
+                    return (
+                      <p className="mt-1 text-[11px] text-[#B45309]">
+                        Masih kurang <strong>{sisaKata} kata</strong> lagi untuk mencapai batas minimal {MIN_KATA_KEPERLUAN} kata.
+                      </p>
+                    )
+                  }
+                  return (
+                    <p className="mt-1 text-[11px] font-medium text-[#137333]">
+                      ✓ Keperluan peminjaman sudah memenuhi batas minimal {MIN_KATA_KEPERLUAN} kata.
+                    </p>
+                  )
+                })()}
               </div>
 
               <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
@@ -5439,7 +5479,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={staffLoanSubmitting}
+                  disabled={staffLoanSubmitting || hitungJumlahKata(staffLoanKeperluan) < MIN_KATA_KEPERLUAN}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer"
                 >
                   {staffLoanSubmitting ? (
