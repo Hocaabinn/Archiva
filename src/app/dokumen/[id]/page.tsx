@@ -655,8 +655,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
               </Link>
             )}
 
-            {/* Aksi Persetujuan Hapus bagi Atasan */}
-            {isAtasan && !hasApprovalHapus && (
+            {/* Aksi Persetujuan Hapus hanya untuk Atasan Arsip Aktif (disembunyikan untuk Atasan Inaktif) */}
+            {currentUserRole === 'atasan_aktif' && !hasApprovalHapus && (
               <button
                 type="button"
                 onClick={() => setModalType('persetujuan_hapus')}
@@ -664,7 +664,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 title="Beri persetujuan hapus dokumen untuk dieksekusi Superadmin"
               >
                 <ShieldAlert className="h-4 w-4" />
-                Setujui Hapus
+                Izinkan Hapus Permanen
               </button>
             )}
 
@@ -1251,7 +1251,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                       : modalType === 'batal'
                       ? 'Pembatalan Dokumen Aktif'
                       : modalType === 'persetujuan_hapus'
-                      ? 'Persetujuan Hapus Dokumen (Atasan)'
+                      ? 'Izin Hapus Permanen (Atasan)'
                       : modalType === 'hapus_permanen'
                       ? 'Hapus Permanen Dokumen (Superadmin)'
                       : 'Perbaiki & Ajukan Ulang'}
@@ -1485,7 +1485,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   : modalType === 'batal'
                   ? 'Batalkan Dokumen'
                   : modalType === 'persetujuan_hapus'
-                  ? 'Setujui Penghapusan'
+                  ? 'Izinkan Hapus Permanen'
                   : modalType === 'hapus_permanen'
                   ? 'Eksekusi Hapus Permanen'
                   : 'Kirim Ajukan Ulang'}
