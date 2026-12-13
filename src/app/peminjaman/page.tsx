@@ -114,17 +114,18 @@ function PeminjamanContent() {
 
   // Filter, Sort & Search State
   const [filterStatus, setFilterStatus] = useState<string>('semua')
+  const [filterTahun, setFilterTahun] = useState<string>('semua')
   const [filterPeminjam, setFilterPeminjam] = useState<string>('semua')
   const [filterTanggalDari, setFilterTanggalDari] = useState<string>('')
   const [filterTanggalSampai, setFilterTanggalSampai] = useState<string>('')
-  const [sortBy, setSortBy] = useState<'terbaru' | 'terlama' | 'judul_asc' | 'judul_desc'>('terbaru')
-  const [openHeaderFilter, setOpenHeaderFilter] = useState<'peminjam' | 'tanggal' | 'status' | null>(null)
+  const [sortBy, setSortBy] = useState<'terbaru' | 'terlama' | 'tahun_desc' | 'tahun_asc'>('terbaru')
+  const [openHeaderFilter, setOpenHeaderFilter] = useState<'tahun' | 'peminjam' | 'tanggal' | 'status' | null>(null)
   const [filterPopoverPos, setFilterPopoverPos] = useState<{ top: number; left: number } | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const [searchQuery, setSearchQuery] = useState<string>('')
 
   const toggleHeaderFilter = (
-    key: 'peminjam' | 'tanggal' | 'status',
+    key: 'tahun' | 'peminjam' | 'tanggal' | 'status',
     e: React.MouseEvent<HTMLButtonElement>
   ) => {
     if (openHeaderFilter === key) {
@@ -513,6 +514,12 @@ function PeminjamanContent() {
         }
       }
 
+      // Filter tahun arsip
+      if (filterTahun !== 'semua') {
+        const tahunItem = parseKodeArsip(item.dokumen?.kode_arsip).tahun
+        if (tahunItem !== filterTahun) return false
+      }
+
       // Filter peminjam
       if (filterPeminjam !== 'semua' && item.peminjam_id !== filterPeminjam) {
         return false
@@ -542,17 +549,16 @@ function PeminjamanContent() {
     })
 
     return [...list].sort((a, b) => {
-      if (sortBy === 'judul_asc') {
-        return (a.dokumen?.judul || '').localeCompare(b.dokumen?.judul || '', 'id')
-      }
-      if (sortBy === 'judul_desc') {
-        return (b.dokumen?.judul || '').localeCompare(a.dokumen?.judul || '', 'id')
+      if (sortBy === 'tahun_desc' || sortBy === 'tahun_asc') {
+        const ya = parseInt(parseKodeArsip(a.dokumen?.kode_arsip).tahun, 10) || 0
+        const yb = parseInt(parseKodeArsip(b.dokumen?.kode_arsip).tahun, 10) || 0
+        return sortBy === 'tahun_desc' ? yb - ya : ya - yb
       }
       const ta = new Date(a.tanggal_pinjam || a.created_at).getTime()
       const tb = new Date(b.tanggal_pinjam || b.created_at).getTime()
       return sortBy === 'terlama' ? ta - tb : tb - ta
     })
-  }, [loans, filterStatus, filterPeminjam, filterTanggalDari, filterTanggalSampai, sortBy, searchQuery])
+  }, [loans, filterStatus, filterTahun, filterPeminjam, filterTanggalDari, filterTanggalSampai, sortBy, searchQuery])
 
   const exportExcel = async () => {
     try {
@@ -983,11 +989,12 @@ function parseKodeArsip(kode?: string | null) {
                 </button>
               )}
             </div>
-            {(filterStatus !== 'semua' || filterPeminjam !== 'semua' || filterTanggalDari || filterTanggalSampai || sortBy !== 'terbaru') && (
+            {(filterStatus !== 'semua' || filterTahun !== 'semua' || filterPeminjam !== 'semua' || filterTanggalDari || filterTanggalSampai || sortBy !== 'terbaru') && (
               <button
                 type="button"
                 onClick={() => {
                   setFilterStatus('semua')
+                  setFilterTahun('semua')
                   setFilterPeminjam('semua')
                   setFilterTanggalDari('')
                   setFilterTanggalSampai('')
@@ -1033,20 +1040,27 @@ function parseKodeArsip(kode?: string | null) {
                   <thead className="sticky top-0 z-10 bg-[#F8FAFC] shadow-[0_1px_0_#ECEEF5]">
                     <tr className="border-b border-[#ECEEF5] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
                       <th className="w-12 px-3 py-3 text-center whitespace-nowrap">No</th>
-                      <th className="px-3 py-3 text-center whitespace-nowrap">Tahun</th>
-                      <th className="px-3 py-3 text-center whitespace-nowrap">Kode Perusahaan</th>
-                      <th className="px-4 py-3 whitespace-nowrap">No. Payment &amp; Doc Voucher</th>
-                      <th className="px-4 py-3 whitespace-nowrap">
+                      <th className="px-3 py-3 text-center whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setSortBy((prev) => (prev === 'judul_asc' ? 'judul_desc' : 'judul_asc'))}
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('tahun', e)}
                           className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
-                          title="Urutkan berdasarkan judul dokumen"
+                          title="Filter & urutkan tahun arsip"
                         >
-                          <span>DOKUMEN ARSIP</span>
-                          <ArrowUpDown className={`h-3.5 w-3.5 ${sortBy === 'judul_asc' || sortBy === 'judul_desc' ? 'text-[#1E86C8]' : 'text-[#94A3B8]'}`} />
+                          <span>TAHUN</span>
+                          <Filter
+                            className={`h-3.5 w-3.5 ${
+                              filterTahun !== 'semua' || sortBy === 'tahun_desc' || sortBy === 'tahun_asc'
+                                ? 'text-[#1E86C8] fill-[#1E86C8]/20'
+                                : 'text-[#94A3B8]'
+                            }`}
+                          />
                         </button>
                       </th>
+                      <th className="px-3 py-3 text-center whitespace-nowrap">Kode Perusahaan</th>
+                      <th className="px-4 py-3 whitespace-nowrap">No. Payment &amp; Doc Voucher</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Dokumen Arsip</th>
                       <th className="px-4 py-3 whitespace-nowrap">Lokasi</th>
                       <th className="px-4 py-3 whitespace-nowrap">
                         <button
@@ -1228,6 +1242,72 @@ function parseKodeArsip(kode?: string | null) {
                   style={{ top: filterPopoverPos.top, left: filterPopoverPos.left }}
                   className="fixed z-50 w-64 rounded-xl border border-[#E3E6F0] bg-white p-3 text-xs text-[#1F2333] shadow-xl"
                 >
+                  {openHeaderFilter === 'tahun' && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <p className="mb-1 font-semibold text-[#64748B]">Urutkan Tahun</p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSortBy('tahun_desc')
+                              setOpenHeaderFilter(null)
+                            }}
+                            className={`rounded-md border px-2 py-1.5 text-center cursor-pointer ${sortBy === 'tahun_desc' ? 'border-[#3BA4E8] bg-[#EAF5FD] font-semibold text-[#1E86C8]' : 'border-[#E3E6F0]'}`}
+                          >
+                            Terbaru
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSortBy('tahun_asc')
+                              setOpenHeaderFilter(null)
+                            }}
+                            className={`rounded-md border px-2 py-1.5 text-center cursor-pointer ${sortBy === 'tahun_asc' ? 'border-[#3BA4E8] bg-[#EAF5FD] font-semibold text-[#1E86C8]' : 'border-[#E3E6F0]'}`}
+                          >
+                            Terlama
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1 border-t border-[#ECEEF5] pt-2">
+                        <p className="font-semibold text-[#64748B]">Filter Tahun</p>
+                        <div className="max-h-40 space-y-1 overflow-y-auto">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFilterTahun('semua')
+                              setOpenHeaderFilter(null)
+                            }}
+                            className={`w-full rounded-md px-2 py-1.5 text-left hover:bg-[#EEF7FD] ${filterTahun === 'semua' ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''}`}
+                          >
+                            Semua Tahun
+                          </button>
+                          {Array.from(
+                            new Set(
+                              loans
+                                .map((l) => parseKodeArsip(l.dokumen?.kode_arsip).tahun)
+                                .filter((t) => t && t !== '-')
+                            )
+                          )
+                            .sort((a, b) => Number(b) - Number(a))
+                            .map((thn) => (
+                              <button
+                                key={thn}
+                                type="button"
+                                onClick={() => {
+                                  setFilterTahun(thn)
+                                  setOpenHeaderFilter(null)
+                                }}
+                                className={`w-full rounded-md px-2 py-1.5 text-left font-mono hover:bg-[#EEF7FD] ${filterTahun === thn ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''}`}
+                              >
+                                {thn}
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {openHeaderFilter === 'peminjam' && (
                     <div>
                       <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Filter Peminjam</p>
