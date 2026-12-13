@@ -5,6 +5,7 @@ import {
   catatLogAktivitas,
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
+import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,6 +60,14 @@ export async function POST(request: NextRequest) {
     if (!keperluan) {
       return NextResponse.json(
         { error: 'Keperluan peminjaman wajib diisi.' },
+        { status: 400 }
+      )
+    }
+
+    const jumlahKata = hitungJumlahKata(keperluan)
+    if (jumlahKata < MIN_KATA_KEPERLUAN) {
+      return NextResponse.json(
+        { error: `Keperluan peminjaman minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKata} kata).` },
         { status: 400 }
       )
     }
