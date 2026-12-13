@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { AppLayout } from '@/components/layout/app-layout'
+import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
 import {
   Search,
   Send,
@@ -85,6 +86,11 @@ export default function RequestPeminjamanPage() {
     }
     if (!keperluan.trim()) {
       setErrorMsg('Keperluan peminjaman wajib diisi.')
+      return
+    }
+    const jumlahKata = hitungJumlahKata(keperluan)
+    if (jumlahKata < MIN_KATA_KEPERLUAN) {
+      setErrorMsg(`Keperluan peminjaman minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKata} kata).`)
       return
     }
 
@@ -222,28 +228,57 @@ export default function RequestPeminjamanPage() {
 
           {/* 2. Keperluan Peminjaman */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-[#1F2333]">
-              Keperluan Peminjaman <span className="text-red-500">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-[#1F2333]">
+                Keperluan Peminjaman <span className="text-red-500">*</span>
+              </label>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                  hitungJumlahKata(keperluan) >= MIN_KATA_KEPERLUAN
+                    ? 'bg-[#E6F4EA] text-[#137333]'
+                    : 'bg-[#FEF3C7] text-[#B45309]'
+                }`}
+              >
+                {hitungJumlahKata(keperluan)} / {MIN_KATA_KEPERLUAN} kata
+              </span>
+            </div>
             <textarea
-              rows={3}
+              rows={4}
               required
               value={keperluan}
               onChange={(e) => setKeperluan(e.target.value)}
-              placeholder="Contoh: Keperluan audit internal Q4 atau verifikasi berkas kontrak..."
+              placeholder="Jelaskan keperluan peminjaman secara jelas (minimal 5 kata, misal: Untuk keperluan audit internal keuangan Q4)..."
               className="w-full p-3 text-xs border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#0284C7]"
             />
-            {!keperluan.trim() && (
-              <p className="text-[11px] text-red-500">
-                Keperluan peminjaman wajib diisi sebelum mengirim pengajuan.
-              </p>
-            )}
+            {(() => {
+              const jumlahKata = hitungJumlahKata(keperluan)
+              const sisaKata = Math.max(0, MIN_KATA_KEPERLUAN - jumlahKata)
+              if (jumlahKata === 0) {
+                return (
+                  <p className="text-[11px] text-red-500">
+                    Keperluan peminjaman wajib diisi minimal {MIN_KATA_KEPERLUAN} kata sebelum mengirim pengajuan.
+                  </p>
+                )
+              }
+              if (sisaKata > 0) {
+                return (
+                  <p className="text-[11px] text-[#B45309]">
+                    Masih kurang <strong>{sisaKata} kata</strong> lagi untuk mencapai batas minimal {MIN_KATA_KEPERLUAN} kata.
+                  </p>
+                )
+              }
+              return (
+                <p className="text-[11px] font-medium text-[#137333]">
+                  ✓ Keperluan peminjaman sudah memenuhi batas minimal {MIN_KATA_KEPERLUAN} kata.
+                </p>
+              )
+            })()}
           </div>
 
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={submitting || !selectedDocId || !keperluan.trim()}
+              disabled={submitting || !selectedDocId || hitungJumlahKata(keperluan) < MIN_KATA_KEPERLUAN}
               className="inline-flex items-center gap-2 px-4 h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
