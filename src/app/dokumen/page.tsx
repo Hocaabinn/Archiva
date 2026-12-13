@@ -1776,9 +1776,6 @@ function DaftarDokumenContent() {
                                   </span>
                                 )}
                               </div>
-                              <span className="block text-[11px] text-[#8A90A2] mt-0.5">
-                                Tgl: {formatTanggal(doc.tanggal_dokumen)}
-                              </span>
                             </div>
                           </div>
                         </td>
