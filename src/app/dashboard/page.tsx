@@ -2812,7 +2812,6 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           ]}
           side={[
             { key: 'ditolak', label: 'Ditolak', count: docsDitolak.length, href: '/dokumen?status=ditolak' },
-            { key: 'dibatalkan', label: 'Dibatalkan', count: totalDibatalkan, href: '/dokumen?status=dibatalkan' },
           ]}
         />
       )}
