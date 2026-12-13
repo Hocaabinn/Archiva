@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useSearchParams, usePathname } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
 import { UserRole, PeminjamanStatus } from '@/types'
+import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
 import {
   BookOpenCheck,
   Search,
@@ -261,6 +262,11 @@ function PeminjamanContent() {
     }
     if (!keperluan.trim()) {
       showToast('error', 'Keperluan peminjaman wajib diisi.')
+      return
+    }
+    const jumlahKataKeperluan = hitungJumlahKata(keperluan)
+    if (jumlahKataKeperluan < MIN_KATA_KEPERLUAN) {
+      showToast('error', `Keperluan peminjaman minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKataKeperluan} kata).`)
       return
     }
 
@@ -553,7 +559,10 @@ function PeminjamanContent() {
       const { default: writeXlsxFile } = await import('write-excel-file/browser')
       const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
         { judul: 'No.', lebar: 6, tengah: true },
-        { judul: 'Kode Arsip', lebar: 28, tengah: true },
+        { judul: 'Tahun', lebar: 9, tengah: true },
+        { judul: 'Kode Perusahaan', lebar: 16, tengah: true },
+        { judul: 'No. Payment', lebar: 16, tengah: true },
+        { judul: 'Doc Voucher', lebar: 16, tengah: true },
         { judul: 'Judul Dokumen', lebar: 40 },
         { judul: 'Bentuk Arsip', lebar: 14, tengah: true },
         { judul: 'Lokasi Penyimpanan', lebar: 32 },
@@ -580,9 +589,13 @@ function PeminjamanContent() {
           loan.status === 'Dipinjam' && loan.pengembalian_diajukan_at
             ? 'Menunggu Penerimaan PIC'
             : loan.status
+        const parsed = parseKodeArsip(loan.dokumen?.kode_arsip)
         const values = [
           i + 1,
-          loan.dokumen?.kode_arsip || '-',
+          parsed.tahun,
+          parsed.kodePerusahaan,
+          parsed.noPayment,
+          parsed.docVoucher,
           loan.dokumen?.judul || 'Dokumen telah dihapus',
           loan.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Softcopy',
           loan.dokumen?.lokasi_saat_ini || '-',
@@ -640,6 +653,26 @@ function PeminjamanContent() {
     { id: 'dikembalikan', label: 'Dikembalikan' },
     { id: 'ditolak', label: 'Ditolak' },
   ]
+
+function parseKodeArsip(kode?: string | null) {
+  const parts = (kode || '').split('_')
+  if (parts.length === 4) {
+    return {
+      tahun: parts[0] || '-',
+      kodePerusahaan: parts[1] || '-',
+      noPayment: parts[2] || '-',
+      docVoucher: parts[3] || '-',
+      isStructured: true,
+    }
+  }
+  return {
+    tahun: '-',
+    kodePerusahaan: '-',
+    noPayment: kode || '-',
+    docVoucher: '-',
+    isStructured: false,
+  }
+}
 
   const formatDate = (value?: string) =>
     value
@@ -853,7 +886,7 @@ function PeminjamanContent() {
               <p className="mt-1 text-sm text-[#4B5163]">
                 {pathname.includes('peminjaman-saya') || currentUserRole === 'staff'
                   ? 'Ajukan peminjaman berkas fisik arsip Aktif maupun Inaktif, pantau status persetujuan, unduh Berita Acara (PDF), dan ajukan pengembalian.'
-                  : 'Ajukan, setujui (Atasan), serahkan berkas fisik beserta Berita Acara (PDF), dan pantau peminjaman arsip Aktif maupun Inaktif.'}
+                  : 'Mengajukan peminjaman arsip Aktif maupun Inaktif, memproses persetujuan Atasan, mencatat penyerahan berkas fisik beserta Berita Acara (PDF), dan memantau status pengembalian arsip.'}
               </p>
             </div>
             <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -1000,6 +1033,9 @@ function PeminjamanContent() {
                   <thead className="sticky top-0 z-10 bg-[#F8FAFC] shadow-[0_1px_0_#ECEEF5]">
                     <tr className="border-b border-[#ECEEF5] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
                       <th className="w-12 px-3 py-3 text-center whitespace-nowrap">No</th>
+                      <th className="px-3 py-3 text-center whitespace-nowrap">Tahun</th>
+                      <th className="px-3 py-3 text-center whitespace-nowrap">Kode Perusahaan</th>
+                      <th className="px-4 py-3 whitespace-nowrap">No. Payment &amp; Doc Voucher</th>
                       <th className="px-4 py-3 whitespace-nowrap">
                         <button
                           type="button"
@@ -1062,9 +1098,28 @@ function PeminjamanContent() {
                           <td className="px-3 py-3.5 text-center font-mono text-xs font-semibold text-[#64748B]">
                             {idx + 1}
                           </td>
+                          {(() => {
+                            const p = parseKodeArsip(doc?.kode_arsip)
+                            return (
+                              <>
+                                <td className="px-3 py-3.5 text-center font-mono text-xs font-semibold text-[#4B5163] whitespace-nowrap">
+                                  {p.tahun}
+                                </td>
+                                <td className="px-3 py-3.5 text-center font-mono text-xs font-bold text-[#1E3A5F] whitespace-nowrap">
+                                  {p.kodePerusahaan}
+                                </td>
+                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                  <p className="font-mono text-xs font-bold text-[#1E3A5F]">{p.noPayment}</p>
+                                  <p className="font-mono text-[11px] text-[#4B5163]">
+                                    {p.isStructured ? `Voucher: ${p.docVoucher}` : '-'}
+                                  </p>
+                                </td>
+                              </>
+                            )
+                          })()}
                           <td className="px-4 py-3.5 whitespace-nowrap">
                             {doc ? (
-                              <div className="min-w-0">
+                              <div className="min-w-0 space-y-1">
                                 <Link
                                   href={`/dokumen/${doc.id}`}
                                   className="group inline-flex items-center gap-1 font-semibold text-[#1F2333] hover:text-[#1E86C8]"
@@ -1072,8 +1127,7 @@ function PeminjamanContent() {
                                   <span>{doc.judul}</span>
                                   <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9AA0B2] group-hover:text-[#1E86C8]" />
                                 </Link>
-                                <div className="mt-1 flex items-center gap-2">
-                                  <KodeArsip kode={doc.kode_arsip} className="whitespace-nowrap font-mono text-xs text-[#1E86C8]" />
+                                <div>
                                   <span
                                     className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
                                       doc.disetujui_oleh
@@ -1598,22 +1652,51 @@ function PeminjamanContent() {
               </div>
 
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
-                  Keperluan Peminjaman <span className="text-[#D64545]">*</span>
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="block text-sm font-medium text-[#1F2333]">
+                    Keperluan Peminjaman <span className="text-[#D64545]">*</span>
+                  </label>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                      hitungJumlahKata(keperluan) >= MIN_KATA_KEPERLUAN
+                        ? 'bg-[#E6F4EA] text-[#137333]'
+                        : 'bg-[#FEF3C7] text-[#B45309]'
+                    }`}
+                  >
+                    {hitungJumlahKata(keperluan)} / {MIN_KATA_KEPERLUAN} kata
+                  </span>
+                </div>
                 <textarea
                   value={keperluan}
                   onChange={(e) => setKeperluan(e.target.value)}
                   required
                   rows={4}
-                  placeholder="Jelaskan kebutuhan operasional peminjaman dokumen ini..."
+                  placeholder="Jelaskan kebutuhan operasional peminjaman dokumen ini (minimal 5 kata, misal: Untuk keperluan audit internal keuangan Q4)..."
                   className={`${inputClass} resize-none`}
                 />
-                {!keperluan.trim() && (
-                  <p className="mt-1 text-[11px] text-[#D64545]">
-                    Keperluan peminjaman wajib diisi sebelum mengirim pengajuan.
-                  </p>
-                )}
+                {(() => {
+                  const jumlahKata = hitungJumlahKata(keperluan)
+                  const sisaKata = Math.max(0, MIN_KATA_KEPERLUAN - jumlahKata)
+                  if (jumlahKata === 0) {
+                    return (
+                      <p className="mt-1 text-[11px] text-[#D64545]">
+                        Keperluan peminjaman wajib diisi minimal {MIN_KATA_KEPERLUAN} kata sebelum mengirim pengajuan.
+                      </p>
+                    )
+                  }
+                  if (sisaKata > 0) {
+                    return (
+                      <p className="mt-1 text-[11px] text-[#B45309]">
+                        Masih kurang <strong>{sisaKata} kata</strong> lagi untuk mencapai batas minimal {MIN_KATA_KEPERLUAN} kata.
+                      </p>
+                    )
+                  }
+                  return (
+                    <p className="mt-1 text-[11px] font-medium text-[#137333]">
+                      ✓ Keperluan peminjaman sudah memenuhi batas minimal {MIN_KATA_KEPERLUAN} kata.
+                    </p>
+                  )
+                })()}
               </div>
 
               <div className="flex flex-col-reverse gap-2 border-t border-[#ECEEF5] pt-4 sm:flex-row sm:justify-end">
@@ -1627,7 +1710,7 @@ function PeminjamanContent() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingAjukan || inactiveDocs.length === 0 || !keperluan.trim()}
+                  disabled={submittingAjukan || inactiveDocs.length === 0 || hitungJumlahKata(keperluan) < MIN_KATA_KEPERLUAN}
                   className="flex items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#2A92D6] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submittingAjukan ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
