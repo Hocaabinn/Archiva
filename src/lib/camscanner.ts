@@ -171,8 +171,8 @@ export async function captureHighResCanvas(
 ): Promise<HTMLCanvasElement | null> {
   if (!video || video.readyState < 2 || video.videoWidth === 0) return null
 
-  // Pertahankan detail HD tajam (±2200 px) agar teks jelas namun tetap ringan & aman di memori iOS/Android
-  const MAX_CAPTURE_DIM = 2200
+  // Pertahankan detail HD tajam (±2560 px) agar teks kecil jelas namun tetap aman di memori iOS/Android
+  const MAX_CAPTURE_DIM = 2560
 
   // Coba ImageCapture.takePhoto() dengan batas waktu singkat agar tidak pernah hang di browser HP
   const track = stream?.getVideoTracks()[0]
@@ -1613,17 +1613,101 @@ function applyDocumentSharpen(data: Uint8ClampedArray, w: number, h: number): vo
   for (let i = 0; i < n; i++) {
     const L = luma[i]
     const B = base[i]
-    let detail = B - blurLarge[i]
-    if (detail > -2 && detail < 2) detail = 0
-    const fine = B - blurFine[i]
-    const sharp = B + detail * 1.8 + fine * 0.8
+    // Gabungkan luminans asli dengan basis halus agar goresan huruf kecil 8pt tetap tajam tanpa bintik sensor
+    const S = L * 0.65 + B * 0.35
+    let detail = S - blurLarge[i]
+    if (detail > -1.8 && detail < 1.8) detail = 0
+    const fine = S - blurFine[i]
+    const sharp = S + detail * 2.1 + fine * 1.15
 
-    // Pertebal tinta relatif terhadap putih kertas (±250 setelah normalisasi cahaya):
-    // goresan abu-abu pudar → hitam tegas, latar tetap putih bersih
-    // (ambang 6 menghapus sisa tekstur / noise kertas tanpa patahan kasar)
-    const ink = Math.max(0, 250 - sharp - 6)
-    const target = 255 - Math.min(255, ink * 2)
+    // Pertebal tinta relatif terhadap putih kertas (±252 setelah normalisasi cahaya):
+    // goresan abu-abu pudar → hitam tegas seperti scan 300 DPI, latar tetap putih bersih
+    const ink = Math.max(0, 252 - sharp - 5)
+    const target = 255 - Math.min(255, ink * 2.25)
     const delta = target - L
+    const k = i * 4
+    const r = data[k] + delta
+    const g = data[k + 1] + delta
+    const b = data[k + 2] + delta
+    data[k] = r < 0 ? 0 : r > 255 ? 255 : r
+    data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
+    data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+  }
+}
+
+/**
+ * Poles HD untuk mode "Dokumen Asli":
+ * 1) Koreksi white-balance & kontras halus (hilangkan bias kekuningan/kusam lampu ruangan tanpa merusak warna asli).
+ * 2) Penajaman mikro pada luminans saja agar huruf kecil tajam HD tanpa color fringing.
+ */
+function applyOriginalHdPolish(data: Uint8ClampedArray, w: number, h: number): void {
+  const n = w * h
+  const histR = new Uint32Array(256)
+  const histG = new Uint32Array(256)
+  const histB = new Uint32Array(256)
+  const step = Math.max(1, Math.floor(n / 60000))
+  let samples = 0
+  for (let i = 0; i < n; i += step) {
+    const k = i * 4
+    histR[data[k]]++
+    histG[data[k + 1]]++
+    histB[data[k + 2]]++
+    samples++
+  }
+
+  const pct = (hist: Uint32Array, p: number) => {
+    const target = samples * p
+    let acc = 0
+    for (let v = 0; v < 256; v++) {
+      acc += hist[v]
+      if (acc >= target) return v
+    }
+    return 255
+  }
+
+  // Titik gelap & titik putih per kanal (dibatasi agar tidak over-expose)
+  const loR = Math.min(55, pct(histR, 0.015))
+  const loG = Math.min(55, pct(histG, 0.015))
+  const loB = Math.min(55, pct(histB, 0.015))
+  const hiR = Math.max(175, pct(histR, 0.96))
+  const hiG = Math.max(175, pct(histG, 0.96))
+  const hiB = Math.max(175, pct(histB, 0.96))
+
+  // Koreksi halus 65% menuju putih netral (248) agar warna kertas asli & stempel tetap natural
+  const sR = 248 / Math.max(80, hiR - loR)
+  const sG = 248 / Math.max(80, hiG - loG)
+  const sB = 248 / Math.max(80, hiB - loB)
+  const blend = 0.65
+
+  const luma = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const k = i * 4
+    const or = data[k]
+    const og = data[k + 1]
+    const ob = data[k + 2]
+    const cr = Math.max(0, Math.min(255, (or - loR) * sR))
+    const cg = Math.max(0, Math.min(255, (og - loG) * sG))
+    const cb = Math.max(0, Math.min(255, (ob - loB) * sB))
+    const nr = or + (cr - or) * blend
+    const ng = og + (cg - og) * blend
+    const nb = ob + (cb - ob) * blend
+    data[k] = nr
+    data[k + 1] = ng
+    data[k + 2] = nb
+    luma[i] = 0.299 * nr + 0.587 * ng + 0.114 * nb
+  }
+
+  // Penajaman luminans 2 skala (micro-detail + ketegasan huruf) tanpa pinggiran warna
+  const tmp = new Float32Array(n)
+  const blur1 = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
+  const blur2 = boxBlurChannel(blur1, w, h, 2, tmp, new Float32Array(n))
+  for (let i = 0; i < n; i++) {
+    const L = luma[i]
+    let fine = L - blur1[i]
+    if (fine > -1.5 && fine < 1.5) fine = 0
+    let med = blur1[i] - blur2[i]
+    if (med > -2 && med < 2) med = 0
+    const delta = fine * 1.15 + med * 0.75
     const k = i * 4
     const r = data[k] + delta
     const g = data[k + 1] + delta
@@ -1879,12 +1963,11 @@ export function warpAndEnhanceDocument(
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  // Mode tajam: keluaran maks 2200 px sisi panjang (HD tajam untuk teks A4
-  // & stabil di memori HP). Jangan upscale jauh melebihi sumber: hasilnya
-  // tetap buram, hanya memori & waktu proses yang membengkak di iOS.
-  const crisp = mode !== 'original'
-  const MAX_DIM = 2200
-  const MIN_LONG = crisp ? Math.min(1600, Math.round(longest * 1.15)) : 0
+  // Keluaran HD maks 2560 px sisi panjang untuk Dokumen Asli maupun Pertajam
+  // (tetap aman di memori iOS karena buffer penajam dipakai ulang).
+  const useBicubic = true
+  const MAX_DIM = 2560
+  const MIN_LONG = mode === 'ocr' ? Math.min(1800, Math.round(longest * 1.15)) : Math.min(1800, Math.round(longest * 1.25))
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut
@@ -1926,7 +2009,7 @@ export function warpAndEnhanceDocument(
       const y0 = Math.floor(sy)
       const outIdx = rowOffset + x * 4
 
-      if (x0 >= 1 && x0 < sw - 2 && y0 >= 1 && y0 < sh - 2 && crisp) {
+      if (x0 >= 1 && x0 < sw - 2 && y0 >= 1 && y0 < sh - 2 && useBicubic) {
         // Bicubic (Catmull-Rom) 4×4: tepi huruf jauh lebih tegas dibanding bilinear
         const fx = sx - x0
         const fy = sy - y0
@@ -1985,7 +2068,7 @@ export function warpAndEnhanceDocument(
     applyCamScannerFilter(outData, dstW, dstH, 'bw')
     applyUnsharpMask(outData, dstW, dstH, 0.55)
   } else {
-    applyUnsharpMask(outData, dstW, dstH, 0.28)
+    applyOriginalHdPolish(outData, dstW, dstH)
   }
 
   outCtx.putImageData(outImg, 0, 0)
@@ -1997,7 +2080,7 @@ export function warpAndEnhanceDocument(
   }
   return {
     canvas: finalCanvas,
-    dataUrl: finalCanvas.toDataURL('image/jpeg', 0.93),
+    dataUrl: finalCanvas.toDataURL('image/jpeg', 0.95),
   }
 }
 
@@ -2015,48 +2098,71 @@ function applyCamScannerFilter(
   const scale = 10
   const bw = Math.max(8, Math.ceil(w / scale))
   const bh = Math.max(8, Math.ceil(h / scale))
-  const bg = new Float32Array(bw * bh)
+  const bgR = new Float32Array(bw * bh)
+  const bgG = new Float32Array(bw * bh)
+  const bgB = new Float32Array(bw * bh)
 
-  // Ambil sampel maksimal lokal per blok 10x10 agar teks tidak menurunkan estimasi warna kertas
+  // Ambil sampel maksimal lokal per kanal RGB (blok 10x10) agar normalisasi cahaya
+  // sekaligus menghilangkan bias kekuningan/kebiruan lampu ruangan
   for (let by = 0; by < bh; by++) {
     const sy0 = by * scale
     const sy1 = Math.min(h - 1, sy0 + scale - 1)
     for (let bx = 0; bx < bw; bx++) {
       const sx0 = bx * scale
       const sx1 = Math.min(w - 1, sx0 + scale - 1)
-      let blockMax = 0
+      let maxR = 0
+      let maxG = 0
+      let maxB = 0
       for (let sy = sy0; sy <= sy1; sy += 2) {
         for (let sx = sx0; sx <= sx1; sx += 2) {
           const idx = (sy * w + sx) * 4
-          const luma = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
-          if (luma > blockMax) blockMax = luma
+          if (data[idx] > maxR) maxR = data[idx]
+          if (data[idx + 1] > maxG) maxG = data[idx + 1]
+          if (data[idx + 2] > maxB) maxB = data[idx + 2]
         }
       }
-      bg[by * bw + bx] = blockMax
+      const bi = by * bw + bx
+      bgR[bi] = maxR
+      bgG[bi] = maxG
+      bgB[bi] = maxB
     }
   }
 
-  // Haluskan peta pencahayaan dengan 2-pass blur
-  const bgSmooth = new Float32Array(bw * bh)
-  for (let pass = 0; pass < 2; pass++) {
-    const src = pass === 0 ? bg : bgSmooth
-    const dst = pass === 0 ? bgSmooth : bg
-    for (let y = 0; y < bh; y++) {
-      for (let x = 0; x < bw; x++) {
-        let sum = 0
-        let cnt = 0
-        for (let dy = -2; dy <= 2; dy++) {
-          const yy = Math.max(0, Math.min(bh - 1, y + dy))
-          for (let dx = -2; dx <= 2; dx++) {
-            const xx = Math.max(0, Math.min(bw - 1, x + dx))
-            sum += src[yy * bw + xx]
-            cnt++
+  // Haluskan peta pencahayaan per kanal dengan 2-pass blur
+  const smoothGrid = (grid: Float32Array) => {
+    const tmp = new Float32Array(bw * bh)
+    for (let pass = 0; pass < 2; pass++) {
+      const src = pass === 0 ? grid : tmp
+      const dst = pass === 0 ? tmp : grid
+      for (let y = 0; y < bh; y++) {
+        for (let x = 0; x < bw; x++) {
+          let sum = 0
+          let cnt = 0
+          for (let dy = -2; dy <= 2; dy++) {
+            const yy = Math.max(0, Math.min(bh - 1, y + dy))
+            for (let dx = -2; dx <= 2; dx++) {
+              const xx = Math.max(0, Math.min(bw - 1, x + dx))
+              sum += src[yy * bw + xx]
+              cnt++
+            }
           }
+          dst[y * bw + x] = sum / cnt
         }
-        dst[y * bw + x] = sum / cnt
       }
     }
   }
+  smoothGrid(bgR)
+  smoothGrid(bgG)
+  smoothGrid(bgB)
+
+  const sampleGrid = (grid: Float32Array, bx0: number, bx1: number, by0: number, by1: number, wx: number, wy: number) =>
+    Math.max(
+      55,
+      grid[by0 * bw + bx0] * (1 - wx) * (1 - wy) +
+        grid[by0 * bw + bx1] * wx * (1 - wy) +
+        grid[by1 * bw + bx0] * (1 - wx) * wy +
+        grid[by1 * bw + bx1] * wx * wy
+    )
 
   for (let y = 0; y < h; y++) {
     const fy = y / scale
@@ -2071,25 +2177,14 @@ function applyCamScannerFilter(
       const bx1 = Math.min(bw - 1, bx0 + 1)
       const wx = fx - bx0
 
-      // Bilinear interpolation dari peta pencahayaan kertas lokal (menghilangkan efek kotak-kotak)
-      const p00 = bg[by0 * bw + bx0]
-      const p10 = bg[by0 * bw + bx1]
-      const p01 = bg[by1 * bw + bx0]
-      const p11 = bg[by1 * bw + bx1]
-      const localPaper = Math.max(
-        55,
-        p00 * (1 - wx) * (1 - wy) + p10 * wx * (1 - wy) + p01 * (1 - wx) * wy + p11 * wx * wy
-      )
+      const localR = sampleGrid(bgR, bx0, bx1, by0, by1, wx, wy)
+      const localG = sampleGrid(bgG, bx0, bx1, by0, by1, wx, wy)
+      const localB = sampleGrid(bgB, bx0, bx1, by0, by1, wx, wy)
 
       const idx = rowOffset + x * 4
-      const r = data[idx]
-      const g = data[idx + 1]
-      const b = data[idx + 2]
-
-      const gain = 250 / localPaper
-      let nr = r * gain
-      let ng = g * gain
-      let nb = b * gain
+      let nr = (data[idx] * 252) / localR
+      let ng = (data[idx + 1] * 252) / localG
+      let nb = (data[idx + 2] * 252) / localB
 
       if (mode === 'bw') {
         const luma = 0.299 * nr + 0.587 * ng + 0.114 * nb
@@ -2102,18 +2197,18 @@ function applyCamScannerFilter(
         data[idx + 2] = v
       } else {
         const luma = 0.299 * nr + 0.587 * ng + 0.114 * nb
-        if (luma > 212) {
-          const push = Math.min(1, (luma - 212) / 38)
-          nr = nr + (255 - nr) * push * 0.9
-          ng = ng + (255 - ng) * push * 0.9
-          nb = nb + (255 - nb) * push * 0.9
-        } else if (luma < 165) {
-          // Pertajam tinta gelap sambil mempertahankan warna stempel/tanda tangan
+        if (luma > 214) {
+          const push = Math.min(1, (luma - 214) / 36)
+          nr = nr + (255 - nr) * push * 0.92
+          ng = ng + (255 - ng) * push * 0.92
+          nb = nb + (255 - nb) * push * 0.92
+        } else if (luma < 168) {
+          // Pertajam tinta gelap sambil mempertahankan warna stempel/tanda tangan hidup
           const mean = (nr + ng + nb) / 3
-          const satBoost = 1.15
-          nr = (mean + (nr - mean) * satBoost) * 0.84
-          ng = (mean + (ng - mean) * satBoost) * 0.84
-          nb = (mean + (nb - mean) * satBoost) * 0.84
+          const satBoost = 1.18
+          nr = (mean + (nr - mean) * satBoost) * 0.82
+          ng = (mean + (ng - mean) * satBoost) * 0.82
+          nb = (mean + (nb - mean) * satBoost) * 0.82
         }
         data[idx] = nr < 0 ? 0 : nr > 255 ? 255 : nr
         data[idx + 1] = ng < 0 ? 0 : ng > 255 ? 255 : ng
