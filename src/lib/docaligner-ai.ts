@@ -8,9 +8,11 @@ import type { NormalizedQuad, Point2D, QuadDetectionResult } from './camscanner'
 import { orderQuadPoints } from './camscanner'
 
 const MODEL_URL = '/models/docaligner.onnx'
-const ORT_WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/'
+const ORT_WASM_DIR = '/ort/'
 const INPUT_SIZE = 256
 const PAD_FRAC = 0.12
+
+export type DocAlignerState = 'idle' | 'loading' | 'ready' | 'error'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type OrtModule = any
@@ -20,6 +22,7 @@ type OrtSession = any
 let ortMod: OrtModule | null = null
 let session: OrtSession | null = null
 let loadingPromise: Promise<boolean> | null = null
+let currentState: DocAlignerState = 'idle'
 let inputCanvas: HTMLCanvasElement | null = null
 let inputCtx: CanvasRenderingContext2D | null = null
 let inputBuffer: Float32Array | null = null
@@ -39,29 +42,50 @@ export function isDocAlignerReady(): boolean {
   return Boolean(session && ortMod)
 }
 
+export function getDocAlignerState(): DocAlignerState {
+  return currentState
+}
+
 /**
- * Memuat runtime ONNX Runtime Web (WASM single-thread agar aman di semua iOS/Android tanpa COOP/COEP)
- * dan model DocAligner (/models/docaligner.onnx, 4.6 MB, di-cache browser).
+ * Memuat runtime ONNX Runtime Web (WASM single-thread self-hosted di /ort/ agar 100% bebas CORS/CSP
+ * di iPhone Safari, Chrome iOS, dan Android) serta model DocAligner (/models/docaligner.onnx, 4.5 MB).
  */
 export function ensureDocAlignerLoaded(): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false)
-  if (session && ortMod) return Promise.resolve(true)
+  if (session && ortMod) {
+    currentState = 'ready'
+    return Promise.resolve(true)
+  }
   if (loadingPromise) return loadingPromise
 
+  currentState = 'loading'
   loadingPromise = (async () => {
     try {
+      const origin = window.location.origin
       const ort = await import('onnxruntime-web/wasm')
       ort.env.wasm.numThreads = 1
-      ort.env.wasm.wasmPaths = ORT_WASM_CDN
-      const sess = await ort.InferenceSession.create(MODEL_URL, {
+      ort.env.wasm.proxy = false
+      ort.env.wasm.wasmPaths = {
+        mjs: `${origin}${ORT_WASM_DIR}ort-wasm-simd-threaded.mjs`,
+        wasm: `${origin}${ORT_WASM_DIR}ort-wasm-simd-threaded.wasm`,
+      }
+
+      const resp = await fetch(`${origin}${MODEL_URL}`, { cache: 'force-cache' })
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} saat memuat ${MODEL_URL}`)
+      }
+      const modelBytes = new Uint8Array(await resp.arrayBuffer())
+      const sess = await ort.InferenceSession.create(modelBytes, {
         executionProviders: ['wasm'],
       })
       ortMod = ort
       session = sess
+      currentState = 'ready'
       return true
     } catch (err) {
       console.warn('Gagal memuat model AI DocAligner:', err)
       loadingPromise = null
+      currentState = 'error'
       return false
     }
   })()

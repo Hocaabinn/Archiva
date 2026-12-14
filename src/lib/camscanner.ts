@@ -7,8 +7,6 @@
  * Hasil tangkapan mendukung ImageCapture (sensor penuh kamera) + Unsharp Mask + Normalisasi Cahaya.
  */
 
-import { extractOpenCvQuadCandidates, isOpenCvReady } from './opencv-document'
-
 export interface Point2D {
   x: number
   y: number
@@ -1616,18 +1614,6 @@ export function detectDocumentQuad(
     }
   }
 
-  // Kandidat OpenCV.js WASM (CLAHE + Canny + Adaptive Threshold + approxPolyDP + minAreaRect):
-  // bekerja umum di segala kondisi meja ramai/warna/pencahayaan begitu WASM siap di browser.
-  if (detectCanvas && isOpenCvReady()) {
-    const cvQuads = extractOpenCvQuadCandidates(detectCanvas)
-    for (const q of cvQuads) {
-      if (q.length !== 4) continue
-      const ordered = orderQuadPoints(q)
-      consider(ordered)
-      consider(regularizeToRectangle(ordered, w, h))
-    }
-  }
-
   // Hull terbesar dulu (saring hull yang memenuhi >98% layar bila tidak zoom agar meja tidak menggeser kertas)
   const filteredHulls = zoomed
     ? hulls
@@ -2055,75 +2041,72 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
     }
   }
 
-  // Tahap 2: Dekonvolusi / penajaman luminans 2 skala SEBELUM kurva tinta (kunci gaya CamScanner "Mempertajam"):
-  // memulihkan huruf kecil 8pt yang agak pudar/jauh dan memisahkan spasi antar huruf sebelum ditegaskan,
-  // sehingga teks menjadi hitam tajam & halus tanpa pecah/burik.
+  // Tahap 2: penajaman 2 skala (halus + sedang) pada luminans SEBELUM kurva tinta (gaya CamScanner "Mempertajam").
+  // Skala mengikuti resolusi hasil agar foto dari jauh yang teksnya agak lembut tetap pulih tajam.
   const tmp = new Float32Array(n)
-  const blur = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
-  const fineArr = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    let f = luma[i] - blur[i]
-    if (f > -1.2 && f < 1.2) f = 0
-    fineArr[i] = Math.max(-36, Math.min(36, f * 1.6))
-  }
-
-  const medRadius = Math.max(2, Math.round(Math.max(w, h) / 850))
-  boxBlurChannel(luma, w, h, medRadius, tmp, blur)
-
-  // Tahap 3: Kurva Hermite S-Contrast CamScanner "Mempertajam" (latar putih #FFFFFF + tinta hitam tegas mulus + warna hidup)
+  const longSide = Math.max(w, h)
+  const r1 = Math.max(1, Math.round(longSide / 1700))
+  const r2 = Math.max(2, Math.round(longSide / 520))
+  const blur1 = boxBlurChannel(luma, w, h, r1, tmp, new Float32Array(n))
+  const blur2 = boxBlurChannel(luma, w, h, r2, tmp, new Float32Array(n))
+  const sharpArr = new Float32Array(n)
+  const hist = new Uint32Array(256)
   for (let i = 0; i < n; i++) {
     const L = luma[i]
-    let med = L - blur[i]
-    if (med > -1.8 && med < 1.8) med = 0
-    const medBoost = Math.max(-34, Math.min(34, med * 1.05))
-    const sharpL = Math.max(0, Math.min(255, L + fineArr[i] + medBoost))
+    let d1 = L - blur1[i]
+    if (d1 > -1.2 && d1 < 1.2) d1 = 0
+    let d2 = L - blur2[i]
+    if (d2 > -2 && d2 < 2) d2 = 0
+    const s = Math.max(0, Math.min(255, L + 1.5 * d1 + 1.1 * d2))
+    sharpArr[i] = s
+    hist[s | 0]++
+  }
 
+  // Titik tinta adaptif: persentil gelap (0,35%) dari gambar itu sendiri.
+  // Teks tipis / lembut (abu-abu 150-190) tetap dipetakan jadi hitam pekat, bukan hilang jadi putih.
+  let acc = 0
+  let inkLevel = 40
+  const inkTarget = n * 0.0035
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b]
+    if (acc >= inkTarget) {
+      inkLevel = b
+      break
+    }
+  }
+  inkLevel = Math.max(12, Math.min(150, inkLevel))
+  const paperLevel = 232
+  const range = Math.max(60, paperLevel - inkLevel)
+
+  // Tahap 3: kurva tinta adaptif (latar putih #FFFFFF, tinta hitam tegas & mulus, warna stempel/pena tetap hidup)
+  for (let i = 0; i < n; i++) {
     const k = i * 4
+    const L = luma[i]
+    const s = sharpArr[i]
+    const t = Math.max(0, Math.min(1, (s - inkLevel) / range))
+
     let nr = data[k]
     let ng = data[k + 1]
     let nb = data[k + 2]
     const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb)
 
-    if (sharpL >= 216 && chroma < 28) {
-      // Kertas putih bersih sempurna (#FFFFFF) seperti hasil scan CamScanner
+    if (t >= 0.9 && chroma < 34) {
       nr = 255
       ng = 255
       nb = 255
-    } else if (sharpL > 184 && chroma < 32) {
-      // Lutut transisi Hermite halus (anti-aliased) menuju putih kertas agar tepi huruf mulus 256-level
-      const t = (sharpL - 184) / 32
-      const s = t * t * (3 - 2 * t)
-      const baseScale = L > 1 ? sharpL / L : 1
-      nr = Math.min(255, nr * baseScale)
-      ng = Math.min(255, ng * baseScale)
-      nb = Math.min(255, nb * baseScale)
-      nr = nr + (255 - nr) * s
-      ng = ng + (255 - ng) * s
-      nb = nb + (255 - nb) * s
     } else {
-      // Kurva kepekatan tinta: huruf & garis tabel yang difoto dari jauh menjadi hitam pekat & jernih
-      // tanpa memotong gradasi anti-aliasing di pinggir huruf
-      const norm = Math.max(0, Math.min(1, sharpL / 184))
-      let targetL: number
-      if (norm <= 0.44) {
-        targetL = norm * 0.34 * 184
-      } else {
-        const u = (norm - 0.44) / 0.56
-        targetL = (0.1496 + 0.8504 * Math.pow(u, 1.32)) * 184
+      // gamma >1 menggelapkan abu-abu menengah (teks tipis) ; zona 0.74-0.9 dihaluskan menuju putih agar anti-aliasing mulus
+      let u = Math.pow(t, 1.65)
+      if (t > 0.74) {
+        const q = (t - 0.74) / 0.16
+        const sm = q * q * (3 - 2 * q)
+        u = u + (1 - u) * sm
       }
-      const ratio = L > 1 ? targetL / L : 1
-      nr *= ratio
-      ng *= ratio
-      nb *= ratio
-
-      if (chroma >= 14) {
-        // Hidupkan warna tanda tangan pena biru, stempel, atau kop surat
-        const mean = (nr + ng + nb) / 3
-        const satBoost = 1.32
-        nr = mean + (nr - mean) * satBoost
-        ng = mean + (ng - mean) * satBoost
-        nb = mean + (nb - mean) * satBoost
-      }
+      const targetL = u * 255
+      const satK = chroma >= 14 ? 1.3 : 1
+      nr = targetL + (nr - L) * satK
+      ng = targetL + (ng - L) * satK
+      nb = targetL + (nb - L) * satK
     }
 
     data[k] = nr < 0 ? 0 : nr > 255 ? 255 : nr
@@ -2540,10 +2523,10 @@ export function warpAndEnhanceDocument(
         { x: 1, y: 1 },
         { x: 0, y: 1 },
       ]
-  // Geser tiap sudut 1,2% ke arah pusat agar sisa tepi lantai/meja tidak ikut masuk ke tepi kertas
+  // Geser tiap sudut 2% ke arah pusat agar sisa tepi meja/lantai di luar kertas terpotong bersih 100%
   const qcx = (safeQuad[0].x + safeQuad[1].x + safeQuad[2].x + safeQuad[3].x) / 4
   const qcy = (safeQuad[0].y + safeQuad[1].y + safeQuad[2].y + safeQuad[3].y) / 4
-  const INSET = 0.012
+  const INSET = 0.02
   const srcQuad = safeQuad.map((p) => ({
     x: (p.x + (qcx - p.x) * INSET) * sw,
     y: (p.y + (qcy - p.y) * INSET) * sh,

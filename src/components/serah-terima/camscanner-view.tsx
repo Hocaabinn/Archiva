@@ -34,6 +34,7 @@ import { bacaGambarOcrDiBrowser } from '@/lib/baca-pdf-browser'
 import {
   detectDocumentWithAI,
   ensureDocAlignerLoaded,
+  getDocAlignerState,
   isDocAlignerReady,
 } from '@/lib/docaligner-ai'
 
@@ -191,9 +192,24 @@ export function CamScannerView({
 
   const trackerRef = useRef(new QuadTracker())
 
-  // Muat model AI DocAligner (ONNX WASM, 4.6 MB, di-cache browser) di latar belakang begitu kamera dibuka
+  const [aiState, setAiState] = useState<'loading' | 'ready' | 'error'>(() =>
+    isDocAlignerReady() ? 'ready' : 'loading'
+  )
+
+  // Muat model AI DocAligner (ONNX WASM self-hosted di /ort/ + /models/docaligner.onnx) begitu kamera dibuka
   useEffect(() => {
-    void ensureDocAlignerLoaded()
+    let cancelled = false
+    if (isDocAlignerReady()) {
+      setAiState('ready')
+      return
+    }
+    setAiState('loading')
+    void ensureDocAlignerLoaded().then((ok) => {
+      if (!cancelled) setAiState(ok ? 'ready' : 'error')
+    })
+    return () => {
+      cancelled = true
+    }
   }, [])
   const stableAutoRef = useRef(0)
   const draggingCornerRef = useRef<number | null>(null)
@@ -312,14 +328,22 @@ export function CamScannerView({
       // Beri kesempatan browser menggambar frame pertama
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)))
 
-      // Deteksi ulang 4 sudut dokumen pada foto resolusi tinggi memakai AI DocAligner (utama)
-      // dengan fallback detektor klasik bila model AI masih selesai dimuat.
+      // Deteksi ulang 4 sudut dokumen pada foto resolusi tinggi memakai AI DocAligner (utama).
+      // Jika pengguna menjepret cepat saat model AI masih dimuat, tunggu dulu (maks 6 detik) agar
+      // hasil jepretan SELALU dipotong presisi mengikuti 4 sudut kertas tanpa latar meja/objek luar.
       let finalQuad: NormalizedQuad = snapshotQuad ?? FULL_QUAD
       try {
+        if (!isDocAlignerReady()) {
+          const loaded = await Promise.race([
+            ensureDocAlignerLoaded(),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 6000)),
+          ])
+          if (loaded) setAiState('ready')
+        }
         const aiStill = isDocAlignerReady() ? await detectDocumentWithAI(canvas) : null
-        if (aiStill?.quad && aiStill.confidence >= 0.34) {
+        if (aiStill?.quad && aiStill.confidence >= 0.32) {
           finalQuad = aiStill.quad
-        } else {
+        } else if (!isDocAlignerReady()) {
           const still = detectDocumentQuad(canvas, {
             lenient: true,
             lowLight: torchOnRef.current,
@@ -412,7 +436,17 @@ export function CamScannerView({
           video.srcObject = streamRef.current
           video.play().catch(() => {})
         }
-        const res = isDocAlignerReady()
+        // Saat AI DocAligner masih dimuat, jangan jalankan detektor klasik agar kotak biru tidak salah mengunci meja/objek lain
+        const docAiReady = isDocAlignerReady()
+        if (!docAiReady && getDocAlignerState() === 'loading') {
+          if (active) {
+            timerId = window.setTimeout(() => {
+              void tick()
+            }, 120)
+          }
+          return
+        }
+        const res = docAiReady
           ? await detectDocumentWithAI(video, {
               cropZoom: zoomStateRef.current.digitalZoom,
             })
@@ -569,6 +603,7 @@ export function CamScannerView({
     setPreviewZoom(1)
     setPreviewPan({ x: 0, y: 0 })
     setIsAdjustingCorners(false)
+    setEnhanceMode('sharpen')
     trackerRef.current.reset()
     stableAutoRef.current = 0
     setAutoProgress(0)
@@ -1162,7 +1197,9 @@ export function CamScannerView({
               ? 'Dokumen Terdeteksi'
               : detectedQuad
                 ? `Menstabilkan ${Math.round(lockProgress * 100)}%`
-                : 'Mencari Dokumen'}
+                : aiState === 'loading'
+                  ? 'Menyiapkan AI...'
+                  : 'Mencari Dokumen'}
           </span>
           <span className="hidden sm:inline font-mono text-[10px] text-white/50">
             {videoSize.w}×{videoSize.h}
