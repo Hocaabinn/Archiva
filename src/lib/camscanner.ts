@@ -171,17 +171,22 @@ export async function captureHighResCanvas(
 ): Promise<HTMLCanvasElement | null> {
   if (!video || video.readyState < 2 || video.videoWidth === 0) return null
 
-  // Pertahankan detail sensor penuh (±12 MP) agar dokumen yang difoto dari jauh tetap tajam
-  const MAX_CAPTURE_DIM = 4096
+  // Pertahankan detail HD tajam (±2200 px) agar teks jelas namun tetap ringan & aman di memori iOS/Android
+  const MAX_CAPTURE_DIM = 2200
 
-  // Coba ImageCapture.takePhoto() untuk kualitas ISP hardware penuh
+  // Coba ImageCapture.takePhoto() dengan batas waktu singkat agar tidak pernah hang di browser HP
   const track = stream?.getVideoTracks()[0]
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ImageCaptureCtor = typeof window !== 'undefined' ? (window as any).ImageCapture : undefined
   if (track && ImageCaptureCtor) {
     try {
       const imageCapture = new ImageCaptureCtor(track)
-      const blob: Blob = await imageCapture.takePhoto()
+      const blob = await Promise.race<Blob>([
+        imageCapture.takePhoto(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('takePhoto timeout')), 1200)
+        ),
+      ])
       const bitmap = await createImageBitmap(blob)
       // Foto sensor penuh sering 4:3 sedangkan video 16:9 (video = potongan tengah sensor).
       // Potong tengah foto ke rasio video agar bidang pandang & koordinat 4 sudut tetap cocok,
@@ -1560,11 +1565,10 @@ export function warpAndEnhanceDocument(
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  // Mode tajam: keluaran minimal 2000 px sisi panjang (setara scan ±170 dpi untuk A4) dan
-  // maksimal 3200 px. Dokumen yang difoto dari jauh di-upscale bicubic lalu dipertajam.
+  // Mode tajam: keluaran 1600–2200 px sisi panjang (HD tajam untuk teks A4 & stabil di memori HP)
   const crisp = mode !== 'original'
-  const MAX_DIM = 3200
-  const MIN_LONG = crisp ? 2000 : 0
+  const MAX_DIM = 2200
+  const MIN_LONG = crisp ? 1600 : 0
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut

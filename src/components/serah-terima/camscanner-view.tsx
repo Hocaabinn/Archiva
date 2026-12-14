@@ -91,6 +91,8 @@ export function CamScannerView({
   const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [enhanceMode, setEnhanceMode] = useState<ScanEnhanceMode>('sharpen')
   const [isCapturing, setIsCapturing] = useState(false)
+  const [captureError, setCaptureError] = useState<string | null>(null)
+  const capturingRef = useRef(false)
   const [isRefreshingCam, setIsRefreshingCam] = useState(false)
 
   // Post-capture review / crop state
@@ -200,9 +202,16 @@ export function CamScannerView({
 
   const captureFrame = useCallback(async () => {
     const video = videoRef.current
-    if (!video || video.readyState < 2 || video.videoWidth === 0 || isCapturing) return
+    if (!video || capturingRef.current) return
+    if (video.readyState < 2 || video.videoWidth === 0) {
+      video.play().catch(() => {})
+      setCaptureError('Kamera masih bersiap, silakan ketuk Tangkap Dokumen sekali lagi.')
+      return
+    }
 
+    capturingRef.current = true
     setIsCapturing(true)
+    setCaptureError(null)
     const snapshotQuad = detectedQuad
       ? ([
           { ...detectedQuad[0] },
@@ -214,37 +223,51 @@ export function CamScannerView({
 
     try {
       const canvas = await captureHighResCanvas(video, streamRef.current)
-      if (!canvas) return
+      if (!canvas) {
+        setCaptureError('Gagal mengambil gambar dari kamera. Coba ketuk Refresh lalu Tangkap lagi.')
+        return
+      }
 
       // Deteksi ulang tepi pada foto yang benar-benar diambil (lebih presisi dari frame live)
       // Mode longgar: foto diambil asal-asalan pun tetap dicari tepi kertasnya
-      const still = detectDocumentQuad(canvas, { lenient: true })
-      const stillOk = Boolean(still.quad && still.confidence >= 0.4)
-      // Urutan: hasil deteksi foto → quad live (bila ada) → seluruh frame. Selalu langsung diproses
-      // (diluruskan + dijernihkan); pengguna tetap bisa menekan "Atur Sudut" bila perlu.
-      const finalQuad = stillOk
-        ? (still.quad as NormalizedQuad)
-        : detectedQuad
-          ? snapshotQuad
-          : FULL_QUAD
+      let finalQuad: NormalizedQuad = detectedQuad ? snapshotQuad : FULL_QUAD
+      try {
+        const still = detectDocumentQuad(canvas, { lenient: true })
+        if (still.quad && still.confidence >= 0.38) {
+          finalQuad = still.quad
+        }
+      } catch {
+        // Fallback aman ke quad live / seluruh frame
+      }
 
+      const rawUrl = canvas.toDataURL('image/jpeg', 0.92)
       setRawCaptureCanvas(canvas)
-      setRawCaptureUrl(canvas.toDataURL('image/jpeg', 0.92))
+      setRawCaptureUrl(rawUrl)
       setEditQuad(finalQuad)
       setManualRotated(false)
 
       setIsAdjustingCorners(false)
       setIsProcessingWarp(true)
       requestAnimationFrame(() => {
-        const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
-        setPreviewResult(warped)
-        setIsProcessingWarp(false)
-        startBackgroundOcr(canvas, finalQuad, true)
+        try {
+          const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
+          setPreviewResult(warped)
+          startBackgroundOcr(canvas, finalQuad, true)
+        } catch (err) {
+          console.warn('Gagal memproses warp dokumen, menampilkan foto asli:', err)
+          setPreviewResult({ canvas, dataUrl: rawUrl })
+        } finally {
+          setIsProcessingWarp(false)
+        }
       })
+    } catch (err) {
+      console.warn('Gagal menangkap foto dokumen:', err)
+      setCaptureError('Gagal menangkap foto. Coba ketuk Tangkap Dokumen lagi.')
     } finally {
+      capturingRef.current = false
       setIsCapturing(false)
     }
-  }, [videoRef, streamRef, detectedQuad, enhanceMode, isCapturing, startBackgroundOcr])
+  }, [videoRef, streamRef, detectedQuad, enhanceMode, startBackgroundOcr])
 
   const captureFrameRef = useRef(captureFrame)
   useEffect(() => {
@@ -929,10 +952,16 @@ export function CamScannerView({
       >
         {isFullscreen && (
           <div className="pointer-events-none flex flex-col items-center gap-1.5">
-            <span className="inline-block rounded-full bg-black/70 backdrop-blur-xs px-3.5 py-1 text-[11px] font-mono text-white text-center">
-              {liveHint}
-            </span>
-            {autoCapture && autoProgress > 0 && (
+            {captureError ? (
+              <span className="inline-block rounded-full bg-red-600/90 px-3.5 py-1 text-[11px] font-medium text-white text-center">
+                {captureError}
+              </span>
+            ) : (
+              <span className="inline-block rounded-full bg-black/70 backdrop-blur-xs px-3.5 py-1 text-[11px] font-mono text-white text-center">
+                {liveHint}
+              </span>
+            )}
+            {autoCapture && autoProgress > 0 && !captureError && (
               <span className="block h-1 w-40 overflow-hidden rounded-full bg-white/25">
                 <span
                   className="block h-full bg-sky-400 transition-[width] duration-75"
