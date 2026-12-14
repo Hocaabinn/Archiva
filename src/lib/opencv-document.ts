@@ -205,7 +205,10 @@ export function extractOpenCvQuadCandidates(canvas: HTMLCanvasElement): OpenCvPo
 
     // Pipeline 1: CLAHE + Canny + Close (adaptif segala pencahayaan & bayangan)
     claheOut = new cv.Mat()
-    if (typeof cv.CLAHE === 'function') {
+    if (typeof cv.createCLAHE === 'function') {
+      clahe = cv.createCLAHE(2.4, new cv.Size(8, 8))
+      clahe.apply(blurred, claheOut)
+    } else if (typeof cv.CLAHE === 'function') {
       clahe = new cv.CLAHE(2.4, new cv.Size(8, 8))
       clahe.apply(blurred, claheOut)
     } else {
@@ -247,3 +250,4 @@ export function extractOpenCvQuadCandidates(canvas: HTMLCanvasElement): OpenCvPo
 
   return quads
 }
+

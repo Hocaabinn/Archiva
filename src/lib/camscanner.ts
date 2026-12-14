@@ -1255,8 +1255,8 @@ function documentContentScore(
     centerWhites.length > 0 ? centerWhites[Math.floor(centerWhites.length * 0.7)] : 120
   const centerSatRef =
     centerSats.length > 0 ? centerSats[Math.floor(centerSats.length * 0.5)] : 25
-  const stripMinWhite = lowLight ? centerWhiteRef * 0.52 : centerWhiteRef * 0.72
-  const stripMaxSat = Math.min(maxPixelSat, Math.max(44, centerSatRef + (lowLight ? 28 : 20)))
+  const stripMinWhite = lowLight ? centerWhiteRef * 0.45 : centerWhiteRef * 0.58
+  const stripMaxSat = Math.min(maxPixelSat, Math.max(40, centerSatRef + (lowLight ? 24 : 18)))
 
   const stripPaperRatio = (gx0: number, gx1: number, gy0: number, gy1: number): number => {
     let ok = 0
@@ -1275,7 +1275,7 @@ function documentContentScore(
         const idx = py * w + px
         cnt++
         if (
-          st.rawGray[idx] >= globalPaperFloor &&
+          st.rawGray[idx] >= Math.max(52, globalPaperFloor * 0.68) &&
           st.whiteBlur[idx] >= stripMinWhite &&
           st.sat[idx] <= stripMaxSat
         ) {
@@ -1291,12 +1291,13 @@ function documentContentScore(
     stripPaperRatio(0.2, 0.8, 0.05, 0.14), // atas
     stripPaperRatio(0.2, 0.8, 0.86, 0.95), // bawah
   ]
-  const weakStrips = stripScores.filter((sr) => sr < (lowLight ? 0.38 : 0.5)).length
+  const avgStrip = (stripScores[0] + stripScores[1] + stripScores[2] + stripScores[3]) * 0.25
+  const weakStrips = stripScores.filter((sr) => sr < (lowLight ? 0.35 : 0.48)).length
   if (weakStrips >= 1) return 0
 
   const rowScore = Math.min(1, textRows / 7)
   const bgScore = Math.min(1, (paperRatio - 0.35) / 0.5)
-  return 0.45 + 0.32 * rowScore + 0.23 * bgScore
+  return (0.4 + 0.32 * rowScore + 0.28 * bgScore) * (0.7 + 0.3 * avgStrip)
 }
 
 function scoreQuad(
@@ -1403,17 +1404,16 @@ function scoreQuad(
       frameSides++
     }
   }
-  const framePenalty = zoomed ? frameSides * 0.02 : frameSides * 0.16
-  // Prioritaskan ketepatan tepi (avgSup + avgContrast + minSup) dan isi kertas murni,
-  // BUKAN luas besar semata (agar kotak meja+kertas tidak mengalahkan kotak kertas pas).
+  const framePenalty = zoomed ? frameSides * 0.02 : frameSides * 0.14
+  // Keseimbangan ketepatan tepi (avgSup + avgContrast), luas lembar penuh (areaScore), & kemurnian kertas (paper + docContent)
   const score =
-    avgSup * 0.26 +
-    avgContrast * 0.26 +
-    minSup * 0.11 +
-    rectScore * 0.07 +
-    areaScore * 0.05 +
-    paper * 0.1 +
-    docContent * 0.11 +
+    avgSup * 0.22 +
+    avgContrast * 0.22 +
+    minSup * 0.09 +
+    rectScore * 0.06 +
+    areaScore * 0.16 +
+    paper * 0.09 +
+    docContent * 0.12 +
     aspectScore * 0.04 -
     framePenalty
   return { score, areaRatio, avgContrast, paper }
