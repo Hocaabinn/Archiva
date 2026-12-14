@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
 
 interface TransferQueueItem {
   id: string
@@ -80,6 +81,7 @@ function VerifikasiTransferContent() {
   const [cameraError, setCameraError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const stopQrLoopRef = useRef<(() => void) | null>(null)
 
   // Modal Terima Fisik (PIC Inaktif)
   const [acceptItem, setAcceptItem] = useState<TransferQueueItem | null>(null)
@@ -192,7 +194,20 @@ function VerifikasiTransferContent() {
     [items]
   )
 
+  useEffect(() => {
+    return () => {
+      stopQrLoopRef.current?.()
+      stopQrLoopRef.current = null
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop())
+        streamRef.current = null
+      }
+    }
+  }, [])
+
   const stopCamera = () => {
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop())
       streamRef.current = null
@@ -201,67 +216,36 @@ function VerifikasiTransferContent() {
   }
 
   const startCamera = async () => {
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+    }
     setIsCameraActive(true)
     setCameraError(null)
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
+      const stream = await openCameraStream([
+        { audio: false, video: { facingMode: { ideal: 'environment' } } },
+      ])
       streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        videoRef.current.play()
+        videoRef.current.play().catch(() => {})
       }
 
-      const onDetected = (value: string) => {
-        stopCamera()
-        handleProcessScan(value)
-      }
-
-      if (!('BarcodeDetector' in window)) {
-        const jsQR = (await import('jsqr')).default
-        const canvas = document.createElement('canvas')
-        const ctx = canvas.getContext('2d', { willReadFrequently: true })
-        const decodeLoop = () => {
-          const video = videoRef.current
-          if (!streamRef.current || !video || !ctx) return
-          if (video.readyState >= 2 && video.videoWidth > 0) {
-            canvas.width = video.videoWidth
-            canvas.height = video.videoHeight
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-            const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-            const result = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
-            if (result?.data) {
-              onDetected(result.data)
-              return
-            }
-          }
-          requestAnimationFrame(decodeLoop)
-        }
-        requestAnimationFrame(decodeLoop)
-      } else {
-        const barcodeDetector = new (window as any).BarcodeDetector({
-          formats: ['qr_code', 'code_128', 'code_39', 'ean_13'],
-        })
-        const detectLoop = async () => {
-          const video = videoRef.current
-          if (!streamRef.current || !video) return
-          try {
-            if (video.readyState >= 2) {
-              const barcodes = await barcodeDetector.detect(video)
-              if (barcodes.length > 0) {
-                onDetected(barcodes[0].rawValue)
-                return
-              }
-            }
-          } catch {
-            // continue
-          }
-          requestAnimationFrame(detectLoop)
-        }
-        requestAnimationFrame(detectLoop)
-      }
-    } catch {
-      setCameraError('Kamera tidak dapat diakses atau diblokir oleh izin peramban.')
+      stopQrLoopRef.current = startQrDetectionLoop({
+        videoRef,
+        streamRef,
+        onDetected: (value) => {
+          stopCamera()
+          handleProcessScan(value)
+        },
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Kamera tidak dapat diakses atau diblokir oleh izin peramban.'
       stopCamera()
+      setCameraError(msg)
     }
   }
 
@@ -467,10 +451,15 @@ function VerifikasiTransferContent() {
             <button type="button" onClick={stopCamera} className="text-white/70 hover:text-white">Tutup</button>
           </div>
           <div className="relative aspect-video max-h-64 w-full overflow-hidden rounded-lg bg-neutral-900 flex items-center justify-center">
-            <video ref={videoRef} className="h-full w-full object-cover" playsInline muted />
+            <video ref={videoRef} className="h-full w-full object-cover" autoPlay playsInline muted />
             <div className="absolute inset-0 border-2 border-dashed border-[#3BA4E8]/60 pointer-events-none rounded-lg m-6" />
           </div>
-          {cameraError && <p className="text-xs text-red-400">{cameraError}</p>}
+        </div>
+      )}
+
+      {cameraError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+          {cameraError}
         </div>
       )}
 

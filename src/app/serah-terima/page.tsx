@@ -16,6 +16,7 @@ import {
   getFallbackCameraConstraints,
   getOptimalCameraConstraints,
 } from '@/lib/camscanner'
+import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
 import {
   Scan,
   Camera,
@@ -167,6 +168,7 @@ export default function SerahTerimaPage() {
   const scanInputRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const stopQrLoopRef = useRef<(() => void) | null>(null)
 
   const showToast = (type: 'success' | 'error', text: string, actionUrl?: string, actionText?: string) => {
     setToast({ type, text, actionUrl, actionText })
@@ -334,9 +336,23 @@ export default function SerahTerimaPage() {
     }
   }, [isCameraActive])
 
+  // Hentikan kamera otomatis saat halaman ditinggalkan
+  useEffect(() => {
+    return () => {
+      stopQrLoopRef.current?.()
+      stopQrLoopRef.current = null
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+    }
+  }, [])
+
   // 4. Kamera HP Pemindai Barcode / QR (Full HD + Continuous Autofocus)
   const startCamera = async () => {
-    // Hentikan stream lama terlebih dahulu bila sedang me-refresh kamera
+    // Hentikan stream & loop deteksi lama terlebih dahulu bila sedang me-refresh kamera
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
       streamRef.current = null
@@ -344,12 +360,10 @@ export default function SerahTerimaPage() {
     setIsCameraActive(true)
     setCameraError(null)
     try {
-      let stream: MediaStream
-      try {
-        stream = await navigator.mediaDevices.getUserMedia(getOptimalCameraConstraints())
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia(getFallbackCameraConstraints())
-      }
+      const stream = await openCameraStream([
+        getOptimalCameraConstraints(),
+        getFallbackCameraConstraints(),
+      ])
       streamRef.current = stream
       const caps = await applyCameraEnhancements(stream)
       setCameraCapabilities(caps)
@@ -358,71 +372,27 @@ export default function SerahTerimaPage() {
         videoRef.current.play().catch(() => {})
       }
 
-      const onDetected = (value: string) => {
-        stopCamera()
-        setScanCode(value)
-        handleSearchCodeRef.current(value)
-      }
-
-      // Deteksi Barcode modern jika didukung browser (Chrome / Android)
-      // Fallback: decode QR via jsQR (Safari iOS, Firefox, dsb.)
-      if (!('BarcodeDetector' in window)) {
-        const jsQR = (await import('jsqr')).default
-        const canvas = document.createElement('canvas')
-        const ctx = canvas.getContext('2d', { willReadFrequently: true })
-        const decodeLoop = () => {
-          const video = videoRef.current
-          if (!streamRef.current || !video || !ctx) return
-          if (cameraModeRef.current === 'qr' && video.readyState >= 2 && video.videoWidth > 0) {
-            canvas.width = video.videoWidth
-            canvas.height = video.videoHeight
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-            const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-            const result = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
-            if (result?.data) {
-              onDetected(result.data)
-              return
-            }
-          }
-          requestAnimationFrame(decodeLoop)
-        }
-        requestAnimationFrame(decodeLoop)
-      } else {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const barcodeDetector = new (window as any).BarcodeDetector({
-          formats: ['qr_code', 'code_128', 'code_39', 'ean_13'],
-        })
-
-        const detectLoop = async () => {
-          if (!streamRef.current || !videoRef.current) return
-          if (cameraModeRef.current === 'qr') {
-            try {
-              const barcodes = await barcodeDetector.detect(videoRef.current)
-              if (barcodes.length > 0) {
-                const detectedValue = barcodes[0].rawValue
-                if (detectedValue) {
-                  onDetected(detectedValue)
-                  return
-                }
-              }
-            } catch {
-              // Ignore frame detection failures
-            }
-          }
-          if (streamRef.current) {
-            requestAnimationFrame(detectLoop)
-          }
-        }
-        requestAnimationFrame(detectLoop)
-      }
+      stopQrLoopRef.current = startQrDetectionLoop({
+        videoRef,
+        streamRef,
+        isPaused: () => cameraModeRef.current !== 'qr',
+        onDetected: (value) => {
+          stopCamera()
+          setScanCode(value)
+          handleSearchCodeRef.current(value)
+        },
+      })
     } catch (err: unknown) {
       console.warn('Gagal membuka kamera:', err)
+      stopCamera()
       const msg = err instanceof Error ? err.message : 'Kamera tidak dapat diakses'
       setCameraError(`Tidak dapat mengakses kamera: ${msg}. Anda tetap dapat memasukkan kode secara manual atau memakai alat pemindai barcode.`)
     }
   }
 
   const stopCamera = () => {
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
       streamRef.current = null
@@ -861,9 +831,9 @@ export default function SerahTerimaPage() {
 
                 {/* Tampilan Kamera Full-Screen (Scan Barcode/QR vs CamScanner Dokumen) */}
                 {isCameraActive && (
-                  <div className="fixed inset-0 z-50 flex flex-col bg-[#020617] p-3 sm:p-4 text-white">
+                  <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
                     {/* Bar Atas Full-Screen: Switcher Mode + Tombol Tutup */}
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 bg-[#020617]/95 border-b border-white/10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shrink-0">
                       <div className="grid flex-1 max-w-xl grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs">
                         <button
                           type="button"
@@ -903,8 +873,8 @@ export default function SerahTerimaPage() {
                     </div>
 
                     {cameraMode === 'qr' ? (
-                      <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-[#1E3A5F] bg-black">
-                        <video ref={videoRef} playsInline muted className="h-full w-full object-cover" />
+                      <div className="relative flex-1 min-h-0 overflow-hidden bg-black">
+                        <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
                         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                           <div className="h-56 w-56 sm:h-64 sm:w-64 animate-pulse rounded-2xl border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
                         </div>

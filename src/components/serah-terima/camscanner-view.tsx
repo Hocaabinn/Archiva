@@ -79,6 +79,8 @@ export function CamScannerView({
   onConfirmScan,
 }: CamScannerViewProps) {
   const [videoSize, setVideoSize] = useState<{ w: number; h: number }>({ w: 16, h: 9 })
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
+  const viewportRef = useRef<HTMLDivElement | null>(null)
   const [detectedQuad, setDetectedQuad] = useState<NormalizedQuad | null>(null)
   const [isLocked, setIsLocked] = useState(false)
   const [autoCapture, setAutoCapture] = useState(true)
@@ -149,6 +151,27 @@ export function CamScannerView({
   const stableAutoRef = useRef(0)
   const draggingCornerRef = useRef<number | null>(null)
   const cropContainerRef = useRef<HTMLDivElement | null>(null)
+
+  // Ukur ukuran viewport kamera agar tampilan fullscreen benar-benar penuh (object-cover) tanpa bar hitam
+  useEffect(() => {
+    if (!isFullscreen || rawCaptureCanvas) return
+    const el = viewportRef.current
+    if (!el) return
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize({ w: rect.width, h: rect.height })
+      }
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update)
+      return () => window.removeEventListener('resize', update)
+    }
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [isFullscreen, rawCaptureCanvas])
 
   // Pastikan stream terpasang ke <video> setiap kali live view aktif (termasuk setelah Foto Ulang / Refresh)
   useEffect(() => {
@@ -445,7 +468,7 @@ export function CamScannerView({
   // ============================================================================
   if (rawCaptureCanvas && rawCaptureUrl) {
     return (
-      <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5' : 'space-y-3'}>
+      <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5 p-3 sm:p-4 bg-[#020617]' : 'space-y-3'}>
         <div
           className={`rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-3 ${
             isFullscreen ? 'flex flex-1 min-h-0 flex-col' : ''
@@ -701,10 +724,33 @@ export function CamScannerView({
           ? 'Jangan bergerak — memotret otomatis'
           : 'Dokumen terdeteksi — tekan Tangkap'
 
+  const hasCoverBox =
+    isFullscreen &&
+    viewportSize.w > 0 &&
+    viewportSize.h > 0 &&
+    videoSize.w > 0 &&
+    videoSize.h > 0
+  const coverScale = hasCoverBox
+    ? Math.max(viewportSize.w / videoSize.w, viewportSize.h / videoSize.h)
+    : 1
+  const coverStyle: React.CSSProperties = hasCoverBox
+    ? {
+        width: `${Math.ceil(videoSize.w * coverScale)}px`,
+        height: `${Math.ceil(videoSize.h * coverScale)}px`,
+        flexShrink: 0,
+      }
+    : { aspectRatio: `${videoSize.w} / ${videoSize.h}` }
+
   return (
-    <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5' : 'space-y-2.5'}>
-      {/* Toolbar Kamera HD */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] text-white">
+    <div className={isFullscreen ? 'relative flex flex-1 min-h-0 flex-col bg-black' : 'space-y-2.5'}>
+      {/* Toolbar Kamera HD (mengambang transparan saat fullscreen agar kamera 100% penuh) */}
+      <div
+        className={
+          isFullscreen
+            ? 'absolute top-2.5 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 px-3 py-1.5 text-[11px] text-white'
+            : 'flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] text-white'
+        }
+      >
         <div className="flex items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium ${
@@ -797,19 +843,21 @@ export function CamScannerView({
 
       {/* Video Container */}
       <div
-        className={`relative flex items-center justify-center overflow-hidden rounded-xl border border-[#1E3A5F] bg-black ${
-          isFullscreen ? 'flex-1 min-h-0' : ''
+        ref={viewportRef}
+        className={`relative flex items-center justify-center overflow-hidden bg-black ${
+          isFullscreen ? 'flex-1 min-h-0 w-full' : 'rounded-xl border border-[#1E3A5F]'
         }`}
       >
         <div
-          className={`relative ${isFullscreen ? 'h-full max-w-full' : 'w-full max-h-[380px]'}`}
-          style={{ aspectRatio: `${videoSize.w} / ${videoSize.h}` }}
+          className={`relative ${isFullscreen ? (hasCoverBox ? '' : 'h-full w-full') : 'w-full max-h-[380px]'}`}
+          style={coverStyle}
         >
           <video
             ref={videoRef}
+            autoPlay
             playsInline
             muted
-            className="h-full w-full block object-contain"
+            className={`h-full w-full block ${isFullscreen && !hasCoverBox ? 'object-cover' : 'object-fill'}`}
           />
 
           <svg
@@ -854,57 +902,83 @@ export function CamScannerView({
           </svg>
         </div>
 
-        <div className="pointer-events-none absolute bottom-2 left-0 right-0 flex flex-col items-center gap-1.5 px-2">
-          <span className="inline-block rounded-md bg-black/75 px-3 py-1 text-[11px] font-mono text-white">
-            {liveHint}
-          </span>
-          {autoCapture && autoProgress > 0 && (
-            <span className="block h-1 w-40 overflow-hidden rounded-full bg-white/25">
-              <span
-                className="block h-full bg-sky-400 transition-[width] duration-75"
-                style={{ width: `${Math.round(autoProgress * 100)}%` }}
-              />
+        {!isFullscreen && (
+          <div className="pointer-events-none absolute bottom-2 left-0 right-0 flex flex-col items-center gap-1.5 px-2">
+            <span className="inline-block rounded-md bg-black/75 px-3 py-1 text-[11px] font-mono text-white">
+              {liveHint}
             </span>
-          )}
-        </div>
+            {autoCapture && autoProgress > 0 && (
+              <span className="block h-1 w-40 overflow-hidden rounded-full bg-white/25">
+                <span
+                  className="block h-full bg-sky-400 transition-[width] duration-75"
+                  style={{ width: `${Math.round(autoProgress * 100)}%` }}
+                />
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Tombol Shutter & Selesai */}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={isOcrReading || isCapturing}
-          onClick={captureFrame}
-          className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
-        >
-          {isCapturing ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Mengambil Foto HD...</span>
-            </>
-          ) : (
-            <>
-              <Camera className="h-4 w-4" />
-              <span>
-                {capturedCount > 0
-                  ? `Tangkap Halaman ${capturedCount + 1}`
-                  : 'Tangkap Dokumen'}
+      {/* Tombol Shutter & Selesai (mengambang di bawah saat fullscreen) */}
+      <div
+        className={
+          isFullscreen
+            ? 'absolute bottom-0 left-0 right-0 z-20 flex flex-col gap-2.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8'
+            : ''
+        }
+      >
+        {isFullscreen && (
+          <div className="pointer-events-none flex flex-col items-center gap-1.5">
+            <span className="inline-block rounded-full bg-black/70 backdrop-blur-xs px-3.5 py-1 text-[11px] font-mono text-white text-center">
+              {liveHint}
+            </span>
+            {autoCapture && autoProgress > 0 && (
+              <span className="block h-1 w-40 overflow-hidden rounded-full bg-white/25">
+                <span
+                  className="block h-full bg-sky-400 transition-[width] duration-75"
+                  style={{ width: `${Math.round(autoProgress * 100)}%` }}
+                />
               </span>
-            </>
-          )}
-        </button>
+            )}
+          </div>
+        )}
 
-        {isFullscreen && capturedCount > 0 && onFinishCapture && (
+        <div className="flex gap-2">
           <button
             type="button"
-            disabled={isOcrReading}
-            onClick={onFinishCapture}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#0369A1] disabled:opacity-60 cursor-pointer"
+            disabled={isOcrReading || isCapturing}
+            onClick={captureFrame}
+            className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
           >
-            <Check className="h-4 w-4" />
-            <span>Selesai ({capturedCount})</span>
+            {isCapturing ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Mengambil Foto HD...</span>
+              </>
+            ) : (
+              <>
+                <Camera className="h-4 w-4" />
+                <span>
+                  {capturedCount > 0
+                    ? `Tangkap Halaman ${capturedCount + 1}`
+                    : 'Tangkap Dokumen'}
+                </span>
+              </>
+            )}
           </button>
-        )}
+
+          {isFullscreen && capturedCount > 0 && onFinishCapture && (
+            <button
+              type="button"
+              disabled={isOcrReading}
+              onClick={onFinishCapture}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#0369A1] disabled:opacity-60 cursor-pointer"
+            >
+              <Check className="h-4 w-4" />
+              <span>Selesai ({capturedCount})</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

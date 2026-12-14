@@ -441,7 +441,13 @@ function gaussianBlur5(src: Float32Array, w: number, h: number): Float32Array {
 }
 
 /** Canny edge detector: Sobel → non-maximum suppression → hysteresis (ambang adaptif). */
-function cannyEdges(img: Float32Array, w: number, h: number): Uint8Array {
+function cannyEdges(
+  img: Float32Array,
+  w: number,
+  h: number,
+  percentile = 0.9,
+  minHigh = 40
+): Uint8Array {
   const n = w * h
   const mag = new Float32Array(n)
   const dir = new Uint8Array(n)
@@ -469,18 +475,18 @@ function cannyEdges(img: Float32Array, w: number, h: number): Uint8Array {
     }
   }
 
-  // Ambang tinggi = persentil 90 magnitudo gradien (min 40), ambang rendah = 40% dari itu
+  // Ambang tinggi = persentil magnitudo gradien, ambang rendah = 40% dari itu
   let acc = 0
-  let p90 = 0
-  const target = interior * 0.9
+  let pVal = 0
+  const target = interior * percentile
   for (let b = 0; b < HIST_BINS; b++) {
     acc += hist[b]
     if (acc >= target) {
-      p90 = b
+      pVal = b
       break
     }
   }
-  const high = Math.max(40, p90)
+  const high = Math.max(minHigh, pVal)
   const low = high * 0.4
 
   const nms = new Uint8Array(n) // 0 = bukan tepi, 1 = lemah, 2 = kuat
@@ -562,6 +568,45 @@ function dilate3(src: Uint8Array, w: number, h: number): Uint8Array {
     }
   }
   return out
+}
+
+function erode3(src: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h)
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x
+      if (
+        src[i] &&
+        src[i - 1] &&
+        src[i + 1] &&
+        src[i - w] &&
+        src[i + w] &&
+        src[i - w - 1] &&
+        src[i - w + 1] &&
+        src[i + w - 1] &&
+        src[i + w + 1]
+      ) {
+        out[i] = 1
+      }
+    }
+  }
+  return out
+}
+
+function percentileThreshold(arr: Float32Array, p: number): number {
+  const hist = new Uint32Array(256)
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i]
+    hist[v < 0 ? 0 : v > 255 ? 255 : v | 0]++
+  }
+  const target = arr.length * p
+  let acc = 0
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b]
+    if (acc >= target) return b
+  }
+  return 200
 }
 
 function otsuThreshold(gray: Float32Array): number {
@@ -796,8 +841,54 @@ function refineQuadWithEdges(quad: Point2D[], edges: Uint8Array, w: number, h: n
   return out
 }
 
+/**
+ * Rasio sampel di sepanjang sisi p1→p2 di mana sisi dalam kertas lebih putih/terang dibanding
+ * sisi luar (membantu saat kertas putih berada di atas lantai/meja krem atau terkena bayangan).
+ */
+function sideBorderContrast(
+  p1: Point2D,
+  p2: Point2D,
+  center: Point2D,
+  whiteBlur: Float32Array,
+  w: number,
+  h: number
+): number {
+  const len = dist(p1, p2)
+  if (len < 6) return 0
+  let nx = -(p2.y - p1.y) / len
+  let ny = (p2.x - p1.x) / len
+  const mx = (p1.x + p2.x) * 0.5
+  const my = (p1.y + p2.y) * 0.5
+  // Pastikan (nx, ny) mengarah ke DALAM quad (menuju titik pusat)
+  if ((center.x - mx) * nx + (center.y - my) * ny < 0) {
+    nx = -nx
+    ny = -ny
+  }
+  const samples = Math.max(12, Math.round(len / 5))
+  let hits = 0
+  let total = 0
+  for (let s = 0; s <= samples; s++) {
+    const t = 0.08 + (0.84 * s) / samples
+    const bx = p1.x + (p2.x - p1.x) * t
+    const by = p1.y + (p2.y - p1.y) * t
+    const ix = Math.round(bx + nx * 4)
+    const iy = Math.round(by + ny * 4)
+    const ox = Math.round(bx - nx * 4)
+    const oy = Math.round(by - ny * 4)
+    if (ix < 0 || ix >= w || iy < 0 || iy >= h || ox < 0 || ox >= w || oy < 0 || oy >= h) {
+      continue
+    }
+    total++
+    if (whiteBlur[iy * w + ix] - whiteBlur[oy * w + ox] >= 8) {
+      hits++
+    }
+  }
+  return total > 0 ? hits / total : 0
+}
+
 interface PaperStats {
   gray: Float32Array
+  whiteBlur: Float32Array
   sat: Uint8Array
   /** kecerahan persentil-95 frame (acuan "putih kertas") */
   refBright: number
@@ -858,15 +949,23 @@ function scoreQuad(
   const maxSide = Math.max(...sides)
   if (minSide < Math.min(w, h) * (lenient ? 0.1 : 0.13) || maxSide / minSide > 4.5) return null
 
+  const center: Point2D = {
+    x: (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) * 0.25,
+    y: (ordered[0].y + ordered[1].y + ordered[2].y + ordered[3].y) * 0.25,
+  }
   let minSup = 1
   let sumSup = 0
   for (let e = 0; e < 4; e++) {
-    const s = sideEdgeSupport(ordered[e], ordered[(e + 1) % 4], dilated, w, h)
+    const p1 = ordered[e]
+    const p2 = ordered[(e + 1) % 4]
+    const edgeSup = sideEdgeSupport(p1, p2, dilated, w, h)
+    const contrastSup = sideBorderContrast(p1, p2, center, st.whiteBlur, w, h)
+    const s = Math.max(edgeSup, contrastSup * 0.92)
     if (s < minSup) minSup = s
     sumSup += s
   }
   const avgSup = sumSup / 4
-  if (lenient ? minSup < 0.25 || avgSup < 0.42 : minSup < 0.4 || avgSup < 0.58) return null
+  if (lenient ? minSup < 0.2 || avgSup < 0.36 : minSup < 0.28 || avgSup < 0.48) return null
 
   const paper = paperLikeness(ordered, st, w, h)
   if (paper < 0.2) return null
@@ -901,6 +1000,7 @@ export function detectDocumentQuad(
   const data = ctx.getImageData(0, 0, w, h).data
   const n = w * h
   const gray = new Float32Array(n)
+  const whiteness = new Float32Array(n)
   const sat = new Uint8Array(n)
   const brightHist = new Uint32Array(256)
   for (let i = 0; i < n; i++) {
@@ -912,7 +1012,12 @@ export function detectDocumentQuad(
     gray[i] = v
     brightHist[v | 0]++
     const maxC = Math.max(r, g, b)
-    sat[i] = maxC > 0 ? Math.round(((maxC - Math.min(r, g, b)) * 255) / maxC) : 0
+    const minC = Math.min(r, g, b)
+    const chroma = maxC - minC
+    // Kertas putih (netral, chroma rendah) menonjol terhadap keramik krem / meja kayu
+    const wv = v - 1.4 * chroma
+    whiteness[i] = wv < 0 ? 0 : wv > 255 ? 255 : wv
+    sat[i] = maxC > 0 ? Math.round((chroma * 255) / maxC) : 0
   }
   let refBright = 255
   for (let b = 255, acc = 0; b >= 0; b--) {
@@ -924,19 +1029,34 @@ export function detectDocumentQuad(
   }
 
   const blurred = gaussianBlur5(gray, w, h)
-  const edges = cannyEdges(blurred, w, h)
+  const whiteBlur = gaussianBlur5(whiteness, w, h)
+  const edgesGray = cannyEdges(blurred, w, h, 0.86, 26)
+  const edgesWhite = cannyEdges(whiteBlur, w, h, 0.88, 22)
+  const edges = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    if (edgesGray[i] || edgesWhite[i]) edges[i] = 1
+  }
   const dilated = dilate3(edges, w, h)
 
   // Kandidat A: kontur dari peta tepi (kertas dengan tepi jelas, termasuk di atas meja bermotif)
   const minBox = lenient ? 0.12 : 0.15
   const hulls = componentHulls(dilated, w, h, w * minBox, h * minBox, Math.min(w, h) * 0.4)
 
-  // Kandidat B: area terang (kertas) hasil Otsu — membantu bila sebagian tepi kertas samar
-  const t = otsuThreshold(blurred)
-  const paper = new Uint8Array(n)
-  for (let i = 0; i < n; i++) if (blurred[i] > t) paper[i] = 1
-  hulls.push(...componentHulls(paper, w, h, w * minBox, h * minBox, n * 0.04))
-  const stats: PaperStats = { gray: blurred, sat, refBright }
+  const addMaskCandidates = (src: Float32Array, thresh: number, useOpening: boolean) => {
+    const mask = new Uint8Array(n)
+    for (let i = 0; i < n; i++) if (src[i] > thresh) mask[i] = 1
+    const clean = useOpening ? dilate3(erode3(mask, w, h), w, h) : mask
+    hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * 0.04))
+  }
+
+  // Kandidat B: area terang (kertas) hasil Otsu pada luminance
+  addMaskCandidates(blurred, otsuThreshold(blurred), false)
+  // Kandidat C: area putih netral hasil Otsu & persentil atas (tahan keramik krem & bayangan)
+  addMaskCandidates(whiteBlur, otsuThreshold(whiteBlur), true)
+  addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.58), true)
+  addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.7), true)
+
+  const stats: PaperStats = { gray: blurred, whiteBlur, sat, refBright }
 
   let bestPts: Point2D[] | null = null
   let bestScore = 0
@@ -997,7 +1117,7 @@ export class QuadTracker {
   }
 
   public update(detection: QuadDetectionResult): QuadTrackState {
-    if (!detection.quad || detection.confidence < 0.5) {
+    if (!detection.quad || detection.confidence < 0.42) {
       this.missedCount++
       // Toleransi frame gagal (blur sesaat / autofokus) agar garis tidak hilang-muncul
       if (this.missedCount > 4) this.stableCount = 0

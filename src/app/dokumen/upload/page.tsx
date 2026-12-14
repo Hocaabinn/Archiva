@@ -28,6 +28,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { KategoriDokumen, UserRole } from '@/types'
 import { validateKodeArsipSIG } from '@/lib/kode-arsip'
+import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
 
 type BerkasUnggah = { jenis: 'utama' | 'lampiran'; file: File }
 
@@ -106,6 +107,7 @@ export default function UploadDokumenPage() {
   const [cameraError, setCameraError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const stopQrLoopRef = useRef<(() => void) | null>(null)
   const utamaPathRef = useRef<string | null>(null)
   const bacaKeRef = useRef(0)
   const [formKey, setFormKey] = useState(0)
@@ -174,25 +176,64 @@ export default function UploadDokumenPage() {
     init()
   }, [router])
 
-  // Camera Scanner Handler (MediaDevices getUserMedia)
+  useEffect(() => {
+    return () => {
+      stopQrLoopRef.current?.()
+      stopQrLoopRef.current = null
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+    }
+  }, [])
+
+  // Camera Scanner Handler (MediaDevices getUserMedia + BarcodeDetector / jsQR)
   const startCamera = async () => {
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
     setIsScanning(true)
     setCameraError(null)
 
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('Kamera tidak didukung oleh browser ini.')
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-      })
+      const stream = await openCameraStream([
+        { audio: false, video: { facingMode: { ideal: 'environment' } } },
+      ])
       streamRef.current = stream
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        videoRef.current.play()
+        videoRef.current.play().catch(() => {})
       }
+
+      stopQrLoopRef.current = startQrDetectionLoop({
+        videoRef,
+        streamRef,
+        onDetected: (rawValue) => {
+          const val = rawValue.trim()
+          const sigMatch = val.match(/^(\d{4})_(\d{4})_(\d{10})_(\d{10})$/)
+          if (sigMatch) {
+            setIsNonPayment(false)
+            setTahunDokumenInput(sigMatch[1])
+            setNomorPpl(sigMatch[3])
+            setDocVoucherInput(sigMatch[4])
+          } else {
+            const digitsOnly = val.replace(/\D/g, '')
+            if (isNonPayment) {
+              setNomorDokumenNonPayment(val)
+            } else if (digitsOnly.length >= 10) {
+              setNomorPpl(digitsOnly.slice(0, 10))
+            } else {
+              setNomorPpl(digitsOnly || val)
+            }
+          }
+          playNotifSound()
+          stopCamera()
+        },
+      })
     } catch (err: unknown) {
       console.error('Camera error:', err)
       const msg = err instanceof Error ? err.message : 'Gagal mengakses kamera perangkat.'
@@ -201,6 +242,8 @@ export default function UploadDokumenPage() {
   }
 
   const stopCamera = () => {
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
       streamRef.current = null
