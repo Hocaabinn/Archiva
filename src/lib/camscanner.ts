@@ -117,7 +117,14 @@ export async function setCameraTorch(stream: MediaStream | null, enabled: boolea
     await track.applyConstraints({ advanced: [{ torch: enabled }] } as any)
     return true
   } catch {
-    return false
+    try {
+      // Fallback untuk sebagian browser Android yang menerima constraint torch langsung
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await track.applyConstraints({ torch: enabled } as any)
+      return true
+    } catch {
+      return false
+    }
   }
 }
 
@@ -938,7 +945,7 @@ interface PaperStats {
  * Seberapa mirip isi quad dengan kertas hardcopy: terang & saturasi rendah.
  * Dipakai supaya laptop, buku sampul berwarna, HP, dll tidak dipilih walau bentuknya kotak.
  */
-function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number): number {
+function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number, lowLight = false): number {
   const sats: number[] = []
   const grays: number[] = []
   for (let gy = 0.15; gy <= 0.86; gy += 0.1) {
@@ -962,14 +969,21 @@ function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number): numb
   sats.sort((a, b) => a - b)
   const bright = grays[Math.min(grays.length - 1, Math.floor(grays.length * 0.7))]
   const medianSat = sats[Math.floor(sats.length / 2)]
-  const satScore = medianSat <= 48 ? 1 : Math.max(0, 1 - (medianSat - 48) / 55)
-  const brightScore = Math.max(0, Math.min(1, (bright / Math.max(60, st.refBright) - 0.5) / 0.35))
+  // Saat senter nyala / ruangan gelap, lampu LED bisa sedikit hangat & ada hotspot di tengah
+  const maxSat = lowLight ? 62 : 48
+  const minBrightRatio = lowLight ? 0.34 : 0.5
+  const satScore = medianSat <= maxSat ? 1 : Math.max(0, 1 - (medianSat - maxSat) / 55)
+  const brightScore = Math.max(
+    0,
+    Math.min(1, (bright / Math.max(55, st.refBright) - minBrightRatio) / 0.35)
+  )
   return satScore * brightScore
 }
 
 /**
  * Verifikasi bahwa isi quad benar-benar DOKUMEN (kertas terang netral yang berisi teks/tabel/tulisan),
  * bukan objek lain seperti keramik lantai, meja, tembok polos, laptop, monitor, keyboard, atau kotak warna.
+ * Menggunakan acuan kecerahan per baris agar tetap akurat saat senter menyala (ada hotspot terang di tengah).
  * Mengembalikan 0 jika bukan dokumen, atau 0.45..1.0 jika cocok dengan ciri dokumen.
  */
 function documentContentScore(
@@ -977,7 +991,8 @@ function documentContentScore(
   st: PaperStats,
   w: number,
   h: number,
-  lenient: boolean
+  lenient: boolean,
+  lowLight = false
 ): number {
   const ROWS = 22
   const COLS = 18
@@ -985,9 +1000,13 @@ function documentContentScore(
   const satVals = new Uint8Array(ROWS * COLS)
   const xs = new Int16Array(ROWS * COLS)
   const ys = new Int16Array(ROWS * COLS)
+  const rowStarts = new Int16Array(ROWS)
+  const rowCounts = new Int16Array(ROWS)
   let total = 0
 
   for (let r = 0; r < ROWS; r++) {
+    rowStarts[r] = total
+    let rCnt = 0
     const gy = 0.1 + (0.8 * r) / (ROWS - 1)
     for (let c = 0; c < COLS; c++) {
       const gx = 0.1 + (0.8 * c) / (COLS - 1)
@@ -1004,7 +1023,9 @@ function documentContentScore(
       xs[total] = px
       ys[total] = py
       total++
+      rCnt++
     }
+    rowCounts[r] = rCnt
   }
   if (total < 60) return 0
 
@@ -1014,33 +1035,47 @@ function documentContentScore(
   const p75Gray = sortedGray[Math.min(total - 1, Math.floor(total * 0.75))]
   const medianSat = sortedSat[Math.floor(total * 0.5)]
 
-  // 1. Tolak benda gelap (laptop, keyboard, meja gelap, layar mati) & benda berwarna (buku/dus/keramik pekat)
-  if (p75Gray < (lenient ? 92 : 108)) return 0
-  if (medianSat > (lenient ? 56 : 46)) return 0
+  // 1. Tolak benda gelap & benda berwarna pekat (di mode redup/senter beri ruang bagi tepi redup & LED hangat)
+  const minPaperBright = lowLight ? (lenient ? 56 : 66) : lenient ? 92 : 108
+  const maxPaperSat = lowLight ? 62 : lenient ? 56 : 46
+  if (p75Gray < minPaperBright) return 0
+  if (medianSat > maxPaperSat) return 0
 
   // 2. Hitung rasio piksel latar kertas terang-netral & piksel tinta/teks tajam
-  const paperFloor = Math.max(85, p75Gray * 0.72)
-  const inkDelta = lenient ? 18 : 22
-  const edgeJump = lenient ? 12 : 15
+  // Memakai acuan p75 PER BARIS supaya hotspot senter di tengah kertas tidak mengacaukan tepi atas/bawah
+  const globalPaperFloor = lowLight ? Math.max(48, p75Gray * 0.45) : Math.max(85, p75Gray * 0.72)
+  const inkDelta = lowLight ? 15 : lenient ? 18 : 22
+  const edgeJump = lowLight ? 10 : lenient ? 12 : 15
+  const maxPixelSat = lowLight ? 68 : lenient ? 62 : 52
   let paperCount = 0
   let inkCount = 0
   let textRows = 0
 
-  // Cek per baris (row) apakah ada transisi tajam gelap-terang khas baris tulisan / tabel
-  let sampleIdx = 0
   for (let r = 0; r < ROWS; r++) {
-    let rowTransitions = 0
-    for (let c = 0; c < COLS && sampleIdx < total; c++) {
-      const px = xs[sampleIdx]
-      const py = ys[sampleIdx]
-      const v = rawVals[sampleIdx]
-      const s = satVals[sampleIdx]
-      sampleIdx++
+    const start = rowStarts[r]
+    const cnt = rowCounts[r]
+    if (cnt === 0) continue
 
-      if (v >= paperFloor && s <= (lenient ? 62 : 52)) {
+    // Acuan kertas lokal pada baris ini (tahan hotspot senter / pencahayaan miring)
+    const rowSlice = Array.from(rawVals.subarray(start, start + cnt)).sort((a, b) => a - b)
+    const rowPaperRef = Math.max(
+      globalPaperFloor,
+      rowSlice[Math.min(cnt - 1, Math.floor(cnt * 0.78))]
+    )
+    const rowFloor = Math.max(globalPaperFloor, rowPaperRef * (lowLight ? 0.65 : 0.74))
+
+    let rowTransitions = 0
+    for (let j = 0; j < cnt; j++) {
+      const si = start + j
+      const px = xs[si]
+      const py = ys[si]
+      const v = rawVals[si]
+      const s = satVals[si]
+
+      if (v >= rowFloor && s <= maxPixelSat) {
         paperCount++
       }
-      if (p75Gray - v >= inkDelta) {
+      if (rowPaperRef - v >= inkDelta) {
         const idx = py * w + px
         const gL = Math.abs(v - st.rawGray[idx - 1])
         const gR = Math.abs(v - st.rawGray[idx + 1])
@@ -1058,17 +1093,16 @@ function documentContentScore(
   const paperRatio = paperCount / total
   const inkRatio = inkCount / total
 
-  // Harus didominasi permukaan kertas putih/terang netral
-  if (paperRatio < (lenient ? 0.36 : 0.46)) return 0
+  // Harus didominasi permukaan kertas terang netral
+  if (paperRatio < (lowLight ? 0.34 : lenient ? 0.36 : 0.46)) return 0
   // Harus ada isi teks/garis cetak (tolak tembok polos, keramik polos, meja kosong)
-  // tetapi bukan foto/objek gelap penuh (inkRatio terlalu besar)
-  const minInk = lenient ? 0.004 : 0.008
+  const minInk = lowLight || lenient ? 0.004 : 0.008
   const maxInk = lenient ? 0.55 : 0.48
-  const minTextRows = lenient ? 1 : 2
+  const minTextRows = lowLight || lenient ? 1 : 2
   if (inkRatio < minInk || inkRatio > maxInk || textRows < minTextRows) return 0
 
   const rowScore = Math.min(1, textRows / 7)
-  const bgScore = Math.min(1, (paperRatio - 0.35) / 0.45)
+  const bgScore = Math.min(1, (paperRatio - 0.32) / 0.48)
   return 0.45 + 0.35 * rowScore + 0.2 * bgScore
 }
 
@@ -1078,7 +1112,8 @@ function scoreQuad(
   w: number,
   h: number,
   st: PaperStats,
-  lenient: boolean
+  lenient: boolean,
+  lowLight = false
 ): { score: number; areaRatio: number } | null {
   if (!isConvexQuad(ordered)) return null
   const areaRatio = polygonArea(ordered) / (w * h)
@@ -1134,10 +1169,10 @@ function scoreQuad(
   if (neutralSides >= 2 && areaRatio > 0.9) return null
   if (avgContrast < (lenient ? 0.22 : 0.3)) return null
 
-  const paper = paperLikeness(ordered, st, w, h)
-  if (paper < (lenient ? 0.3 : 0.45)) return null
+  const paper = paperLikeness(ordered, st, w, h, lowLight)
+  if (paper < (lowLight ? 0.26 : lenient ? 0.3 : 0.45)) return null
 
-  const docContent = documentContentScore(ordered, st, w, h, lenient)
+  const docContent = documentContentScore(ordered, st, w, h, lenient, lowLight)
   if (docContent <= 0) return null
 
   const rectScore = Math.max(0, 1 - anglePenalty * 0.25)
@@ -1188,9 +1223,10 @@ function scoreQuad(
  */
 export function detectDocumentQuad(
   source: HTMLVideoElement | HTMLCanvasElement,
-  options: { lenient?: boolean } = {}
+  options: { lenient?: boolean; lowLight?: boolean } = {}
 ): QuadDetectionResult {
   const lenient = Boolean(options.lenient)
+  const forceLowLight = Boolean(options.lowLight)
   const empty: QuadDetectionResult = { quad: null, confidence: 0, areaRatio: 0 }
   const isVideo = typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement
   const srcW = isVideo ? (source as HTMLVideoElement).videoWidth : source.width
@@ -1241,11 +1277,21 @@ export function detectDocumentQuad(
       break
     }
   }
+  let medianBright = 128
+  for (let b = 0, acc = 0; b < 256; b++) {
+    acc += brightHist[b]
+    if (acc >= n * 0.5) {
+      medianBright = b
+      break
+    }
+  }
+  // Aktifkan mode redup otomatis bila senter menyala atau suasana ruangan gelap (median < 105)
+  const lowLight = forceLowLight || medianBright < 105
 
   const blurred = gaussianBlur5(gray, w, h)
   const whiteBlur = gaussianBlur5(whiteness, w, h)
-  const edgesGray = cannyEdges(blurred, w, h, 0.86, 26)
-  const edgesWhite = cannyEdges(whiteBlur, w, h, 0.88, 22)
+  const edgesGray = cannyEdges(blurred, w, h, lowLight ? 0.84 : 0.86, lowLight ? 18 : 26)
+  const edgesWhite = cannyEdges(whiteBlur, w, h, lowLight ? 0.86 : 0.88, lowLight ? 16 : 22)
   const edges = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     if (edgesGray[i] || edgesWhite[i]) edges[i] = 1
@@ -1264,10 +1310,18 @@ export function detectDocumentQuad(
   }
 
   // Kandidat B: area putih netral hasil Otsu & persentil atas.
-  // (Mask luminance Otsu sengaja tidak dipakai: lantai krem terang ikut
-  //  masuk mask dan hull-nya jadi sebesar frame, hanya membuang waktu.)
   addMaskCandidates(whiteBlur, otsuThreshold(whiteBlur), true)
   addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.58), true)
+
+  // Kandidat C (khusus ruangan gelap / senter menyala):
+  // Saat senter menyala di ruang gelap, latar sekitar gelap pekat sementara kertas terang
+  // (dengan hotspot di tengah & tepi lebih redup). Ambil ambang luminans yang lebih rendah
+  // agar SELURUH lembar kertas (termasuk 4 sudut di luar hotspot senter) ikut terdeteksi utuh.
+  if (lowLight) {
+    const otsuLum = otsuThreshold(blurred)
+    addMaskCandidates(blurred, Math.max(38, otsuLum * 0.65), true)
+    addMaskCandidates(blurred, otsuLum, true)
+  }
 
   // Kandidat D: area netral (saturasi rendah). Ini kunci kertas putih di
   // keramik krem + bayangan HP: bayangan menurunkan terang kertas tetapi
@@ -1298,7 +1352,7 @@ export function detectDocumentQuad(
     const key = ordered.map((p) => `${Math.round(p.x / 4)},${Math.round(p.y / 4)}`).join('|')
     if (seen.has(key)) return
     seen.add(key)
-    const res = scoreQuad(ordered, dilated, w, h, stats, lenient)
+    const res = scoreQuad(ordered, dilated, w, h, stats, lenient, lowLight)
     if (res) candidates.push({ pts: ordered, score: res.score, areaRatio: res.areaRatio })
   }
 
@@ -1366,7 +1420,7 @@ export function detectDocumentQuad(
   const refined = orderQuadPoints(refineQuadWithEdges(bestPts, edges, w, h))
   let finalPts = bestPts
   if (isConvexQuad(refined)) {
-    const refinedScore = scoreQuad(refined, dilated, w, h, stats, lenient)
+    const refinedScore = scoreQuad(refined, dilated, w, h, stats, lenient, lowLight)
     if (refinedScore && refinedScore.score >= bestScore - 0.03) finalPts = refined
   }
 

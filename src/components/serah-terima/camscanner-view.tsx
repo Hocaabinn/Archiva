@@ -262,7 +262,7 @@ export function CamScannerView({
       // presisi dari frame live), mode longgar.
       let finalQuad: NormalizedQuad = snapshotQuad ?? FULL_QUAD
       try {
-        const still = detectDocumentQuad(canvas, { lenient: true })
+        const still = detectDocumentQuad(canvas, { lenient: true, lowLight: torchOnRef.current })
         if (still.quad && still.confidence >= 0.38) {
           finalQuad = still.quad
         }
@@ -303,6 +303,11 @@ export function CamScannerView({
     autoCaptureRef.current = autoCapture
   }, [autoCapture])
 
+  const torchOnRef = useRef(torchOn)
+  useEffect(() => {
+    torchOnRef.current = torchOn
+  }, [torchOn])
+
   // Real-time document detection loop (~10fps) — stabil tanpa reset tracker di setiap frame
   useEffect(() => {
     if (rawCaptureCanvas || isCapturing || isRefreshingCam) return
@@ -322,7 +327,7 @@ export function CamScannerView({
           video.srcObject = streamRef.current
           video.play().catch(() => {})
         }
-        const res = detectDocumentQuad(video)
+        const res = detectDocumentQuad(video, { lowLight: torchOnRef.current })
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
         setIsLocked(tracked.isLocked)
@@ -478,7 +483,17 @@ export function CamScannerView({
   const handleToggleTorch = async () => {
     const next = !torchOn
     const ok = await setCameraTorch(streamRef.current, next)
-    if (ok) setTorchOn(next)
+    if (ok) {
+      setTorchOn(next)
+      torchOnRef.current = next
+      // Reset tracker & fokus ulang agar sensor segera menyesuaikan eksposur senter dan mengunci dokumen
+      trackerRef.current.reset()
+      stableAutoRef.current = 0
+      setAutoProgress(0)
+      window.setTimeout(() => {
+        triggerCameraRefocus(streamRef.current)
+      }, 250)
+    }
   }
 
   const handleToggleZoom = async () => {
