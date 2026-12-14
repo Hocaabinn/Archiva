@@ -21,14 +21,17 @@ import {
   NormalizedQuad,
   QuadTracker,
   ScanEnhanceMode,
+  WarpedBaseDocument,
   captureHighResCanvas,
   detectDocumentQuad,
+  enhanceWarpedDocument,
   quickWarpRawPreview,
   rotateCanvas90,
   setCameraTorch,
   setCameraZoom,
   triggerCameraRefocus,
   warpAndEnhanceDocument,
+  warpDocumentBase,
 } from '@/lib/camscanner'
 import { bacaGambarOcrDiBrowser } from '@/lib/baca-pdf-browser'
 import {
@@ -122,6 +125,54 @@ export function CamScannerView({
     canvas: HTMLCanvasElement
     dataUrl: string
   } | null>(null)
+  // Cache hasil pelurusan (base) + kedua mode (Dokumen Asli & Pertajam) agar ganti mode 0 ms instan tanpa lag
+  const warpedBaseRef = useRef<WarpedBaseDocument | null>(null)
+  const modeCacheRef = useRef<
+    Partial<Record<ScanEnhanceMode, { canvas: HTMLCanvasElement; dataUrl: string }>>
+  >({})
+  const prewarmTimerRef = useRef<number | null>(null)
+  // Jeda singkat deteksi AI saat user mengetuk tombol kontrol (Zoom/Senter/Refresh) agar tombol merespons instan
+  const pauseDetectUntilRef = useRef<number>(0)
+
+  const clearWarpCache = useCallback(() => {
+    warpedBaseRef.current = null
+    modeCacheRef.current = {}
+    if (prewarmTimerRef.current !== null) {
+      window.clearTimeout(prewarmTimerRef.current)
+      prewarmTimerRef.current = null
+    }
+  }, [])
+
+  const renderWarpedWithCache = useCallback(
+    (
+      canvas: HTMLCanvasElement,
+      quad: NormalizedQuad,
+      mode: ScanEnhanceMode,
+      autoOrient: boolean
+    ) => {
+      clearWarpCache()
+      const base = warpDocumentBase(canvas, quad, { autoOrient })
+      if (!base) {
+        return warpAndEnhanceDocument(canvas, quad, mode, { autoOrient })
+      }
+      warpedBaseRef.current = base
+      const res = enhanceWarpedDocument(base, mode)
+      modeCacheRef.current[mode] = res
+      // Siapkan mode pasangan di latar belakang setelah jeda singkat agar perpindahan mode instan (0 ms)
+      const otherMode: ScanEnhanceMode = mode === 'sharpen' ? 'original' : 'sharpen'
+      prewarmTimerRef.current = window.setTimeout(() => {
+        if (warpedBaseRef.current === base && !modeCacheRef.current[otherMode]) {
+          try {
+            modeCacheRef.current[otherMode] = enhanceWarpedDocument(base, otherMode)
+          } catch {
+            // abaikan bila memori terbatas
+          }
+        }
+      }, 380)
+      return res
+    },
+    [clearWarpCache]
+  )
   // Pratinjau cepat dokumen tegak sebelum dipertajam: dipakai untuk animasi Tahap-2
   // (sapuan penjernih HD gaya CamScanner) & tombol "Bandingkan" (Sebelum vs Sesudah)
   const [rawStraightUrl, setRawStraightUrl] = useState<string | null>(null)
@@ -370,7 +421,7 @@ export function CamScannerView({
 
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 25)))
       try {
-        const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
+        const warped = renderWarpedWithCache(canvas, finalQuad, enhanceMode, true)
         setPreviewResult(warped)
         startBackgroundOcr(canvas, finalQuad, true)
       } catch (err) {
@@ -396,7 +447,7 @@ export function CamScannerView({
       capturingRef.current = false
       setIsCapturing(false)
     }
-  }, [videoRef, streamRef, detectedQuad, enhanceMode, startBackgroundOcr])
+  }, [videoRef, streamRef, detectedQuad, enhanceMode, startBackgroundOcr, renderWarpedWithCache])
 
   const captureFrameRef = useRef(captureFrame)
   useEffect(() => {
@@ -429,7 +480,17 @@ export function CamScannerView({
 
     const tick = async () => {
       if (!active) return
+      // Beri prioritas penuh ke interaksi tombol (Zoom/Senter/Refresh) agar selalu terasa ringan & instan
+      if (Date.now() < pauseDetectUntilRef.current) {
+        if (active) {
+          timerId = window.setTimeout(() => {
+            void tick()
+          }, 120)
+        }
+        return
+      }
       const video = videoRef.current
+      let nextDelay = 200
       if (video && video.readyState >= 2 && video.videoWidth > 0) {
         // Pastikan stream masih aktif sebelum deteksi
         if (streamRef.current && video.srcObject !== streamRef.current) {
@@ -461,6 +522,7 @@ export function CamScannerView({
         setIsLocked(tracked.isLocked)
         setLockProgress(tracked.progress)
         setQuadArea(tracked.areaRatio)
+        nextDelay = tracked.isLocked ? 280 : 200
 
         // Auto-capture seperti CamScanner: dokumen cukup besar + terkunci stabil
         if (
@@ -485,7 +547,7 @@ export function CamScannerView({
       if (active) {
         timerId = window.setTimeout(() => {
           void tick()
-        }, 70)
+        }, nextDelay)
       }
     }
 
@@ -500,16 +562,26 @@ export function CamScannerView({
 
   const handleChangeEnhanceMode = (mode: ScanEnhanceMode) => {
     setEnhanceMode(mode)
-    if (rawCaptureCanvas && !isAdjustingCorners) {
-      setIsProcessingWarp(true)
-      requestAnimationFrame(() => {
-        const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, mode, {
-          autoOrient: !manualRotated,
-        })
-        setPreviewResult(warped)
-        setIsProcessingWarp(false)
-      })
+    if (!rawCaptureCanvas || isAdjustingCorners) return
+    // Cache hit: perpindahan Dokumen Asli ↔ Pertajam instan 0 ms tanpa mengulang homography
+    const cached = modeCacheRef.current[mode]
+    if (cached) {
+      setPreviewResult(cached)
+      return
     }
+    setIsProcessingWarp(true)
+    requestAnimationFrame(() => {
+      try {
+        const base = warpedBaseRef.current
+        const warped = base
+          ? enhanceWarpedDocument(base, mode)
+          : renderWarpedWithCache(rawCaptureCanvas, editQuad, mode, !manualRotated)
+        modeCacheRef.current[mode] = warped
+        setPreviewResult(warped)
+      } finally {
+        setIsProcessingWarp(false)
+      }
+    })
   }
 
   const handleRotate90 = () => {
@@ -522,6 +594,7 @@ export function CamScannerView({
       { x: 1 - editQuad[1].y, y: editQuad[1].x },
       { x: 1 - editQuad[2].y, y: editQuad[2].x },
     ]
+    clearWarpCache()
     setManualRotated(true)
     setRawCaptureCanvas(rotated)
     setRawCaptureUrl(rotated.toDataURL('image/jpeg', 0.92))
@@ -535,9 +608,7 @@ export function CamScannerView({
         } catch {
           // ignore
         }
-        const warped = warpAndEnhanceDocument(rotated, rotatedQuad, enhanceMode, {
-          autoOrient: false,
-        })
+        const warped = renderWarpedWithCache(rotated, rotatedQuad, enhanceMode, false)
         setPreviewResult(warped)
         setIsProcessingWarp(false)
         window.setTimeout(() => setIsClarifyingSweep(false), 360)
@@ -559,9 +630,7 @@ export function CamScannerView({
       } catch {
         // ignore
       }
-      const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, enhanceMode, {
-        autoOrient: !manualRotated,
-      })
+      const warped = renderWarpedWithCache(rawCaptureCanvas, editQuad, enhanceMode, !manualRotated)
       setPreviewResult(warped)
       setIsProcessingWarp(false)
       window.setTimeout(() => setIsClarifyingSweep(false), 420)
@@ -583,9 +652,7 @@ export function CamScannerView({
       } catch {
         // ignore
       }
-      const warped = warpAndEnhanceDocument(rawCaptureCanvas, FULL_QUAD, enhanceMode, {
-        autoOrient: !manualRotated,
-      })
+      const warped = renderWarpedWithCache(rawCaptureCanvas, FULL_QUAD, enhanceMode, !manualRotated)
       setPreviewResult(warped)
       setIsProcessingWarp(false)
       window.setTimeout(() => setIsClarifyingSweep(false), 420)
@@ -594,6 +661,7 @@ export function CamScannerView({
   }
 
   const handleRetake = () => {
+    clearWarpCache()
     setRawCaptureCanvas(null)
     setRawCaptureUrl(null)
     setPreviewResult(null)
@@ -646,6 +714,7 @@ export function CamScannerView({
   }
 
   const handleToggleTorch = async () => {
+    pauseDetectUntilRef.current = Date.now() + 280
     const next = !torchOn
     const ok = await setCameraTorch(streamRef.current, next)
     if (ok) {
@@ -663,6 +732,7 @@ export function CamScannerView({
 
   const applyLiveZoom = useCallback(
     async (rawTarget: number, shouldRefocus = true) => {
+      pauseDetectUntilRef.current = Date.now() + 280
       const target = Math.max(1, Math.min(2.5, Math.round(rawTarget * 10) / 10))
       if (target <= 1.02) {
         await setCameraZoom(streamRef.current, 1).catch(() => false)
@@ -705,6 +775,7 @@ export function CamScannerView({
 
   const handleRefreshCamera = async () => {
     if (isRefreshingCam) return
+    pauseDetectUntilRef.current = Date.now() + 350
     setIsRefreshingCam(true)
     setDetectedQuad(null)
     setIsLocked(false)

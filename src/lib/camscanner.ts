@@ -2042,11 +2042,11 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
   }
 
   // Tahap 2: penajaman 2 skala (halus + sedang) pada luminans SEBELUM kurva tinta (gaya CamScanner "Mempertajam").
-  // Skala mengikuti resolusi hasil agar foto dari jauh yang teksnya agak lembut tetap pulih tajam.
+  // Skala mengikuti resolusi hasil agar foto dari jauh yang teksnya agak lembut tetap pulih tajam seperti cetak laser.
   const tmp = new Float32Array(n)
   const longSide = Math.max(w, h)
-  const r1 = Math.max(1, Math.round(longSide / 1700))
-  const r2 = Math.max(2, Math.round(longSide / 520))
+  const r1 = Math.max(1, Math.round(longSide / 1600))
+  const r2 = Math.max(2, Math.round(longSide / 480))
   const blur1 = boxBlurChannel(luma, w, h, r1, tmp, new Float32Array(n))
   const blur2 = boxBlurChannel(luma, w, h, r2, tmp, new Float32Array(n))
   const sharpArr = new Float32Array(n)
@@ -2054,10 +2054,10 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
   for (let i = 0; i < n; i++) {
     const L = luma[i]
     let d1 = L - blur1[i]
-    if (d1 > -1.2 && d1 < 1.2) d1 = 0
+    if (d1 > -1.3 && d1 < 1.3) d1 = 0
     let d2 = L - blur2[i]
-    if (d2 > -2 && d2 < 2) d2 = 0
-    const s = Math.max(0, Math.min(255, L + 1.5 * d1 + 1.1 * d2))
+    if (d2 > -2.2 && d2 < 2.2) d2 = 0
+    const s = Math.max(0, Math.min(255, L + 1.85 * d1 + 1.25 * d2))
     sharpArr[i] = s
     hist[s | 0]++
   }
@@ -2074,11 +2074,11 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
       break
     }
   }
-  inkLevel = Math.max(12, Math.min(150, inkLevel))
-  const paperLevel = 232
+  inkLevel = Math.max(12, Math.min(152, inkLevel))
+  const paperLevel = 236
   const range = Math.max(60, paperLevel - inkLevel)
 
-  // Tahap 3: kurva tinta adaptif (latar putih #FFFFFF, tinta hitam tegas & mulus, warna stempel/pena tetap hidup)
+  // Tahap 3: kurva tinta adaptif (latar putih #FFFFFF, tinta hitam pekat 600 DPI, warna stempel/pena tetap hidup)
   for (let i = 0; i < n; i++) {
     const k = i * 4
     const L = luma[i]
@@ -2090,20 +2090,20 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
     let nb = data[k + 2]
     const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb)
 
-    if (t >= 0.9 && chroma < 34) {
+    if (t >= 0.87 && chroma < 38) {
       nr = 255
       ng = 255
       nb = 255
     } else {
-      // gamma >1 menggelapkan abu-abu menengah (teks tipis) ; zona 0.74-0.9 dihaluskan menuju putih agar anti-aliasing mulus
-      let u = Math.pow(t, 1.65)
-      if (t > 0.74) {
-        const q = (t - 0.74) / 0.16
+      // gamma 1.8 menggelapkan teks tipis agar setajam cetak laser; zona 0.72-0.87 dihaluskan ke putih tanpa gerigi
+      let u = Math.pow(t, 1.8)
+      if (t > 0.72) {
+        const q = (t - 0.72) / 0.15
         const sm = q * q * (3 - 2 * q)
         u = u + (1 - u) * sm
       }
       const targetL = u * 255
-      const satK = chroma >= 14 ? 1.3 : 1
+      const satK = chroma >= 14 ? 1.35 : 1
       nr = targetL + (nr - L) * satK
       ng = targetL + (ng - L) * satK
       nb = targetL + (nb - L) * satK
@@ -2153,41 +2153,99 @@ function applyOriginalHdPolish(data: Uint8ClampedArray, w: number, h: number): v
   const hiG = Math.max(175, pct(histG, 0.96))
   const hiB = Math.max(175, pct(histB, 0.96))
 
-  // Koreksi halus 65% menuju putih netral (248) agar warna kertas asli & stempel tetap natural
-  const sR = 248 / Math.max(80, hiR - loR)
-  const sG = 248 / Math.max(80, hiG - loG)
-  const sB = 248 / Math.max(80, hiB - loB)
-  const blend = 0.65
+  // Koreksi halus 72% menuju putih netral (250) + perataan bayangan lokal ringan agar warna kertas & stempel tetap natural tapi jauh lebih jernih HD
+  const sR = 250 / Math.max(80, hiR - loR)
+  const sG = 250 / Math.max(80, hiG - loG)
+  const sB = 250 / Math.max(80, hiB - loB)
+  const blend = 0.72
 
-  const luma = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    const k = i * 4
-    const or = data[k]
-    const og = data[k + 1]
-    const ob = data[k + 2]
-    const cr = Math.max(0, Math.min(255, (or - loR) * sR))
-    const cg = Math.max(0, Math.min(255, (og - loG) * sG))
-    const cb = Math.max(0, Math.min(255, (ob - loB) * sB))
-    const nr = or + (cr - or) * blend
-    const ng = og + (cg - og) * blend
-    const nb = ob + (cb - ob) * blend
-    data[k] = nr
-    data[k + 1] = ng
-    data[k + 2] = nb
-    luma[i] = 0.299 * nr + 0.587 * ng + 0.114 * nb
+  // Peta pencahayaan kasar (perataan bayangan ringan 42% agar sudut/bayangan HP tidak tampak kusam pada Dokumen Asli)
+  const gScale = 24
+  const gw = Math.max(6, Math.ceil(w / gScale))
+  const gh = Math.max(6, Math.ceil(h / gScale))
+  const illGrid = new Float32Array(gw * gh)
+  for (let gy = 0; gy < gh; gy++) {
+    const sy0 = gy * gScale
+    const sy1 = Math.min(h - 1, sy0 + gScale - 1)
+    for (let gx = 0; gx < gw; gx++) {
+      const sx0 = gx * gScale
+      const sx1 = Math.min(w - 1, sx0 + gScale - 1)
+      let maxL = 60
+      for (let sy = sy0; sy <= sy1; sy += 3) {
+        for (let sx = sx0; sx <= sx1; sx += 3) {
+          const k = (sy * w + sx) * 4
+          const lv = 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]
+          if (lv > maxL) maxL = lv
+        }
+      }
+      illGrid[gy * gw + gx] = maxL
+    }
+  }
+  const illSmooth = new Float32Array(gw * gh)
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      let sum = 0
+      let cnt = 0
+      for (let dy = -2; dy <= 2; dy++) {
+        const yy = Math.max(0, Math.min(gh - 1, y + dy))
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = Math.max(0, Math.min(gw - 1, x + dx))
+          sum += illGrid[yy * gw + xx]
+          cnt++
+        }
+      }
+      illSmooth[y * gw + x] = sum / cnt
+    }
   }
 
-  // Penajaman luminans 2 skala (micro-detail + ketegasan huruf) tanpa pinggiran warna
+  const luma = new Float32Array(n)
+  for (let y = 0; y < h; y++) {
+    const fy = y / gScale
+    const gy0 = Math.min(gh - 1, fy | 0)
+    const gy1 = Math.min(gh - 1, gy0 + 1)
+    const wy = fy - gy0
+    for (let x = 0; x < w; x++) {
+      const fx = x / gScale
+      const gx0 = Math.min(gw - 1, fx | 0)
+      const gx1 = Math.min(gw - 1, gx0 + 1)
+      const wx = fx - gx0
+      const locL = Math.max(
+        70,
+        illSmooth[gy0 * gw + gx0] * (1 - wx) * (1 - wy) +
+          illSmooth[gy0 * gw + gx1] * wx * (1 - wy) +
+          illSmooth[gy1 * gw + gx0] * (1 - wx) * wy +
+          illSmooth[gy1 * gw + gx1] * wx * wy
+      )
+      const lift = 1 + (Math.min(1.85, 244 / locL) - 1) * 0.42
+      const i = y * w + x
+      const k = i * 4
+      const or = Math.min(255, data[k] * lift)
+      const og = Math.min(255, data[k + 1] * lift)
+      const ob = Math.min(255, data[k + 2] * lift)
+      const cr = Math.max(0, Math.min(255, (or - loR) * sR))
+      const cg = Math.max(0, Math.min(255, (og - loG) * sG))
+      const cb = Math.max(0, Math.min(255, (ob - loB) * sB))
+      const nr = or + (cr - or) * blend
+      const ng = og + (cg - og) * blend
+      const nb = ob + (cb - ob) * blend
+      data[k] = nr
+      data[k + 1] = ng
+      data[k + 2] = nb
+      luma[i] = 0.299 * nr + 0.587 * ng + 0.114 * nb
+    }
+  }
+
+  // Penajaman luminans 2 skala HD (micro-detail + ketegasan huruf) tanpa pinggiran warna
   const tmp = new Float32Array(n)
   const blur1 = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
   const blur2 = boxBlurChannel(blur1, w, h, 2, tmp, new Float32Array(n))
   for (let i = 0; i < n; i++) {
     const L = luma[i]
     let fine = L - blur1[i]
-    if (fine > -1.5 && fine < 1.5) fine = 0
+    if (fine > -1.4 && fine < 1.4) fine = 0
     let med = blur1[i] - blur2[i]
     if (med > -2 && med < 2) med = 0
-    const delta = fine * 1.15 + med * 0.75
+    const delta = fine * 1.45 + med * 0.95
     const k = i * 4
     const r = data[k] + delta
     const g = data[k + 1] + delta
@@ -2497,19 +2555,28 @@ export function quickWarpRawPreview(
   return finalCanvas.toDataURL('image/jpeg', 0.86)
 }
 
-export function warpAndEnhanceDocument(
+export interface WarpedBaseDocument {
+  width: number
+  height: number
+  rawData: Uint8ClampedArray
+}
+
+/**
+ * Jalankan pelurusan perspektif (homography bicubic) + koreksi orientasi teks SEKALI SAJA.
+ * Hasilnya di-cache agar perpindahan mode "Dokumen Asli" ↔ "Pertajam" berlangsung instan (0 ms)
+ * tanpa mengulang homography berat di ponsel.
+ */
+export function warpDocumentBase(
   sourceCanvas: HTMLCanvasElement,
   quad: NormalizedQuad,
-  mode: WarpMode = 'sharpen',
-  options: { autoOrient?: boolean } = {}
-): { canvas: HTMLCanvasElement; dataUrl: string } {
+  options: { autoOrient?: boolean; forOcr?: boolean } = {}
+): WarpedBaseDocument | null {
   const autoOrient = options.autoOrient ?? true
+  const forOcr = options.forOcr ?? false
   const sw = sourceCanvas.width
   const sh = sourceCanvas.height
   const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })
-  if (!srcCtx) {
-    return { canvas: sourceCanvas, dataUrl: sourceCanvas.toDataURL('image/jpeg', 0.93) }
-  }
+  if (!srcCtx) return null
 
   // Quad tidak valid (NaN / degenerat) → pakai seluruh frame, jangan crash
   const quadValid =
@@ -2537,19 +2604,16 @@ export function warpAndEnhanceDocument(
   const leftH = dist(srcQuad[0], srcQuad[3])
   const rightH = dist(srcQuad[1], srcQuad[2])
 
-  // Ukuran keluaran: selalu di-upscale ke ukuran dokumen A4 siap print (minimal 2200 px sisi panjang,
-  // hingga 3072 px) sehingga foto dari jauh sekalipun langsung tampil dekat, besar, dan tajam.
+  // Resolusi 300 DPI A4 siap print (2000–2400 px sisi panjang): tetap super tajam HD, namun 2× lebih ringan & cepat di HP
   const aspect = estimateTrueAspect(srcQuad, sw, sh)
   const longest = Math.max(topW, botW, leftH, rightH)
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  const useBicubic = true
-  const MAX_DIM = mode === 'ocr' ? 2200 : 3200
-  const MIN_LONG =
-    mode === 'ocr'
-      ? Math.min(1800, Math.round(longest * 1.5))
-      : Math.min(2560, Math.max(2100, Math.round(longest * 2.5)))
+  const MAX_DIM = forOcr ? 2000 : 2400
+  const MIN_LONG = forOcr
+    ? Math.min(1650, Math.round(longest * 1.4))
+    : Math.min(2200, Math.max(1900, Math.round(longest * 2.2)))
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut
@@ -2591,7 +2655,7 @@ export function warpAndEnhanceDocument(
       const y0 = Math.floor(sy)
       const outIdx = rowOffset + x * 4
 
-      if (x0 >= 1 && x0 < sw - 2 && y0 >= 1 && y0 < sh - 2 && useBicubic) {
+      if (x0 >= 1 && x0 < sw - 2 && y0 >= 1 && y0 < sh - 2) {
         // Bicubic (Catmull-Rom) 4×4: tepi huruf jauh lebih tegas dibanding bilinear
         const fx = sx - x0
         const fy = sy - y0
@@ -2643,15 +2707,6 @@ export function warpAndEnhanceDocument(
     }
   }
 
-  if (mode === 'sharpen') {
-    applyMagicPrintHd(outData, dstW, dstH)
-  } else if (mode === 'ocr') {
-    applyCamScannerFilter(outData, dstW, dstH, 'bw')
-    applyUnsharpMask(outData, dstW, dstH, 0.55)
-  } else {
-    applyOriginalHdPolish(outData, dstW, dstH)
-  }
-
   outCtx.putImageData(outImg, 0, 0)
 
   let finalCanvas = outCanvas
@@ -2659,10 +2714,60 @@ export function warpAndEnhanceDocument(
     const turns = detectTextOrientation(outCanvas)
     if (turns) finalCanvas = rotateCanvasTimes(outCanvas, turns)
   }
+  const fCtx = finalCanvas.getContext('2d', { willReadFrequently: true })!
+  const finalImg = fCtx.getImageData(0, 0, finalCanvas.width, finalCanvas.height)
   return {
-    canvas: finalCanvas,
-    dataUrl: finalCanvas.toDataURL('image/jpeg', 0.96),
+    width: finalCanvas.width,
+    height: finalCanvas.height,
+    rawData: new Uint8ClampedArray(finalImg.data),
   }
+}
+
+/**
+ * Terapkan filter HD ('original' / 'sharpen' / 'ocr') pada dokumen yang SUDAH diluruskan.
+ * Jauh lebih ringan karena tidak mengulang homography & orientasi teks.
+ */
+export function enhanceWarpedDocument(
+  base: WarpedBaseDocument,
+  mode: WarpMode = 'sharpen'
+): { canvas: HTMLCanvasElement; dataUrl: string } {
+  const outCanvas = document.createElement('canvas')
+  outCanvas.width = base.width
+  outCanvas.height = base.height
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true })!
+  const outImg = outCtx.createImageData(base.width, base.height)
+  outImg.data.set(base.rawData)
+
+  if (mode === 'sharpen') {
+    applyMagicPrintHd(outImg.data, base.width, base.height)
+  } else if (mode === 'ocr') {
+    applyCamScannerFilter(outImg.data, base.width, base.height, 'bw')
+    applyUnsharpMask(outImg.data, base.width, base.height, 0.55)
+  } else {
+    applyOriginalHdPolish(outImg.data, base.width, base.height)
+  }
+
+  outCtx.putImageData(outImg, 0, 0)
+  return {
+    canvas: outCanvas,
+    dataUrl: outCanvas.toDataURL('image/jpeg', 0.94),
+  }
+}
+
+export function warpAndEnhanceDocument(
+  sourceCanvas: HTMLCanvasElement,
+  quad: NormalizedQuad,
+  mode: WarpMode = 'sharpen',
+  options: { autoOrient?: boolean } = {}
+): { canvas: HTMLCanvasElement; dataUrl: string } {
+  const base = warpDocumentBase(sourceCanvas, quad, {
+    autoOrient: options.autoOrient ?? true,
+    forOcr: mode === 'ocr',
+  })
+  if (!base) {
+    return { canvas: sourceCanvas, dataUrl: sourceCanvas.toDataURL('image/jpeg', 0.93) }
+  }
+  return enhanceWarpedDocument(base, mode)
 }
 
 /**
