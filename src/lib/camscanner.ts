@@ -216,25 +216,40 @@ export async function captureHighResCanvas(
       const canvas = document.createElement('canvas')
       canvas.width = w
       canvas.height = h
-      const ctx = canvas.getContext('2d')
-      if (ctx) {
-        ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(bitmap, sx, sy, sWidth, sHeight, 0, 0, w, h)
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      try {
+        if (ctx) {
+          ctx.imageSmoothingQuality = 'high'
+          ctx.drawImage(bitmap, sx, sy, sWidth, sHeight, 0, 0, w, h)
+          return canvas
+        }
+      } finally {
         bitmap.close()
-        return canvas
       }
-      bitmap.close()
     } catch {
       // Fallback ke video frame jika browser/perangkat menolak takePhoto()
+      // (di iPhone Safari/Chrome iOS ImageCapture memang tidak tersedia,
+      //  jadi jalur video frame di bawah adalah jalur utama di iOS)
     }
   }
 
+  // Fallback frame video — WAJIB dibatasi MAX_CAPTURE_DIM juga.
+  // Tanpa batas ini canvas bisa 3840×2160 (±33 MB) lalu warp membaca
+  // getImageData penuh lagi → tab iOS kehabisan memori dan hasil scan
+  // tidak pernah tampil (klik terasa tidak merespons).
+  const scale = Math.min(1, MAX_CAPTURE_DIM / Math.max(video.videoWidth, video.videoHeight))
   const canvas = document.createElement('canvas')
-  canvas.width = video.videoWidth
-  canvas.height = video.videoHeight
-  const ctx = canvas.getContext('2d')
+  canvas.width = Math.max(2, Math.round(video.videoWidth * scale))
+  canvas.height = Math.max(2, Math.round(video.videoHeight * scale))
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return null
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  try {
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  } catch {
+    return null
+  }
   return canvas
 }
 
@@ -260,7 +275,7 @@ export function rotateCanvas90(source: HTMLCanvasElement): HTMLCanvasElement {
 //    + kandidat kedua dari segmentasi kertas (Otsu) untuk kertas di meja polos.
 // ============================================================================
 
-const DETECT_WIDTH = 320
+const DETECT_WIDTH = 288
 
 let detectCanvas: HTMLCanvasElement | null = null
 let detectCtx: CanvasRenderingContext2D | null = null
@@ -832,7 +847,7 @@ function refineQuadWithEdges(quad: Point2D[], edges: Uint8Array, w: number, h: n
     lines.push({ px: mx, py: my, dx, dy })
   }
 
-  const maxShift = Math.hypot(w, h) * 0.05
+  const maxShift = Math.hypot(w, h) * 0.025
   const out: Point2D[] = []
   for (let i = 0; i < 4; i++) {
     // sudut i = perpotongan sisi (i-1) dan sisi i
@@ -872,23 +887,41 @@ function sideBorderContrast(
   const samples = Math.max(12, Math.round(len / 5))
   let hits = 0
   let total = 0
+  // Multi-offset: quad hasil mask bisa meleset beberapa px dari tepi asli,
+  // dan bayangan HP membuat kertas di dalam justru lebih gelap dari lantai
+  // terang di luar. Karena itu bandingkan rata-rata beberapa offset dan
+  // terima selisih absolut yang besar, bukan hanya "dalam lebih putih".
+  const OFFSETS = [3, 7, 12]
   for (let s = 0; s <= samples; s++) {
     const t = 0.08 + (0.84 * s) / samples
     const bx = p1.x + (p2.x - p1.x) * t
     const by = p1.y + (p2.y - p1.y) * t
-    const ix = Math.round(bx + nx * 4)
-    const iy = Math.round(by + ny * 4)
-    const ox = Math.round(bx - nx * 4)
-    const oy = Math.round(by - ny * 4)
-    if (ix < 0 || ix >= w || iy < 0 || iy >= h || ox < 0 || ox >= w || oy < 0 || oy >= h) {
-      continue
+    let inSum = 0
+    let outSum = 0
+    let cnt = 0
+    for (const o of OFFSETS) {
+      const ix = Math.round(bx + nx * o)
+      const iy = Math.round(by + ny * o)
+      const ox = Math.round(bx - nx * o)
+      const oy = Math.round(by - ny * o)
+      if (ix < 0 || ix >= w || iy < 0 || iy >= h || ox < 0 || ox >= w || oy < 0 || oy >= h) {
+        continue
+      }
+      inSum += whiteBlur[iy * w + ix]
+      outSum += whiteBlur[oy * w + ox]
+      cnt++
     }
+    if (cnt === 0) continue
     total++
-    if (whiteBlur[iy * w + ix] - whiteBlur[oy * w + ox] >= 8) {
+    const diff = inSum / cnt - outSum / cnt
+    if (diff >= 7 || diff <= -16) {
       hits++
     }
   }
-  return total > 0 ? hits / total : 0
+  // Sisi menempel tepi frame (kertas memenuhi layar): sampel luar tidak ada.
+  // Kembalikan -1 = netral, jangan dihukum sebagai kontras 0.
+  if (total < samples * 0.3) return -1
+  return hits / total
 }
 
 interface PaperStats {
@@ -904,9 +937,8 @@ interface PaperStats {
  * Dipakai supaya laptop, buku sampul berwarna, HP, dll tidak dipilih walau bentuknya kotak.
  */
 function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number): number {
-  let satSum = 0
-  let graySum = 0
-  let cnt = 0
+  const sats: number[] = []
+  const grays: number[] = []
   for (let gy = 0.15; gy <= 0.86; gy += 0.1) {
     for (let gx = 0.15; gx <= 0.86; gx += 0.1) {
       const px = Math.round(
@@ -917,16 +949,19 @@ function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number): numb
       )
       if (px < 0 || px >= w || py < 0 || py >= h) continue
       const i = py * w + px
-      satSum += st.sat[i]
-      graySum += st.gray[i]
-      cnt++
+      sats.push(st.sat[i])
+      grays.push(st.gray[i])
     }
   }
-  if (cnt === 0) return 0
-  const meanSat = satSum / cnt
-  const meanGray = graySum / cnt
-  const satScore = meanSat <= 55 ? 1 : Math.max(0, 1 - (meanSat - 55) / 70)
-  const brightScore = Math.max(0, Math.min(1, (meanGray / Math.max(60, st.refBright) - 0.45) / 0.4))
+  if (grays.length === 0) return 0
+  // Persentil, bukan rata-rata: bayangan HP + teks/tabel tidak boleh
+  // menjatuhkan kertas asli. Ambil terang persentil-70 & saturasi median.
+  grays.sort((a, b) => a - b)
+  sats.sort((a, b) => a - b)
+  const bright = grays[Math.min(grays.length - 1, Math.floor(grays.length * 0.7))]
+  const medianSat = sats[Math.floor(sats.length / 2)]
+  const satScore = medianSat <= 60 ? 1 : Math.max(0, 1 - (medianSat - 60) / 70)
+  const brightScore = Math.max(0, Math.min(1, (bright / Math.max(60, st.refBright) - 0.38) / 0.42))
   return satScore * brightScore
 }
 
@@ -962,11 +997,17 @@ function scoreQuad(
   let minSup = 1
   let sumSup = 0
   let sumContrast = 0
+  let weakContrastSides = 0
+  let neutralSides = 0
   for (let e = 0; e < 4; e++) {
     const p1 = ordered[e]
     const p2 = ordered[(e + 1) % 4]
     const edgeSup = sideEdgeSupport(p1, p2, dilated, w, h)
-    const contrastSup = sideBorderContrast(p1, p2, center, st.whiteBlur, w, h)
+    const rawContrast = sideBorderContrast(p1, p2, center, st.whiteBlur, w, h)
+    // -1 = sisi menempel tepi frame, perlakukan netral (bukan bukti tabel)
+    const contrastSup = rawContrast < 0 ? 0.55 : rawContrast
+    if (rawContrast < 0) neutralSides++
+    if (rawContrast >= 0 && rawContrast < (lenient ? 0.12 : 0.16)) weakContrastSides++
     const s = Math.max(edgeSup, contrastSup * 0.92)
     if (s < minSup) minSup = s
     sumSup += s
@@ -975,7 +1016,15 @@ function scoreQuad(
   const avgSup = sumSup / 4
   const avgContrast = sumContrast / 4
   if (lenient ? minSup < 0.2 || avgSup < 0.36 : minSup < 0.28 || avgSup < 0.48) return null
-  // Tolak kotak tabel di dalam kertas: sisi luarnya sama-sama kertas putih sehingga kontras luar-dalam rendah
+  // Tolak kotak tabel / pita nat keramik di dalam kertas: kontras harus ada
+  // di hampir semua sisi, bukan hanya rata-rata. Tabel punya garis cetak
+  // (edgeSup tinggi) tetapi di luar sisinya masih kertas yang sama, dan
+  // pita nat selebar frame punya 2 sisi tanpa kontras sama sekali.
+  if (weakContrastSides >= 2) return null
+  // Quad sebesar frame penuh (hasil ekspansi/komponen lantai) tidak punya
+  // bukti kontras di sisinya — itu bukan kertas, itu seluruh layar.
+  if (neutralSides >= 3) return null
+  if (neutralSides >= 2 && areaRatio > 0.9) return null
   if (avgContrast < (lenient ? 0.22 : 0.3)) return null
 
   const paper = paperLikeness(ordered, st, w, h)
@@ -984,13 +1033,42 @@ function scoreQuad(
   const rectScore = Math.max(0, 1 - anglePenalty * 0.25)
   // Prioritaskan selembar dokumen penuh (luas besar) dibanding potongan kecil di dalam dokumen
   const areaScore = Math.min(1, areaRatio / 0.62)
+  // Prior lembut rasio kertas standar (Letter 1,29 / A4 1,41 / F4 1,53).
+  // Lembut karena perspektif miring mengubah rasio tampak; ini hanya
+  // membedakan kertas penuh dari kotak tabel yang rasionya acak.
+  const avgW = (sides[0] + sides[2]) / 2
+  const avgH = (sides[1] + sides[3]) / 2
+  const apparentRatio = Math.max(avgW, avgH) / Math.max(1, Math.min(avgW, avgH))
+  let aspectScore = 0
+  for (const pr of [279.4 / 215.9, Math.SQRT2, 330 / 215]) {
+    const d = Math.log(apparentRatio / pr)
+    aspectScore = Math.max(aspectScore, Math.exp(-(d * d) / (2 * 0.32 * 0.32)))
+  }
+  // Sisi yang menempel tepi frame bukan bukti tepi kertas: komponen lantai
+  // selebar frame dan pita nat keramik selalu punya sisi seperti ini,
+  // sedangkan kertas asli umumnya terlihat utuh di dalam frame.
+  let frameSides = 0
+  for (let e = 0; e < 4; e++) {
+    const a = ordered[e]
+    const b = ordered[(e + 1) % 4]
+    if (
+      (a.x <= 7 && b.x <= 7) ||
+      (a.x >= w - 8 && b.x >= w - 8) ||
+      (a.y <= 7 && b.y <= 7) ||
+      (a.y >= h - 8 && b.y >= h - 8)
+    ) {
+      frameSides++
+    }
+  }
   const score =
-    avgSup * 0.24 +
+    avgSup * 0.22 +
     avgContrast * 0.2 +
     minSup * 0.08 +
-    rectScore * 0.1 +
-    areaScore * 0.26 +
-    paper * 0.12
+    rectScore * 0.08 +
+    areaScore * 0.24 +
+    paper * 0.1 +
+    aspectScore * 0.08 -
+    frameSides * 0.13
   return { score, areaRatio }
 }
 
@@ -1009,8 +1087,12 @@ export function detectDocumentQuad(
   if (!srcW || !srcH) return empty
   if (isVideo && (source as HTMLVideoElement).readyState < 2) return empty
 
-  const w = DETECT_WIDTH
-  const h = Math.max(120, Math.round((srcH / srcW) * w))
+  // Batasi sisi terpanjang (bukan lebar tetap): video portrait 1080×1920
+  // sebelumnya jadi 320×569 (±3× piksel landscape) dan membebani iPhone
+  // sampai sentuhan tombol terasa tidak merespons.
+  const detectScale = Math.min(DETECT_WIDTH / Math.min(srcW, srcH), 400 / Math.max(srcW, srcH))
+  const w = Math.max(120, Math.round(srcW * detectScale))
+  const h = Math.max(120, Math.round(srcH * detectScale))
   const ctx = getDetectContext(w, h)
   if (!ctx) return empty
 
@@ -1032,8 +1114,11 @@ export function detectDocumentQuad(
     const maxC = Math.max(r, g, b)
     const minC = Math.min(r, g, b)
     const chroma = maxC - minC
-    // Kertas putih (netral, chroma rendah) menonjol terhadap keramik krem / meja kayu
-    const wv = v - 1.4 * chroma
+    // Kertas putih (netral, chroma rendah) menonjol terhadap keramik krem.
+    // Koefisien besar penting saat kertas terbayang HP: terang kertas turun
+    // tetapi chroma-nya tetap kecil, sedangkan keramik krem terang tetap
+    // ber-chroma besar sehingga kalah dari kertas terbayang sekalipun.
+    const wv = v - 2.2 * chroma
     whiteness[i] = wv < 0 ? 0 : wv > 255 ? 255 : wv
     sat[i] = maxC > 0 ? Math.round((chroma * 255) / maxC) : 0
   }
@@ -1067,33 +1152,112 @@ export function detectDocumentQuad(
     hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * 0.04))
   }
 
-  // Kandidat B: area terang (kertas) hasil Otsu pada luminance
-  addMaskCandidates(blurred, otsuThreshold(blurred), false)
-  // Kandidat C: area putih netral hasil Otsu & persentil atas (tahan keramik krem & bayangan)
+  // Kandidat B: area putih netral hasil Otsu & persentil atas.
+  // (Mask luminance Otsu sengaja tidak dipakai: lantai krem terang ikut
+  //  masuk mask dan hull-nya jadi sebesar frame, hanya membuang waktu.)
   addMaskCandidates(whiteBlur, otsuThreshold(whiteBlur), true)
   addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.58), true)
-  addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.7), true)
+
+  // Kandidat D: area netral (saturasi rendah). Ini kunci kertas putih di
+  // keramik krem + bayangan HP: bayangan menurunkan terang kertas tetapi
+  // saturasinya tetap rendah, sedangkan keramik krem & nat tetap jenuh
+  // warnanya. Mask terang/Otsu saja memotong kertas jadi dua di bayangan.
+  for (const satMax of [32, 52]) {
+    const mask = new Uint8Array(n)
+    for (let i = 0; i < n; i++) {
+      if (sat[i] <= satMax && blurred[i] > 52) mask[i] = 1
+    }
+    const clean = dilate3(erode3(mask, w, h), w, h)
+    hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * 0.04))
+  }
 
   const stats: PaperStats = { gray: blurred, whiteBlur, sat, refBright }
 
-  let bestPts: Point2D[] | null = null
-  let bestScore = 0
-  let bestArea = 0
-  for (const hull of hulls) {
+  // Kumpulkan semua kandidat yang lolos, bukan hanya skor tertinggi mentah:
+  // kotak tabel bisa berskor tinggi, jadi perlu penekanan kandidat yang
+  // termuat di dalam kandidat kertas yang lebih besar (containment).
+  interface Candidate {
+    pts: Point2D[]
+    score: number
+    areaRatio: number
+  }
+  const candidates: Candidate[] = []
+  const seen = new Set<string>()
+  const consider = (ordered: Point2D[]) => {
+    const key = ordered.map((p) => `${Math.round(p.x / 4)},${Math.round(p.y / 4)}`).join('|')
+    if (seen.has(key)) return
+    seen.add(key)
+    const res = scoreQuad(ordered, dilated, w, h, stats, lenient)
+    if (res) candidates.push({ pts: ordered, score: res.score, areaRatio: res.areaRatio })
+  }
+
+  // Hull terbesar dulu, batasi jumlahnya agar deteksi live tetap ringan
+  hulls.sort((a, b) => polygonArea(b) - polygonArea(a))
+  for (const hull of hulls.slice(0, 28)) {
     const q = maxAreaQuadFromHull(hull)
     if (!q) continue
     const ordered = orderQuadPoints(q)
-    const res = scoreQuad(ordered, dilated, w, h, stats, lenient)
-    if (res && res.score > bestScore) {
-      bestScore = res.score
-      bestArea = res.areaRatio
-      bestPts = ordered
+    consider(ordered)
+    // Ekspansi keluar: bila yang terdeteksi kotak tabel di dalam formulir,
+    // kertas penuhnya ada di luar kotak itu. Coba perbesar dari pusat.
+    const cx = (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) / 4
+    const cy = (ordered[0].y + ordered[1].y + ordered[2].y + ordered[3].y) / 4
+    for (const f of [1.3, 1.6]) {
+      const raw = ordered.map((p) => ({ x: cx + (p.x - cx) * f, y: cy + (p.y - cy) * f }))
+      // Ekspansi yang menabrak tepi frame bukan bukti kertas penuh, lewati
+      if (raw.some((p) => p.x < 2 || p.x > w - 3 || p.y < 2 || p.y > h - 3)) continue
+      consider(orderQuadPoints(raw))
     }
   }
-  if (!bestPts) return empty
+  if (candidates.length === 0) return empty
 
+  const pointInQuad = (p: Point2D, q: Point2D[]): boolean => {
+    let sign = 0
+    for (let i = 0; i < 4; i++) {
+      const a = q[i]
+      const b = q[(i + 1) % 4]
+      const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+      const s = cross > 0 ? 1 : cross < 0 ? -1 : 0
+      if (s !== 0) {
+        if (sign === 0) sign = s
+        else if (s !== sign) return false
+      }
+    }
+    return true
+  }
+  for (const cand of candidates) {
+    const center = {
+      x: (cand.pts[0].x + cand.pts[1].x + cand.pts[2].x + cand.pts[3].x) / 4,
+      y: (cand.pts[0].y + cand.pts[1].y + cand.pts[2].y + cand.pts[3].y) / 4,
+    }
+    for (const other of candidates) {
+      if (other === cand) continue
+      // Kandidat lain jauh lebih besar dan memuat kandidat ini → yang ini
+      // kemungkinan tabel/kolom di dalam kertas, tekan skornya.
+      if (
+        other.areaRatio >= cand.areaRatio * 1.3 &&
+        other.score >= cand.score - 0.15 &&
+        pointInQuad(center, other.pts)
+      ) {
+        cand.score *= 0.55
+        break
+      }
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score)
+  const best = candidates[0]
+  const bestPts = best.pts
+  const bestScore = best.score
+  const bestArea = best.areaRatio
+
+  // Perhalus sudut ke tepi Canny, tetapi hanya pakai bila skornya tidak
+  // memburuk (garis tabel/nat sejajar bisa menarik sisi ke tempat salah).
   const refined = orderQuadPoints(refineQuadWithEdges(bestPts, edges, w, h))
-  const finalPts = isConvexQuad(refined) ? refined : bestPts
+  let finalPts = bestPts
+  if (isConvexQuad(refined)) {
+    const refinedScore = scoreQuad(refined, dilated, w, h, stats, lenient)
+    if (refinedScore && refinedScore.score >= bestScore - 0.03) finalPts = refined
+  }
 
   return {
     quad: finalPts.map((p) => ({ x: p.x / w, y: p.y / h })) as NormalizedQuad,
@@ -1122,6 +1286,7 @@ export class QuadTracker {
   private smoothed: NormalizedQuad | null = null
   private stableCount = 0
   private missedCount = 0
+  private pendingJump: NormalizedQuad | null = null
 
   private state(): QuadTrackState {
     const locked = this.smoothed !== null && this.stableCount >= QuadTracker.LOCK_FRAMES
@@ -1135,11 +1300,13 @@ export class QuadTracker {
   }
 
   public update(detection: QuadDetectionResult): QuadTrackState {
-    if (!detection.quad || detection.confidence < 0.42) {
+    if (!detection.quad || detection.confidence < 0.38) {
       this.missedCount++
-      // Toleransi frame gagal (blur sesaat / autofokus) agar garis tidak hilang-muncul
-      if (this.missedCount > 4) this.stableCount = 0
-      if (this.missedCount > 10) this.smoothed = null
+      this.pendingJump = null
+      // Toleransi frame gagal (blur sesaat / autofokus) agar garis tidak
+      // hilang-muncul, tetapi quad basi tidak boleh lama dipakai jepret.
+      if (this.missedCount > 3) this.stableCount = 0
+      if (this.missedCount > 6) this.smoothed = null
       return this.state()
     }
 
@@ -1160,19 +1327,31 @@ export class QuadTracker {
     }
 
     if (maxDelta > 0.12) {
-      // Lompatan besar: dokumen lain / kamera bergeser jauh → mulai ulang
+      // Lompatan besar butuh 2 frame konsisten: satu deteksi bising
+      // (mis. kunci kotak tabel sesaat) tidak boleh langsung mengambil alih.
+      const pending = this.pendingJump
+      const consistent =
+        pending !== null &&
+        next.every((p, i) => Math.hypot(p.x - pending[i].x, p.y - pending[i].y) < 0.04)
+      if (!consistent) {
+        this.pendingJump = next
+        this.stableCount = Math.max(0, this.stableCount - 1)
+        return this.state()
+      }
+      this.pendingJump = null
       this.smoothed = next
       this.stableCount = gain
       return this.state()
     }
+    this.pendingJump = null
 
     const alpha = maxDelta < 0.012 ? 0.3 : 0.55
     this.smoothed = this.smoothed.map((p, i) => ({
       x: p.x + (next[i].x - p.x) * alpha,
       y: p.y + (next[i].y - p.y) * alpha,
     })) as NormalizedQuad
-    // Gerakan kecil tangan (< 4% frame) tetap dianggap stabil; garis cukup mengikuti dengan halus
-    this.stableCount = maxDelta < 0.04 ? this.stableCount + gain : Math.max(1, this.stableCount - 1)
+    // Terkunci hanya bila benar-benar diam (< 2,5% frame per frame deteksi)
+    this.stableCount = maxDelta < 0.025 ? this.stableCount + gain : Math.max(1, this.stableCount - 1)
     return this.state()
   }
 
@@ -1180,6 +1359,7 @@ export class QuadTracker {
     this.smoothed = null
     this.stableCount = 0
     this.missedCount = 0
+    this.pendingJump = null
   }
 }
 
@@ -1264,9 +1444,16 @@ function cubicWeights(t: number, out: Float32Array): void {
 }
 
 /** Box blur terpisah (horizontal + vertikal) radius r pada kanal tunggal. */
-function boxBlurChannel(src: Float32Array, w: number, h: number, r: number): Float32Array {
-  const tmp = new Float32Array(w * h)
-  const out = new Float32Array(w * h)
+function boxBlurChannel(
+  src: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+  tmpIn?: Float32Array,
+  outIn?: Float32Array
+): Float32Array {
+  const tmp = tmpIn ?? new Float32Array(w * h)
+  const out = outIn ?? new Float32Array(w * h)
   const win = 2 * r + 1
   for (let y = 0; y < h; y++) {
     const row = y * w
@@ -1303,10 +1490,14 @@ function applyDocumentSharpen(data: Uint8ClampedArray, w: number, h: number): vo
   }
   // Radius penajaman mengikuti resolusi keluaran (±3 px pada 2000 px) = kira-kira tebal goresan huruf
   const radius = Math.max(2, Math.round(Math.max(w, h) / 700))
-  // Basis yang sudah bebas bintik sensor (blur kecil), lalu dipertajam pada skala huruf
-  const base = boxBlurChannel(luma, w, h, 1)
-  const blurLarge = boxBlurChannel(boxBlurChannel(base, w, h, radius), w, h, radius)
-  const blurFine = boxBlurChannel(base, w, h, 1)
+  // Basis yang sudah bebas bintik sensor (blur kecil), lalu dipertajam pada
+  // skala huruf. Buffer dipakai ulang: sebelumnya ±9 array Float32 seukuran
+  // output (±123 MB alokasi transien di 1556×2200) → risiko OOM tab iOS.
+  const tmp = new Float32Array(n)
+  const base = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
+  const blurFine = boxBlurChannel(base, w, h, 1, tmp, new Float32Array(n))
+  const blurStep = boxBlurChannel(base, w, h, radius, tmp, new Float32Array(n))
+  const blurLarge = boxBlurChannel(blurStep, w, h, radius, tmp, blurStep)
 
   for (let i = 0; i < n; i++) {
     const L = luma[i]
@@ -1545,11 +1736,23 @@ export function warpAndEnhanceDocument(
     return { canvas: sourceCanvas, dataUrl: sourceCanvas.toDataURL('image/jpeg', 0.93) }
   }
 
+  // Quad tidak valid (NaN / degenerat) → pakai seluruh frame, jangan crash
+  const quadValid =
+    quad.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) &&
+    polygonArea(quad.map((p) => ({ x: p.x * sw, y: p.y * sh }))) > sw * sh * 0.02
+  const safeQuad: NormalizedQuad = quadValid
+    ? quad
+    : [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 1, y: 1 },
+        { x: 0, y: 1 },
+      ]
   // Geser tiap sudut 0,6% ke arah pusat agar sisa tepi meja / bayangan tepi kertas tidak ikut
-  const qcx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4
-  const qcy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4
-  const INSET = 0.012
-  const srcQuad = quad.map((p) => ({
+  const qcx = (safeQuad[0].x + safeQuad[1].x + safeQuad[2].x + safeQuad[3].x) / 4
+  const qcy = (safeQuad[0].y + safeQuad[1].y + safeQuad[2].y + safeQuad[3].y) / 4
+  const INSET = 0.006
+  const srcQuad = safeQuad.map((p) => ({
     x: (p.x + (qcx - p.x) * INSET) * sw,
     y: (p.y + (qcy - p.y) * INSET) * sh,
   })) as [Point2D, Point2D, Point2D, Point2D]
@@ -1565,10 +1768,12 @@ export function warpAndEnhanceDocument(
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  // Mode tajam: keluaran 1600–2200 px sisi panjang (HD tajam untuk teks A4 & stabil di memori HP)
+  // Mode tajam: keluaran maks 2200 px sisi panjang (HD tajam untuk teks A4
+  // & stabil di memori HP). Jangan upscale jauh melebihi sumber: hasilnya
+  // tetap buram, hanya memori & waktu proses yang membengkak di iOS.
   const crisp = mode !== 'original'
   const MAX_DIM = 2200
-  const MIN_LONG = crisp ? 1600 : 0
+  const MIN_LONG = crisp ? Math.min(1600, Math.round(longest * 1.15)) : 0
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut

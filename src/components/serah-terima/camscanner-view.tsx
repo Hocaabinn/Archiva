@@ -56,7 +56,7 @@ const DEFAULT_QUAD: NormalizedQuad = [
 ]
 
 /** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,8 detik) */
-const AUTO_CAPTURE_FRAMES = 7
+const AUTO_CAPTURE_FRAMES = 4
 /** Luas minimum dokumen (relatif frame) agar auto-capture jalan */
 const AUTO_MIN_AREA = 0.2
 
@@ -134,7 +134,7 @@ export function CamScannerView({
               c.width = 0
               c.height = 0
             })
-        }, 120)
+        }, 700)
       })
       job.then(
         () => {
@@ -201,14 +201,11 @@ export function CamScannerView({
   }, [videoRef, streamRef, rawCaptureCanvas, isRefreshingCam])
 
   const captureFrame = useCallback(async () => {
-    const video = videoRef.current
-    if (!video || capturingRef.current) return
-    if (video.readyState < 2 || video.videoWidth === 0) {
-      video.play().catch(() => {})
-      setCaptureError('Kamera masih bersiap, silakan ketuk Tangkap Dokumen sekali lagi.')
-      return
-    }
-
+    if (capturingRef.current) return
+    // Umpan balik SEGERA: tombol berubah jadi "Mengambil Foto" pada ketukan
+    // yang sama, apa pun yang terjadi sesudahnya. Sebelumnya kegagalan
+    // awal (video belum siap / ref kosong saat pindah tab) kembali diam
+    // tanpa pesan sehingga di iPhone terasa tombol tidak merespons.
     capturingRef.current = true
     setIsCapturing(true)
     setCaptureError(null)
@@ -219,18 +216,51 @@ export function CamScannerView({
           { ...detectedQuad[2] },
           { ...detectedQuad[3] },
         ] as NormalizedQuad)
-      : DEFAULT_QUAD
+      : null
 
     try {
+      // Video bisa baru terpasang setelah pindah tab Scan QR -> Foto
+      // Dokumen: pasang ulang stream dan tunggu frame pertama siap,
+      // jangan langsung menyerah pada readyState < 2.
+      let video = videoRef.current
+      const deadline = Date.now() + 1800
+      while ((!video || video.readyState < 2 || video.videoWidth === 0) && Date.now() < deadline) {
+        video = videoRef.current
+        if (video && streamRef.current && video.srcObject !== streamRef.current) {
+          video.srcObject = streamRef.current
+        }
+        if (video) video.play().catch(() => {})
+        await new Promise((r) => setTimeout(r, 60))
+      }
+      if (!video || video.readyState < 2 || video.videoWidth === 0) {
+        setCaptureError('Kamera belum siap. Tunggu gambar muncul lalu ketuk Tangkap Dokumen lagi.')
+        return
+      }
+
       const canvas = await captureHighResCanvas(video, streamRef.current)
       if (!canvas) {
         setCaptureError('Gagal mengambil gambar dari kamera. Coba ketuk Refresh lalu Tangkap lagi.')
         return
       }
 
-      // Deteksi ulang tepi pada foto yang benar-benar diambil (lebih presisi dari frame live)
-      // Mode longgar: foto diambil asal-asalan pun tetap dicari tepi kertasnya
-      let finalQuad: NormalizedQuad = detectedQuad ? snapshotQuad : FULL_QUAD
+      // Pindah ke layar hasil SEKARANG, sebelum deteksi ulang & warp yang
+      // berat di main thread iOS. Urutan lama (deteksi -> toDataURL ->
+      // warp, semua sebelum pindah layar) membuat ketukan terasa hang
+      // dan di memori iOS hasil scan kadang tidak pernah tampil.
+      setRawCaptureCanvas(canvas)
+      setRawCaptureUrl(null)
+      setPreviewResult(null)
+      setEditQuad(snapshotQuad ?? FULL_QUAD)
+      setManualRotated(false)
+      setIsAdjustingCorners(false)
+      setIsProcessingWarp(true)
+
+      // Beri kesempatan browser menggambar layar "Meluruskan dokumen"
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)))
+
+      // Deteksi ulang tepi pada foto yang benar-benar diambil (lebih
+      // presisi dari frame live), mode longgar.
+      let finalQuad: NormalizedQuad = snapshotQuad ?? FULL_QUAD
       try {
         const still = detectDocumentQuad(canvas, { lenient: true })
         if (still.quad && still.confidence >= 0.38) {
@@ -239,27 +269,21 @@ export function CamScannerView({
       } catch {
         // Fallback aman ke quad live / seluruh frame
       }
-
-      const rawUrl = canvas.toDataURL('image/jpeg', 0.92)
-      setRawCaptureCanvas(canvas)
-      setRawCaptureUrl(rawUrl)
       setEditQuad(finalQuad)
-      setManualRotated(false)
 
-      setIsAdjustingCorners(false)
-      setIsProcessingWarp(true)
-      requestAnimationFrame(() => {
-        try {
-          const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
-          setPreviewResult(warped)
-          startBackgroundOcr(canvas, finalQuad, true)
-        } catch (err) {
-          console.warn('Gagal memproses warp dokumen, menampilkan foto asli:', err)
-          setPreviewResult({ canvas, dataUrl: rawUrl })
-        } finally {
-          setIsProcessingWarp(false)
-        }
-      })
+      await new Promise((r) => setTimeout(r, 10))
+      try {
+        const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
+        setPreviewResult(warped)
+        startBackgroundOcr(canvas, finalQuad, true)
+      } catch (err) {
+        console.warn('Gagal memproses warp dokumen, menampilkan foto asli:', err)
+        const rawUrl = canvas.toDataURL('image/jpeg', 0.9)
+        setRawCaptureUrl(rawUrl)
+        setPreviewResult({ canvas, dataUrl: rawUrl })
+      } finally {
+        setIsProcessingWarp(false)
+      }
     } catch (err) {
       console.warn('Gagal menangkap foto dokumen:', err)
       setCaptureError('Gagal menangkap foto. Coba ketuk Tangkap Dokumen lagi.')
@@ -325,7 +349,7 @@ export function CamScannerView({
           setAutoProgress(0)
         }
       }
-      timerId = window.setTimeout(tick, 80)
+      timerId = window.setTimeout(tick, 140)
     }
 
     timerId = window.setTimeout(tick, 100)
@@ -489,7 +513,7 @@ export function CamScannerView({
   // ============================================================================
   // RENDER: POST-CAPTURE REVIEW / 4-CORNER ADJUSTER
   // ============================================================================
-  if (rawCaptureCanvas && rawCaptureUrl) {
+  if (rawCaptureCanvas) {
     return (
       <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5 p-3 sm:p-4 bg-[#020617]' : 'space-y-3'}>
         <div
@@ -544,6 +568,11 @@ export function CamScannerView({
                 <button
                   type="button"
                   onClick={() => {
+                    // URL foto mentah dibuat malas (lazy) di sini saja,
+                    // bukan saat jepret, agar layar hasil tampil seketika
+                    if (!rawCaptureUrl) {
+                      setRawCaptureUrl(rawCaptureCanvas.toDataURL('image/jpeg', 0.9))
+                    }
                     setIsAdjustingCorners(true)
                     // Sudut akan diubah → hasil OCR lama tidak berlaku
                     ocrJobIdRef.current++
@@ -581,7 +610,7 @@ export function CamScannerView({
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={rawCaptureUrl} alt="Tangkap Dokumen" className="h-full w-full block object-contain" />
+              <img src={rawCaptureUrl ?? undefined} alt="Tangkap Dokumen" className="h-full w-full block object-contain" />
 
               <svg
                 viewBox="0 0 1000 1000"
@@ -756,16 +785,26 @@ export function CamScannerView({
   const coverScale = hasCoverBox
     ? Math.max(viewportSize.w / videoSize.w, viewportSize.h / videoSize.h)
     : 1
+  // Kotak video sebesar "cover" yang diposisikan absolut tepat di tengah:
+  // video memenuhi layar tanpa bar hitam kiri-kanan, dan overlay quad tetap
+  // sejajar karena kotak ini memakai rasio video yang sebenarnya (bagian
+  // yang terpotong layar memang di luar viewport). Cara flex-center lama
+  // di Safari bisa menyisakan bar hitam saat kotak lebih lebar dari layar.
   const coverStyle: React.CSSProperties = hasCoverBox
     ? {
+        position: 'absolute',
+        left: '50%',
+        top: '50%',
         width: `${Math.ceil(videoSize.w * coverScale)}px`,
         height: `${Math.ceil(videoSize.h * coverScale)}px`,
-        flexShrink: 0,
+        transform: 'translate(-50%, -50%)',
       }
-    : { aspectRatio: `${videoSize.w} / ${videoSize.h}` }
+    : isFullscreen
+      ? { position: 'absolute', inset: 0 }
+      : { aspectRatio: `${videoSize.w} / ${videoSize.h}` }
 
   return (
-    <div className={isFullscreen ? 'relative flex flex-1 min-h-0 flex-col bg-black' : 'space-y-2.5'}>
+    <div className={isFullscreen ? 'relative flex-1 min-h-0 overflow-hidden bg-black' : 'space-y-2.5'}>
       {/* Toolbar Kamera HD (mengambang transparan saat fullscreen agar kamera 100% penuh) */}
       <div
         className={
@@ -867,12 +906,14 @@ export function CamScannerView({
       {/* Video Container */}
       <div
         ref={viewportRef}
-        className={`relative flex items-center justify-center overflow-hidden bg-black ${
-          isFullscreen ? 'flex-1 min-h-0 w-full' : 'rounded-xl border border-[#1E3A5F]'
-        }`}
+        className={
+          isFullscreen
+            ? 'absolute inset-0 overflow-hidden bg-black'
+            : 'relative overflow-hidden rounded-xl border border-[#1E3A5F] bg-black'
+        }
       >
         <div
-          className={`relative ${isFullscreen ? (hasCoverBox ? '' : 'h-full w-full') : 'w-full max-h-[380px]'}`}
+          className={isFullscreen ? '' : 'relative w-full max-h-[380px]'}
           style={coverStyle}
         >
           <video
@@ -946,7 +987,7 @@ export function CamScannerView({
       <div
         className={
           isFullscreen
-            ? 'absolute bottom-0 left-0 right-0 z-20 flex flex-col gap-2.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8'
+            ? 'pointer-events-none absolute bottom-0 left-0 right-0 z-30 flex flex-col gap-2.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8'
             : ''
         }
       >
@@ -972,12 +1013,12 @@ export function CamScannerView({
           </div>
         )}
 
-        <div className="flex gap-2">
+        <div className="pointer-events-auto flex gap-2">
           <button
             type="button"
-            disabled={isOcrReading || isCapturing}
+            disabled={isCapturing}
             onClick={captureFrame}
-            className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer"
+            className="flex-1 flex min-h-[54px] touch-manipulation select-none items-center justify-center gap-2 rounded-xl bg-[#3BA4E8] px-4 py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#2A92D6] active:bg-[#1D7FB8] disabled:opacity-60 cursor-pointer"
           >
             {isCapturing ? (
               <>

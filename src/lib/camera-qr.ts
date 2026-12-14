@@ -109,12 +109,24 @@ export function startQrDetectionLoop({
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
 
+    let lastDecode = 0
     const decodeLoop = () => {
       if (cancelled || !streamRef.current) return
       const video = videoRef.current
-      if (video && !isPaused?.() && video.readyState >= 2 && video.videoWidth > 0) {
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
+      // Throttle ±8fps dan perkecil frame: jsQR resolusi penuh tiap rAF
+      // menyaturasi main thread iPhone (sentuhan & video ikut tersendat).
+      const now = performance.now()
+      if (
+        video &&
+        !isPaused?.() &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        now - lastDecode >= 120
+      ) {
+        lastDecode = now
+        const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight))
+        canvas.width = Math.round(video.videoWidth * scale)
+        canvas.height = Math.round(video.videoHeight * scale)
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
         const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
         const result = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })
@@ -144,10 +156,19 @@ export function startQrDetectionLoop({
         const barcodeDetector = new DetectorCtor({ formats })
         if (cancelled) return
 
+        let lastDetect = 0
         const detectLoop = async () => {
           if (cancelled || !streamRef.current) return
           const video = videoRef.current
-          if (video && !isPaused?.() && video.readyState >= 2 && video.videoWidth > 0) {
+          const now = performance.now()
+          if (
+            video &&
+            !isPaused?.() &&
+            video.readyState >= 2 &&
+            video.videoWidth > 0 &&
+            now - lastDetect >= 120
+          ) {
+            lastDetect = now
             try {
               const barcodes = await barcodeDetector.detect(video)
               if (cancelled) return
