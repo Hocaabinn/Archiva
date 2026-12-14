@@ -139,7 +139,14 @@ export async function setCameraZoom(stream: MediaStream | null, zoom: number): P
     await track.applyConstraints({ advanced: [{ zoom }] } as any)
     return true
   } catch {
-    return false
+    try {
+      // Fallback untuk browser yang menerima constraint zoom tingkat atas
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await track.applyConstraints({ zoom } as any)
+      return true
+    } catch {
+      return false
+    }
   }
 }
 
@@ -176,12 +183,14 @@ export async function triggerCameraRefocus(stream: MediaStream | null): Promise<
  */
 export async function captureHighResCanvas(
   video: HTMLVideoElement,
-  stream: MediaStream | null
+  stream: MediaStream | null,
+  cropZoom = 1
 ): Promise<HTMLCanvasElement | null> {
   if (!video || video.readyState < 2 || video.videoWidth === 0) return null
 
   // Pertahankan detail 4K/Ultra-HD (±3200 px) agar dokumen yang difoto dari jauh tetap super tajam
   const MAX_CAPTURE_DIM = 3200
+  const z = cropZoom > 1.01 ? cropZoom : 1
 
   // Coba ImageCapture.takePhoto() dengan batas waktu singkat agar tidak pernah hang di browser HP
   const track = stream?.getVideoTracks()[0]
@@ -215,6 +224,14 @@ export async function captureHighResCanvas(
           sy = Math.round((bitmap.height - sHeight) / 2)
         }
       }
+      if (z > 1) {
+        const zw = Math.round(sWidth / z)
+        const zh = Math.round(sHeight / z)
+        sx += Math.round((sWidth - zw) / 2)
+        sy += Math.round((sHeight - zh) / 2)
+        sWidth = zw
+        sHeight = zh
+      }
       let w = sWidth
       let h = sHeight
       if (w > MAX_CAPTURE_DIM || h > MAX_CAPTURE_DIM) {
@@ -246,16 +263,20 @@ export async function captureHighResCanvas(
   // Tanpa batas ini canvas bisa 3840×2160 (±33 MB) lalu warp membaca
   // getImageData penuh lagi → tab iOS kehabisan memori dan hasil scan
   // tidak pernah tampil (klik terasa tidak merespons).
-  const scale = Math.min(1, MAX_CAPTURE_DIM / Math.max(video.videoWidth, video.videoHeight))
+  const cropW = Math.max(2, Math.round(video.videoWidth / z))
+  const cropH = Math.max(2, Math.round(video.videoHeight / z))
+  const cropX = Math.round((video.videoWidth - cropW) / 2)
+  const cropY = Math.round((video.videoHeight - cropH) / 2)
+  const scale = Math.min(1, MAX_CAPTURE_DIM / Math.max(cropW, cropH))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(2, Math.round(video.videoWidth * scale))
-  canvas.height = Math.max(2, Math.round(video.videoHeight * scale))
+  canvas.width = Math.max(2, Math.round(cropW * scale))
+  canvas.height = Math.max(2, Math.round(cropH * scale))
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return null
   try {
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, canvas.width, canvas.height)
   } catch {
     return null
   }
@@ -879,6 +900,8 @@ function sideBorderContrast(
   p2: Point2D,
   center: Point2D,
   whiteBlur: Float32Array,
+  sat: Uint8Array,
+  gray: Float32Array,
   w: number,
   h: number
 ): number {
@@ -896,10 +919,6 @@ function sideBorderContrast(
   const samples = Math.max(12, Math.round(len / 5))
   let hits = 0
   let total = 0
-  // Multi-offset: quad hasil mask bisa meleset beberapa px dari tepi asli,
-  // dan bayangan HP membuat kertas di dalam justru lebih gelap dari lantai
-  // terang di luar. Karena itu bandingkan rata-rata beberapa offset dan
-  // terima selisih absolut yang besar, bukan hanya "dalam lebih putih".
   const OFFSETS = [3, 7, 12]
   for (let s = 0; s <= samples; s++) {
     const t = 0.08 + (0.84 * s) / samples
@@ -907,6 +926,10 @@ function sideBorderContrast(
     const by = p1.y + (p2.y - p1.y) * t
     let inSum = 0
     let outSum = 0
+    let inSat = 0
+    let outSat = 0
+    let inGray = 0
+    let outGray = 0
     let cnt = 0
     for (const o of OFFSETS) {
       const ix = Math.round(bx + nx * o)
@@ -916,21 +939,121 @@ function sideBorderContrast(
       if (ix < 0 || ix >= w || iy < 0 || iy >= h || ox < 0 || ox >= w || oy < 0 || oy >= h) {
         continue
       }
-      inSum += whiteBlur[iy * w + ix]
-      outSum += whiteBlur[oy * w + ox]
+      const ii = iy * w + ix
+      const oi = oy * w + ox
+      inSum += whiteBlur[ii]
+      outSum += whiteBlur[oi]
+      inSat += sat[ii]
+      outSat += sat[oi]
+      inGray += gray[ii]
+      outGray += gray[oi]
       cnt++
     }
     if (cnt === 0) continue
     total++
     const diff = inSum / cnt - outSum / cnt
-    if (diff >= 7 || diff <= -16) {
+    const satDiff = outSat / cnt - inSat / cnt
+    const grayDiff = inGray / cnt - outGray / cnt
+    // Tahan bayangan gelap: di bawah bayangan HP/tangan, selisih terang mengecil tetapi
+    // kertas putih tetap jauh lebih netral (saturasi lebih rendah) dibanding lantai/meja berbayang.
+    if (
+      diff >= 5.5 ||
+      diff <= -15 ||
+      (satDiff >= 8 && grayDiff >= -12)
+    ) {
       hits++
     }
   }
-  // Sisi menempel tepi frame (kertas memenuhi layar): sampel luar tidak ada.
-  // Kembalikan -1 = netral, jangan dihukum sebagai kontras 0.
   if (total < samples * 0.3) return -1
   return hits / total
+}
+
+/**
+ * Mengubah 4 sudut kandidat menjadi PERSEGI atau PERSEGI PANJANG murni (4 sudut 90° siku-siku sempurna,
+ * sisi berhadapan sejajar & sama panjang) yang ukurannya otomatis menyesuaikan dokumen.
+ * Mencegah bentuk jajar genjang / trapesium aneh pada deteksi default (pengguna tetap bebas menggeser
+ * sudut ke bentuk apa pun saat menekan tombol "Atur Sudut" / Crop).
+ */
+function regularizeToRectangle(pts: Point2D[], w: number, h: number): NormalizedQuad {
+  const ordered = orderQuadPoints(pts)
+  let cx = (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) * 0.25
+  let cy = (ordered[0].y + ordered[1].y + ordered[2].y + ordered[3].y) * 0.25
+
+  // Hitung arah rata-rata sumbu horizontal dokumen dari ke-4 sisinya
+  const addUnit = (dx: number, dy: number, acc: { x: number; y: number }) => {
+    const L = Math.hypot(dx, dy)
+    if (L > 1e-3) {
+      acc.x += dx / L
+      acc.y += dy / L
+    }
+  }
+  const dir = { x: 0, y: 0 }
+  // Sisi atas (TL->TR) & bawah (BL->BR)
+  addUnit(ordered[1].x - ordered[0].x, ordered[1].y - ordered[0].y, dir)
+  addUnit(ordered[2].x - ordered[3].x, ordered[2].y - ordered[3].y, dir)
+  // Sisi kiri (TL->BL) & kanan (TR->BR) diputar -90° (dy, -dx) agar searah sumbu horizontal
+  addUnit(ordered[3].y - ordered[0].y, -(ordered[3].x - ordered[0].x), dir)
+  addUnit(ordered[2].y - ordered[1].y, -(ordered[2].x - ordered[1].x), dir)
+
+  let theta = Math.atan2(dir.y, dir.x)
+  // Kunci tegak lurus sempurna bila kemiringan kecil (<= 10°) agar kotak biru benar-benar rapi persegi/persegi panjang
+  const SNAP_RAD = (10 * Math.PI) / 180
+  if (Math.abs(theta) <= SNAP_RAD) {
+    theta = 0
+  } else if (Math.abs(Math.abs(theta) - Math.PI / 2) <= SNAP_RAD) {
+    theta = theta > 0 ? Math.PI / 2 : -Math.PI / 2
+  }
+
+  const ux = Math.cos(theta)
+  const uy = Math.sin(theta)
+  const vx = -uy
+  const vy = ux
+
+  let sumU = 0
+  let sumV = 0
+  for (let i = 0; i < 4; i++) {
+    const dx = ordered[i].x - cx
+    const dy = ordered[i].y - cy
+    sumU += Math.abs(dx * ux + dy * uy)
+    sumV += Math.abs(dx * vx + dy * vy)
+  }
+  let halfW = Math.max(8, sumU * 0.25)
+  let halfH = Math.max(8, sumV * 0.25)
+
+  // Jika sangat mendekati bujur sangkar (±6%), rapikan menjadi persegi sempurna
+  const ratio = Math.max(halfW, halfH) / Math.max(1, Math.min(halfW, halfH))
+  if (ratio <= 1.06) {
+    const avg = (halfW + halfH) * 0.5
+    halfW = avg
+    halfH = avg
+  }
+
+  // Pastikan ke-4 sudut persegi panjang tetap berada di dalam batas gambar tanpa merusak sudut 90°
+  const pad = 1.5
+  const reachX = Math.abs(ux) * halfW + Math.abs(vx) * halfH
+  const reachY = Math.abs(uy) * halfW + Math.abs(vy) * halfH
+  if (reachX > (w - 2 * pad) * 0.5) {
+    const s = ((w - 2 * pad) * 0.5) / reachX
+    halfW *= s
+    halfH *= s
+  }
+  if (reachY > (h - 2 * pad) * 0.5) {
+    const s = ((h - 2 * pad) * 0.5) / reachY
+    halfW *= s
+    halfH *= s
+  }
+  const finalReachX = Math.abs(ux) * halfW + Math.abs(vx) * halfH
+  const finalReachY = Math.abs(uy) * halfW + Math.abs(vy) * halfH
+  cx = Math.max(pad + finalReachX, Math.min(w - 1 - pad - finalReachX, cx))
+  cy = Math.max(pad + finalReachY, Math.min(h - 1 - pad - finalReachY, cy))
+
+  const corners: Point2D[] = [
+    { x: cx - ux * halfW - vx * halfH, y: cy - uy * halfW - vy * halfH },
+    { x: cx + ux * halfW - vx * halfH, y: cy + uy * halfW - vy * halfH },
+    { x: cx + ux * halfW + vx * halfH, y: cy + uy * halfW + vy * halfH },
+    { x: cx - ux * halfW + vx * halfH, y: cy - uy * halfW + vy * halfH },
+  ]
+  return orderQuadPoints(corners)
 }
 
 interface PaperStats {
@@ -1115,25 +1238,30 @@ function scoreQuad(
   h: number,
   st: PaperStats,
   lenient: boolean,
-  lowLight = false
+  lowLight = false,
+  zoomed = false
 ): { score: number; areaRatio: number } | null {
   if (!isConvexQuad(ordered)) return null
   const areaRatio = polygonArea(ordered) / (w * h)
-  // Izinkan dokumen yang difoto dari jauh (~3.5%–5% luas frame) tetap terdeteksi & di-zoom penuh siap print;
-  // kotak tabel di dalam kertas tetap tertolak oleh cek kontras luar-dalam (weakContrastSides) & containment.
-  if (areaRatio < (lenient ? 0.032 : 0.05) || areaRatio > 0.985) return null
+  // Saat kamera di-zoom, dokumen bisa memenuhi hampir seluruh layar (hingga 99.4%)
+  if (areaRatio < (lenient ? 0.032 : 0.05) || areaRatio > (zoomed ? 0.994 : 0.985)) return null
 
   let anglePenalty = 0
   for (let i = 0; i < 4; i++) {
     const a = angleDeg(ordered[(i + 3) % 4], ordered[i], ordered[(i + 1) % 4])
-    if (a < 55 || a > 125) return null
-    anglePenalty += Math.abs(90 - a) / 35
+    // Tolak bentuk jajar genjang miring tajam / poligon lancip (sudut harus mendekati 90°)
+    if (a < 68 || a > 112) return null
+    anglePenalty += Math.abs(90 - a) / 22
   }
 
   const sides = [0, 1, 2, 3].map((i) => dist(ordered[i], ordered[(i + 1) % 4]))
   const minSide = Math.min(...sides)
   const maxSide = Math.max(...sides)
   if (minSide < Math.min(w, h) * (lenient ? 0.08 : 0.11) || maxSide / minSide > 3.2) return null
+  // Sisi berhadapan harus proporsional layaknya persegi / persegi panjang (tolak trapesium pincang)
+  const oppHoriz = Math.max(sides[0], sides[2]) / Math.max(1, Math.min(sides[0], sides[2]))
+  const oppVert = Math.max(sides[1], sides[3]) / Math.max(1, Math.min(sides[1], sides[3]))
+  if (oppHoriz > 1.34 || oppVert > 1.34) return null
 
   const center: Point2D = {
     x: (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) * 0.25,
@@ -1148,11 +1276,11 @@ function scoreQuad(
     const p1 = ordered[e]
     const p2 = ordered[(e + 1) % 4]
     const edgeSup = sideEdgeSupport(p1, p2, dilated, w, h)
-    const rawContrast = sideBorderContrast(p1, p2, center, st.whiteBlur, w, h)
-    // -1 = sisi menempel tepi frame, perlakukan netral (bukan bukti tabel)
-    const contrastSup = rawContrast < 0 ? 0.55 : rawContrast
+    const rawContrast = sideBorderContrast(p1, p2, center, st.whiteBlur, st.sat, st.gray, w, h)
+    // -1 = sisi menempel tepi frame, perlakukan netral (saat di-zoom dokumen sering menyentuh tepi layar)
+    const contrastSup = rawContrast < 0 ? (zoomed ? 0.68 : 0.55) : rawContrast
     if (rawContrast < 0) neutralSides++
-    if (rawContrast >= 0 && rawContrast < (lenient ? 0.12 : 0.16)) weakContrastSides++
+    if (rawContrast >= 0 && rawContrast < (lenient ? 0.1 : 0.14)) weakContrastSides++
     const s = Math.max(edgeSup, contrastSup * 0.92)
     if (s < minSup) minSup = s
     sumSup += s
@@ -1160,17 +1288,15 @@ function scoreQuad(
   }
   const avgSup = sumSup / 4
   const avgContrast = sumContrast / 4
-  if (lenient ? minSup < 0.2 || avgSup < 0.36 : minSup < 0.28 || avgSup < 0.48) return null
-  // Tolak kotak tabel / pita nat keramik di dalam kertas: kontras harus ada
-  // di hampir semua sisi, bukan hanya rata-rata. Tabel punya garis cetak
-  // (edgeSup tinggi) tetapi di luar sisinya masih kertas yang sama, dan
-  // pita nat selebar frame punya 2 sisi tanpa kontras sama sekali.
+  if (lenient || zoomed ? minSup < 0.18 || avgSup < 0.34 : minSup < 0.24 || avgSup < 0.44) return null
+  // Izinkan maks 1 sisi berbayangan pekat; bila >=2 sisi tanpa kontras (kotak tabel di dalam kertas), tolak
   if (weakContrastSides >= 2) return null
-  // Quad sebesar frame penuh (hasil ekspansi/komponen lantai) tidak punya
-  // bukti kontras di sisinya — itu bukan kertas, itu seluruh layar.
-  if (neutralSides >= 3) return null
-  if (neutralSides >= 2 && areaRatio > 0.9) return null
-  if (avgContrast < (lenient ? 0.22 : 0.3)) return null
+  // Saat tidak di-zoom, tolak quad sebesar frame penuh; saat di-zoom, dokumen memang bisa mengisi penuh frame
+  if (!zoomed) {
+    if (neutralSides >= 3) return null
+    if (neutralSides >= 2 && areaRatio > 0.9) return null
+  }
+  if (avgContrast < (lenient || zoomed ? 0.2 : 0.27)) return null
 
   const paper = paperLikeness(ordered, st, w, h, lowLight)
   if (paper < (lowLight ? 0.26 : lenient ? 0.3 : 0.45)) return null
@@ -1208,16 +1334,17 @@ function scoreQuad(
       frameSides++
     }
   }
+  const framePenalty = zoomed ? frameSides * 0.02 : frameSides * 0.13
   const score =
     avgSup * 0.2 +
     avgContrast * 0.18 +
     minSup * 0.07 +
-    rectScore * 0.07 +
-    areaScore * 0.22 +
+    rectScore * 0.09 +
+    areaScore * 0.2 +
     paper * 0.08 +
     docContent * 0.12 +
     aspectScore * 0.06 -
-    frameSides * 0.13
+    framePenalty
   return { score, areaRatio }
 }
 
@@ -1226,28 +1353,35 @@ function scoreQuad(
  */
 export function detectDocumentQuad(
   source: HTMLVideoElement | HTMLCanvasElement,
-  options: { lenient?: boolean; lowLight?: boolean } = {}
+  options: { lenient?: boolean; lowLight?: boolean; zoomed?: boolean; cropZoom?: number } = {}
 ): QuadDetectionResult {
   const lenient = Boolean(options.lenient)
   const forceLowLight = Boolean(options.lowLight)
+  const cropZoom = options.cropZoom && options.cropZoom > 1.01 ? options.cropZoom : 1
+  const zoomed = Boolean(options.zoomed) || cropZoom > 1.01
   const empty: QuadDetectionResult = { quad: null, confidence: 0, areaRatio: 0 }
   const isVideo = typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement
-  const srcW = isVideo ? (source as HTMLVideoElement).videoWidth : source.width
-  const srcH = isVideo ? (source as HTMLVideoElement).videoHeight : source.height
-  if (!srcW || !srcH) return empty
+  const rawW = isVideo ? (source as HTMLVideoElement).videoWidth : source.width
+  const rawH = isVideo ? (source as HTMLVideoElement).videoHeight : source.height
+  if (!rawW || !rawH) return empty
   if (isVideo && (source as HTMLVideoElement).readyState < 2) return empty
+
+  const cropW = Math.max(40, Math.round(rawW / cropZoom))
+  const cropH = Math.max(40, Math.round(rawH / cropZoom))
+  const cropX = Math.round((rawW - cropW) / 2)
+  const cropY = Math.round((rawH - cropH) / 2)
 
   // Pada foto tangkapan (!isVideo), pakai resolusi deteksi lebih tinggi (560×720) agar dokumen
   // yang difoto dari jauh tetap terbaca tajam tepi & baris tulisannya, lalu langsung di-crop dekat siap print.
   const targetShort = isVideo ? 350 : 560
   const targetLong = isVideo ? 460 : 720
-  const detectScale = Math.min(targetShort / Math.min(srcW, srcH), targetLong / Math.max(srcW, srcH))
-  const w = Math.max(120, Math.round(srcW * detectScale))
-  const h = Math.max(120, Math.round(srcH * detectScale))
+  const detectScale = Math.min(targetShort / Math.min(cropW, cropH), targetLong / Math.max(cropW, cropH))
+  const w = Math.max(120, Math.round(cropW * detectScale))
+  const h = Math.max(120, Math.round(cropH * detectScale))
   const ctx = getDetectContext(w, h)
   if (!ctx) return empty
 
-  ctx.drawImage(source, 0, 0, w, h)
+  ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, w, h)
   const data = ctx.getImageData(0, 0, w, h).data
   const n = w * h
   const gray = new Float32Array(n)
@@ -1327,17 +1461,55 @@ export function detectDocumentQuad(
     addMaskCandidates(blurred, otsuLum, true)
   }
 
-  // Kandidat D: area netral (saturasi rendah). Ini kunci kertas putih di
-  // keramik krem + bayangan HP: bayangan menurunkan terang kertas tetapi
-  // saturasinya tetap rendah, sedangkan keramik krem & nat tetap jenuh
-  // warnanya. Mask terang/Otsu saja memotong kertas jadi dua di bayangan.
-  for (const satMax of [32, 52]) {
+  // Kandidat D: area netral tahan bayangan (bayangan HP/tangan menurunkan terang kertas tetapi
+  // saturasinya tetap rendah). Tambah ambang hingga sat <= 66 & terang > 40 dengan closing+opening
+  // agar kertas yang separuhnya tertutup bayangan gelap tetap utuh menjadi satu persegi panjang.
+  for (const satMax of [34, 52, 66]) {
     const mask = new Uint8Array(n)
+    const minLum = satMax >= 66 ? 40 : 48
     for (let i = 0; i < n; i++) {
-      if (sat[i] <= satMax && blurred[i] > 52) mask[i] = 1
+      if (sat[i] <= satMax && blurred[i] > minLum) mask[i] = 1
     }
-    const clean = dilate3(erode3(mask, w, h), w, h)
-    hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * 0.04))
+    const bridged = satMax >= 66 ? erode3(dilate3(mask, w, h), w, h) : mask
+    const clean = dilate3(erode3(bridged, w, h), w, h)
+    hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * (lenient ? 0.02 : 0.032)))
+  }
+
+  // Kandidat E: normalisasi pencahayaan lokal kasar (menghapus bayangan miring HP/tangan di atas kertas)
+  {
+    const gScale = 20
+    const gw = Math.max(4, Math.ceil(w / gScale))
+    const gh = Math.max(4, Math.ceil(h / gScale))
+    const ill = new Float32Array(gw * gh)
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = gy * gScale
+      const y1 = Math.min(h - 1, y0 + gScale - 1)
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = gx * gScale
+        const x1 = Math.min(w - 1, x0 + gScale - 1)
+        let m = 45
+        for (let yy = y0; yy <= y1; yy += 2) {
+          for (let xx = x0; xx <= x1; xx += 2) {
+            const v = blurred[yy * w + xx]
+            if (v > m) m = v
+          }
+        }
+        ill[gy * gw + gx] = m
+      }
+    }
+    const shadowFree = new Float32Array(n)
+    for (let y = 0; y < h; y++) {
+      const gy = Math.min(gh - 1, (y / gScale) | 0)
+      for (let x = 0; x < w; x++) {
+        const gx = Math.min(gw - 1, (x / gScale) | 0)
+        const i = y * w + x
+        const loc = ill[gy * gw + gx]
+        const normV = Math.min(255, (blurred[i] * 235) / loc)
+        // Kurangi saturasi agar hanya kertas putih berbayang yang terangkat, bukan lantai krem berbayang
+        shadowFree[i] = Math.max(0, normV - sat[i] * 1.55)
+      }
+    }
+    addMaskCandidates(shadowFree, Math.max(135, otsuThreshold(shadowFree)), true)
   }
 
   const stats: PaperStats = { gray: blurred, rawGray: gray, whiteBlur, sat, refBright }
@@ -1356,7 +1528,7 @@ export function detectDocumentQuad(
     const key = ordered.map((p) => `${Math.round(p.x / 4)},${Math.round(p.y / 4)}`).join('|')
     if (seen.has(key)) return
     seen.add(key)
-    const res = scoreQuad(ordered, dilated, w, h, stats, lenient, lowLight)
+    const res = scoreQuad(ordered, dilated, w, h, stats, lenient, lowLight, zoomed)
     if (res) candidates.push({ pts: ordered, score: res.score, areaRatio: res.areaRatio })
   }
 
@@ -1419,19 +1591,21 @@ export function detectDocumentQuad(
   const bestScore = best.score
   const bestArea = best.areaRatio
 
-  // Perhalus sudut ke tepi Canny, tetapi hanya pakai bila skornya tidak
-  // memburuk (garis tabel/nat sejajar bisa menarik sisi ke tempat salah).
+  // Perhalus sudut ke tepi Canny, lalu kunci menjadi PERSEGI / PERSEGI PANJANG murni (90° siku-siku)
+  // agar deteksi default tidak pernah menghasilkan jajar genjang atau poligon miring aneh.
   const refined = orderQuadPoints(refineQuadWithEdges(bestPts, edges, w, h))
   let finalPts = bestPts
   if (isConvexQuad(refined)) {
-    const refinedScore = scoreQuad(refined, dilated, w, h, stats, lenient, lowLight)
+    const refinedScore = scoreQuad(refined, dilated, w, h, stats, lenient, lowLight, zoomed)
     if (refinedScore && refinedScore.score >= bestScore - 0.03) finalPts = refined
   }
+  const rectPts = regularizeToRectangle(finalPts, w, h)
+  const rectArea = polygonArea(rectPts) / (w * h)
 
   return {
-    quad: finalPts.map((p) => ({ x: p.x / w, y: p.y / h })) as NormalizedQuad,
+    quad: rectPts.map((p) => ({ x: p.x / w, y: p.y / h })) as NormalizedQuad,
     confidence: Math.min(1, bestScore),
-    areaRatio: bestArea,
+    areaRatio: rectArea,
   }
 }
 

@@ -91,6 +91,16 @@ export function CamScannerView({
   const [quadArea, setQuadArea] = useState(0)
   const [torchOn, setTorchOn] = useState(false)
   const [zoomLevel, setZoomLevel] = useState<number>(1)
+  // Bila browser (mis. iPhone WebKit) tidak membuka API zoom hardware, gunakan crop tengah sensor 4K
+  const [digitalZoom, setDigitalZoom] = useState<number>(1)
+  const zoomStateRef = useRef<{ zoomLevel: number; digitalZoom: number }>({
+    zoomLevel: 1,
+    digitalZoom: 1,
+  })
+  const livePinchRef = useRef<{ startDist: number; startZoom: number }>({
+    startDist: 0,
+    startZoom: 1,
+  })
   const [enhanceMode, setEnhanceMode] = useState<ScanEnhanceMode>('sharpen')
   const [isCapturing, setIsCapturing] = useState(false)
   const [captureError, setCaptureError] = useState<string | null>(null)
@@ -262,7 +272,11 @@ export function CamScannerView({
         return
       }
 
-      const canvas = await captureHighResCanvas(video, streamRef.current)
+      const canvas = await captureHighResCanvas(
+        video,
+        streamRef.current,
+        zoomStateRef.current.digitalZoom
+      )
       if (!canvas) {
         setCaptureError('Gagal mengambil gambar dari kamera. Coba ketuk Refresh lalu Tangkap lagi.')
         return
@@ -291,7 +305,11 @@ export function CamScannerView({
       // Deteksi ulang tepi pada foto resolusi tinggi (560×720) agar dokumen jauh tetap ter-crop presisi
       let finalQuad: NormalizedQuad = snapshotQuad ?? FULL_QUAD
       try {
-        const still = detectDocumentQuad(canvas, { lenient: true, lowLight: torchOnRef.current })
+        const still = detectDocumentQuad(canvas, {
+          lenient: true,
+          lowLight: torchOnRef.current,
+          zoomed: zoomStateRef.current.zoomLevel > 1.05,
+        })
         if (still.quad && still.confidence >= 0.36) {
           finalQuad = still.quad
         }
@@ -355,6 +373,10 @@ export function CamScannerView({
     torchOnRef.current = torchOn
   }, [torchOn])
 
+  useEffect(() => {
+    zoomStateRef.current = { zoomLevel, digitalZoom }
+  }, [zoomLevel, digitalZoom])
+
   // Real-time document detection loop (~10fps) — stabil tanpa reset tracker di setiap frame
   useEffect(() => {
     if (rawCaptureCanvas || isCapturing || isRefreshingCam) return
@@ -374,7 +396,11 @@ export function CamScannerView({
           video.srcObject = streamRef.current
           video.play().catch(() => {})
         }
-        const res = detectDocumentQuad(video, { lowLight: torchOnRef.current })
+        const res = detectDocumentQuad(video, {
+          lowLight: torchOnRef.current,
+          zoomed: zoomStateRef.current.zoomLevel > 1.05,
+          cropZoom: zoomStateRef.current.digitalZoom,
+        })
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
         setIsLocked(tracked.isLocked)
@@ -573,11 +599,46 @@ export function CamScannerView({
     }
   }
 
+  const applyLiveZoom = useCallback(
+    async (rawTarget: number, shouldRefocus = true) => {
+      const target = Math.max(1, Math.min(2.5, Math.round(rawTarget * 10) / 10))
+      if (target <= 1.02) {
+        await setCameraZoom(streamRef.current, 1).catch(() => false)
+        setDigitalZoom(1)
+        setZoomLevel(1)
+        zoomStateRef.current = { zoomLevel: 1, digitalZoom: 1 }
+      } else {
+        const canHw = Boolean(capabilities.maxZoom && capabilities.maxZoom >= target)
+        const hwOk = canHw ? await setCameraZoom(streamRef.current, target) : false
+        if (hwOk) {
+          setDigitalZoom(1)
+          setZoomLevel(target)
+          zoomStateRef.current = { zoomLevel: target, digitalZoom: 1 }
+        } else {
+          // Fallback zoom crop sensor 4K (bekerja di semua iPhone & Android yang menolak zoom constraint)
+          if (capabilities.maxZoom && capabilities.maxZoom > 1.05) {
+            await setCameraZoom(streamRef.current, 1).catch(() => false)
+          }
+          setDigitalZoom(target)
+          setZoomLevel(target)
+          zoomStateRef.current = { zoomLevel: target, digitalZoom: target }
+        }
+      }
+      if (shouldRefocus) {
+        trackerRef.current.reset()
+        stableAutoRef.current = 0
+        setAutoProgress(0)
+        window.setTimeout(() => {
+          triggerCameraRefocus(streamRef.current)
+        }, 200)
+      }
+    },
+    [capabilities.maxZoom, streamRef]
+  )
+
   const handleToggleZoom = async () => {
-    if (!capabilities.maxZoom || capabilities.maxZoom <= 1.2) return
-    const target = zoomLevel < 1.4 ? Math.min(capabilities.maxZoom, 1.8) : 1
-    const ok = await setCameraZoom(streamRef.current, target)
-    if (ok) setZoomLevel(target)
+    const next = zoomLevel < 1.3 ? 1.5 : zoomLevel < 1.85 ? 2 : 1
+    await applyLiveZoom(next, true)
   }
 
   const handleRefreshCamera = async () => {
@@ -589,6 +650,8 @@ export function CamScannerView({
     setAutoProgress(0)
     setTorchOn(false)
     setZoomLevel(1)
+    setDigitalZoom(1)
+    zoomStateRef.current = { zoomLevel: 1, digitalZoom: 1 }
     trackerRef.current.reset()
     stableAutoRef.current = 0
     try {
@@ -1080,19 +1143,17 @@ export function CamScannerView({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {capabilities.maxZoom && capabilities.maxZoom > 1.2 && (
-            <button
-              type="button"
-              onClick={handleToggleZoom}
-              title="Perbesar / Perkecil"
-              className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer ${
-                zoomLevel > 1 ? 'bg-sky-500 text-slate-950 font-semibold' : 'bg-white/10 hover:bg-white/20'
-              }`}
-            >
-              <ZoomIn className="h-3 w-3" />
-              <span>{zoomLevel > 1 ? `${zoomLevel.toFixed(1)}×` : '1×'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleToggleZoom}
+            title="Perbesar / Perkecil (1× / 1.5× / 2×)"
+            className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer ${
+              zoomLevel > 1.02 ? 'bg-sky-500 text-slate-950 font-semibold' : 'bg-white/10 hover:bg-white/20'
+            }`}
+          >
+            <ZoomIn className="h-3 w-3" />
+            <span>{zoomLevel > 1.02 ? `${zoomLevel.toFixed(1)}×` : '1×'}</span>
+          </button>
 
           <button
             type="button"
@@ -1143,9 +1204,35 @@ export function CamScannerView({
         </div>
       </div>
 
-      {/* Video Container */}
+      {/* Video Container (mendukung cubit 2 jari untuk zoom kamera langsung + deteksi tetap jalan) */}
       <div
         ref={viewportRef}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX
+            const dy = e.touches[0].clientY - e.touches[1].clientY
+            livePinchRef.current = {
+              startDist: Math.hypot(dx, dy),
+              startZoom: zoomLevel,
+            }
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 2 && livePinchRef.current.startDist > 12) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX
+            const dy = e.touches[0].clientY - e.touches[1].clientY
+            const dist = Math.hypot(dx, dy)
+            const next = (livePinchRef.current.startZoom * dist) / livePinchRef.current.startDist
+            void applyLiveZoom(next, false)
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (e.touches.length < 2 && livePinchRef.current.startDist > 0) {
+            livePinchRef.current.startDist = 0
+            trackerRef.current.reset()
+            triggerCameraRefocus(streamRef.current)
+          }
+        }}
         className={
           isFullscreen
             ? 'absolute inset-0 overflow-hidden bg-black'
@@ -1153,7 +1240,7 @@ export function CamScannerView({
         }
       >
         <div
-          className={isFullscreen ? '' : 'relative w-full max-h-[380px]'}
+          className={isFullscreen ? 'overflow-hidden' : 'relative w-full max-h-[380px] overflow-hidden'}
           style={coverStyle}
         >
           <video
@@ -1161,6 +1248,14 @@ export function CamScannerView({
             autoPlay
             playsInline
             muted
+            style={
+              digitalZoom > 1.01
+                ? {
+                    transform: `scale(${digitalZoom})`,
+                    transformOrigin: 'center center',
+                  }
+                : undefined
+            }
             className={`h-full w-full block ${isFullscreen && !hasCoverBox ? 'object-cover' : 'object-fill'}`}
           />
 
