@@ -546,7 +546,13 @@ export function CamScannerView({
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" />
-                  Hasil Scan ({enhanceMode === 'sharpen' ? 'Pertajam' : 'Dokumen Asli'})
+                  Hasil Scan (
+                  {enhanceMode === 'sharpen'
+                    ? 'Pertajam'
+                    : enhanceMode === 'bw'
+                      ? 'Hitam Putih'
+                      : 'Dokumen Asli'}
+                  )
                   {ocrStatus !== 'idle' && (
                     <span
                       className={`ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
@@ -701,6 +707,7 @@ export function CamScannerView({
               [
                 { id: 'original', label: 'Dokumen Asli' },
                 { id: 'sharpen', label: 'Pertajam' },
+                { id: 'bw', label: 'Hitam Putih' },
               ] as const
             ).map((opt) => (
               <button

@@ -17,10 +17,11 @@ export type NormalizedQuad = [Point2D, Point2D, Point2D, Point2D]
 
 /**
  * Mode hasil yang dipilih pengguna:
- * - 'original': warna asli dokumen, hanya diluruskan + dipertajam ringan
- * - 'sharpen' : pencahayaan diratakan (bayangan hilang, kertas bersih), teks dipertajam
+ * - 'original': warna asli dokumen, diluruskan + dipoles HD
+ * - 'sharpen' : penajaman foto warna Ultra-HD (bayangan diratakan lembut, warna & huruf super tajam)
+ * - 'bw'      : hitam putih HD (kertas putih bersih + teks hitam tegas halus anti-aliased seperti hasil scan 600 DPI)
  */
-export type ScanEnhanceMode = 'original' | 'sharpen'
+export type ScanEnhanceMode = 'original' | 'sharpen' | 'bw'
 /** Mode internal; 'ocr' = hitam-putih kontras tinggi khusus untuk pembacaan teks (tidak tampil di UI) */
 type WarpMode = ScanEnhanceMode | 'ocr'
 
@@ -1822,6 +1823,113 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
 }
 
 /**
+ * Mode "Hitam Putih" HD (seperti CamScanner B&W HD / hasil print laser 600 DPI):
+ * 1) Normalisasi pencahayaan lokal menghapus seluruh bayangan sehingga latar kertas putih rata.
+ * 2) Penajaman mikro pada luminans sebelum kurva B&W menjaga tepi huruf tetap halus (anti-aliased),
+ *    tidak bergerigi atau pecah seperti fotokopi kasar.
+ */
+function applyBwHdScan(data: Uint8ClampedArray, w: number, h: number): void {
+  const n = w * h
+  const scale = 12
+  const bw = Math.max(8, Math.ceil(w / scale))
+  const bh = Math.max(8, Math.ceil(h / scale))
+  const bg = new Float32Array(bw * bh)
+
+  // Estimasi kecerahan kertas lokal per blok 12x12
+  for (let by = 0; by < bh; by++) {
+    const sy0 = by * scale
+    const sy1 = Math.min(h - 1, sy0 + scale - 1)
+    for (let bx = 0; bx < bw; bx++) {
+      const sx0 = bx * scale
+      const sx1 = Math.min(w - 1, sx0 + scale - 1)
+      let blockMax = 0
+      for (let sy = sy0; sy <= sy1; sy += 2) {
+        for (let sx = sx0; sx <= sx1; sx += 2) {
+          const idx = (sy * w + sx) * 4
+          const v = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+          if (v > blockMax) blockMax = v
+        }
+      }
+      bg[by * bw + bx] = blockMax
+    }
+  }
+
+  const tmpBg = new Float32Array(bw * bh)
+  for (let pass = 0; pass < 2; pass++) {
+    const src = pass === 0 ? bg : tmpBg
+    const dst = pass === 0 ? tmpBg : bg
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        let sum = 0
+        let cnt = 0
+        for (let dy = -2; dy <= 2; dy++) {
+          const yy = Math.max(0, Math.min(bh - 1, y + dy))
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = Math.max(0, Math.min(bw - 1, x + dx))
+            sum += src[yy * bw + xx]
+            cnt++
+          }
+        }
+        dst[y * bw + x] = sum / cnt
+      }
+    }
+  }
+
+  // Normalisasi luminans terhadap latar kertas lokal (menghilangkan bayangan total)
+  const luma = new Float32Array(n)
+  for (let y = 0; y < h; y++) {
+    const fy = y / scale
+    const by0 = Math.min(bh - 1, fy | 0)
+    const by1 = Math.min(bh - 1, by0 + 1)
+    const wy = fy - by0
+    const row = y * w
+    for (let x = 0; x < w; x++) {
+      const fx = x / scale
+      const bx0 = Math.min(bw - 1, fx | 0)
+      const bx1 = Math.min(bw - 1, bx0 + 1)
+      const wx = fx - bx0
+      const localPaper = Math.max(
+        55,
+        bg[by0 * bw + bx0] * (1 - wx) * (1 - wy) +
+          bg[by0 * bw + bx1] * wx * (1 - wy) +
+          bg[by1 * bw + bx0] * (1 - wx) * wy +
+          bg[by1 * bw + bx1] * wx * wy
+      )
+      const idx = (row + x) * 4
+      const v = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+      const norm = (v * 252) / localPaper
+      luma[row + x] = norm > 255 ? 255 : norm
+    }
+  }
+
+  // Penajaman halus pada luminans (2 buffer saja) sebelum kurva B&W anti-aliased
+  const tmp = new Float32Array(n)
+  const blur = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
+  for (let i = 0; i < n; i++) {
+    let fine = luma[i] - blur[i]
+    if (fine > -1.5 && fine < 1.5) fine = 0
+    const sharp = Math.max(0, Math.min(255, luma[i] + Math.max(-40, Math.min(40, fine * 1.5))))
+
+    // Kurva smoothstep B&W anti-aliased: >=228 jadi putih bersih 255, <=128 jadi hitam tegas,
+    // rentang 128..228 tetap memiliki gradasi halus agar lekukan huruf tetap tajam & mulus
+    let out: number
+    if (sharp >= 228) {
+      out = 255
+    } else if (sharp <= 128) {
+      out = Math.max(0, sharp * 0.22)
+    } else {
+      const t = (sharp - 128) / 100
+      const smooth = t * t * (3 - 2 * t)
+      out = 28 + smooth * 227
+    }
+    const k = i * 4
+    data[k] = out
+    data[k + 1] = out
+    data[k + 2] = out
+  }
+}
+
+/**
  * Poles HD untuk mode "Dokumen Asli":
  * 1) Koreksi white-balance & kontras halus (hilangkan bias kekuningan/kusam lampu ruangan tanpa merusak warna asli).
  * 2) Penajaman mikro pada luminans saja agar huruf kecil tajam HD tanpa color fringing.
@@ -2252,6 +2360,8 @@ export function warpAndEnhanceDocument(
 
   if (mode === 'sharpen') {
     applyPhotoHdSharpen(outData, dstW, dstH)
+  } else if (mode === 'bw') {
+    applyBwHdScan(outData, dstW, dstH)
   } else if (mode === 'ocr') {
     applyCamScannerFilter(outData, dstW, dstH, 'bw')
     applyUnsharpMask(outData, dstW, dstH, 0.55)
