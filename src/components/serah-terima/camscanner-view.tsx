@@ -31,7 +31,11 @@ import {
   warpAndEnhanceDocument,
 } from '@/lib/camscanner'
 import { bacaGambarOcrDiBrowser } from '@/lib/baca-pdf-browser'
-import { ensureOpenCvLoaded } from '@/lib/opencv-document'
+import {
+  detectDocumentWithAI,
+  ensureDocAlignerLoaded,
+  isDocAlignerReady,
+} from '@/lib/docaligner-ai'
 
 export type HasilOcrKamera = Awaited<ReturnType<typeof bacaGambarOcrDiBrowser>>
 
@@ -187,9 +191,9 @@ export function CamScannerView({
 
   const trackerRef = useRef(new QuadTracker())
 
-  // Muat OpenCV.js WASM di latar belakang begitu kamera dokumen dibuka (non-blocking, di-cache browser)
+  // Muat model AI DocAligner (ONNX WASM, 4.6 MB, di-cache browser) di latar belakang begitu kamera dibuka
   useEffect(() => {
-    void ensureOpenCvLoaded()
+    void ensureDocAlignerLoaded()
   }, [])
   const stableAutoRef = useRef(0)
   const draggingCornerRef = useRef<number | null>(null)
@@ -308,16 +312,22 @@ export function CamScannerView({
       // Beri kesempatan browser menggambar frame pertama
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)))
 
-      // Deteksi ulang tepi pada foto resolusi tinggi (560×720) agar dokumen jauh tetap ter-crop presisi
+      // Deteksi ulang 4 sudut dokumen pada foto resolusi tinggi memakai AI DocAligner (utama)
+      // dengan fallback detektor klasik bila model AI masih selesai dimuat.
       let finalQuad: NormalizedQuad = snapshotQuad ?? FULL_QUAD
       try {
-        const still = detectDocumentQuad(canvas, {
-          lenient: true,
-          lowLight: torchOnRef.current,
-          zoomed: zoomStateRef.current.zoomLevel > 1.05,
-        })
-        if (still.quad && still.confidence >= 0.28) {
-          finalQuad = still.quad
+        const aiStill = isDocAlignerReady() ? await detectDocumentWithAI(canvas) : null
+        if (aiStill?.quad && aiStill.confidence >= 0.34) {
+          finalQuad = aiStill.quad
+        } else {
+          const still = detectDocumentQuad(canvas, {
+            lenient: true,
+            lowLight: torchOnRef.current,
+            zoomed: zoomStateRef.current.zoomLevel > 1.05,
+          })
+          if (still.quad && still.confidence >= 0.28) {
+            finalQuad = still.quad
+          }
         }
       } catch {
         // Fallback aman ke quad live / seluruh frame
@@ -393,7 +403,7 @@ export function CamScannerView({
     tracker.reset()
     stableAutoRef.current = 0
 
-    const tick = () => {
+    const tick = async () => {
       if (!active) return
       const video = videoRef.current
       if (video && video.readyState >= 2 && video.videoWidth > 0) {
@@ -402,18 +412,23 @@ export function CamScannerView({
           video.srcObject = streamRef.current
           video.play().catch(() => {})
         }
-        const res = detectDocumentQuad(video, {
-          lowLight: torchOnRef.current,
-          zoomed: zoomStateRef.current.zoomLevel > 1.05,
-          cropZoom: zoomStateRef.current.digitalZoom,
-        })
+        const res = isDocAlignerReady()
+          ? await detectDocumentWithAI(video, {
+              cropZoom: zoomStateRef.current.digitalZoom,
+            })
+          : detectDocumentQuad(video, {
+              lowLight: torchOnRef.current,
+              zoomed: zoomStateRef.current.zoomLevel > 1.05,
+              cropZoom: zoomStateRef.current.digitalZoom,
+            })
+        if (!active) return
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
         setIsLocked(tracked.isLocked)
         setLockProgress(tracked.progress)
         setQuadArea(tracked.areaRatio)
 
-        // Auto-capture seperti CamScanner: dokumen cukup besar + terkunci stabil ±0,8 detik
+        // Auto-capture seperti CamScanner: dokumen cukup besar + terkunci stabil
         if (
           autoCaptureRef.current &&
           tracked.isLocked &&
@@ -433,10 +448,16 @@ export function CamScannerView({
           setAutoProgress(0)
         }
       }
-      timerId = window.setTimeout(tick, 140)
+      if (active) {
+        timerId = window.setTimeout(() => {
+          void tick()
+        }, 70)
+      }
     }
 
-    timerId = window.setTimeout(tick, 100)
+    timerId = window.setTimeout(() => {
+      void tick()
+    }, 100)
     return () => {
       active = false
       if (timerId !== null) window.clearTimeout(timerId)

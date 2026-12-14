@@ -23,6 +23,7 @@
     "lucide-react": "^1.67.0",
     "next": "16.4.6",
     "nodemailer": "^10.5.0",
+    "onnxruntime-web": "^1.31.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "5.5.207",
     "qrcode": "^1.5.4",
