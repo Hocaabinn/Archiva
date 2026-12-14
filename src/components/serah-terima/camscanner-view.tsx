@@ -310,7 +310,7 @@ export function CamScannerView({
           lowLight: torchOnRef.current,
           zoomed: zoomStateRef.current.zoomLevel > 1.05,
         })
-        if (still.quad && still.confidence >= 0.36) {
+        if (still.quad && still.confidence >= 0.28) {
           finalQuad = still.quad
         }
       } catch {

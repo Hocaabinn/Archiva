@@ -1094,9 +1094,9 @@ function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number, lowLi
   sats.sort((a, b) => a - b)
   const bright = grays[Math.min(grays.length - 1, Math.floor(grays.length * 0.7))]
   const medianSat = sats[Math.floor(sats.length / 2)]
-  // Saat senter nyala / ruangan gelap, lampu LED bisa sedikit hangat & ada hotspot di tengah
-  const maxSat = lowLight ? 62 : 48
-  const minBrightRatio = lowLight ? 0.34 : 0.5
+  // Saat senter nyala / ruangan gelap / lampu ruangan hangat, toleransi saturasi lebih longgar
+  const maxSat = lowLight ? 72 : 62
+  const minBrightRatio = lowLight ? 0.3 : 0.42
   const satScore = medianSat <= maxSat ? 1 : Math.max(0, 1 - (medianSat - maxSat) / 55)
   const brightScore = Math.max(
     0,
@@ -1160,18 +1160,18 @@ function documentContentScore(
   const p75Gray = sortedGray[Math.min(total - 1, Math.floor(total * 0.75))]
   const medianSat = sortedSat[Math.floor(total * 0.5)]
 
-  // 1. Tolak benda gelap & benda berwarna pekat (di mode redup/senter beri ruang bagi tepi redup & LED hangat)
-  const minPaperBright = lowLight ? (lenient ? 56 : 66) : lenient ? 92 : 108
-  const maxPaperSat = lowLight ? 62 : lenient ? 56 : 46
+  // 1. Tolak benda gelap & benda berwarna pekat (beri ruang untuk lampu ruangan hangat & bayangan HP)
+  const minPaperBright = lowLight ? (lenient ? 52 : 62) : lenient ? 82 : 96
+  const maxPaperSat = lowLight ? 76 : lenient ? 74 : 64
   if (p75Gray < minPaperBright) return 0
   if (medianSat > maxPaperSat) return 0
 
   // 2. Hitung rasio piksel latar kertas terang-netral & piksel tinta/teks tajam
-  // Memakai acuan p75 PER BARIS supaya hotspot senter di tengah kertas tidak mengacaukan tepi atas/bawah
-  const globalPaperFloor = lowLight ? Math.max(48, p75Gray * 0.45) : Math.max(85, p75Gray * 0.72)
-  const inkDelta = lowLight ? 15 : lenient ? 18 : 22
-  const edgeJump = lowLight ? 10 : lenient ? 12 : 15
-  const maxPixelSat = lowLight ? 68 : lenient ? 62 : 52
+  // Memakai acuan p75 PER BARIS supaya hotspot senter / bayangan miring tidak mengacaukan tepi kertas
+  const globalPaperFloor = lowLight ? Math.max(46, p75Gray * 0.42) : Math.max(72, p75Gray * 0.62)
+  const inkDelta = lowLight ? 14 : lenient ? 16 : 20
+  const edgeJump = lowLight ? 9 : lenient ? 11 : 13
+  const maxPixelSat = lowLight ? 80 : lenient ? 80 : 72
   let paperCount = 0
   let inkCount = 0
   let textRows = 0
@@ -1218,17 +1218,83 @@ function documentContentScore(
   const paperRatio = paperCount / total
   const inkRatio = inkCount / total
 
-  // Harus didominasi permukaan kertas terang netral
-  if (paperRatio < (lowLight ? 0.34 : lenient ? 0.36 : 0.46)) return 0
+  // Harus didominasi permukaan kertas terang netral (minimal >= 52% agar kotak meja+kertas ditolak)
+  if (paperRatio < (lowLight ? 0.36 : lenient ? 0.44 : 0.54)) return 0
   // Harus ada isi teks/garis cetak (tolak tembok polos, keramik polos, meja kosong)
   const minInk = lowLight || lenient ? 0.004 : 0.008
   const maxInk = lenient ? 0.55 : 0.48
   const minTextRows = lowLight || lenient ? 1 : 2
   if (inkRatio < minInk || inkRatio > maxInk || textRows < minTextRows) return 0
 
+  // Cek kemurnian 4 sisi pinggir (kiri, kanan, atas, bawah) terhadap pusat kertas:
+  // Jika kotak ikut melebar keluar ke meja/lantai/objek sekitar, strip pinggirnya memiliki
+  // whiteness (v - 2.2*chroma) jauh lebih rendah & saturasi lebih tinggi dibanding pusat kertas.
+  const centerWhites: number[] = []
+  const centerSats: number[] = []
+  for (let ry = 0; ry < 4; ry++) {
+    const gy = 0.3 + (0.4 * ry) / 3
+    for (let rx = 0; rx < 4; rx++) {
+      const gx = 0.3 + (0.4 * rx) / 3
+      const px = Math.round(
+        (1 - gy) * ((1 - gx) * q[0].x + gx * q[1].x) + gy * ((1 - gx) * q[3].x + gx * q[2].x)
+      )
+      const py = Math.round(
+        (1 - gy) * ((1 - gx) * q[0].y + gx * q[1].y) + gy * ((1 - gx) * q[3].y + gx * q[2].y)
+      )
+      if (px < 0 || px >= w || py < 0 || py >= h) continue
+      const idx = py * w + px
+      centerWhites.push(st.whiteBlur[idx])
+      centerSats.push(st.sat[idx])
+    }
+  }
+  centerWhites.sort((a, b) => a - b)
+  centerSats.sort((a, b) => a - b)
+  const centerWhiteRef =
+    centerWhites.length > 0 ? centerWhites[Math.floor(centerWhites.length * 0.7)] : 120
+  const centerSatRef =
+    centerSats.length > 0 ? centerSats[Math.floor(centerSats.length * 0.5)] : 25
+  const stripMinWhite = lowLight ? centerWhiteRef * 0.52 : centerWhiteRef * 0.72
+  const stripMaxSat = Math.min(maxPixelSat, Math.max(44, centerSatRef + (lowLight ? 28 : 20)))
+
+  const stripPaperRatio = (gx0: number, gx1: number, gy0: number, gy1: number): number => {
+    let ok = 0
+    let cnt = 0
+    for (let ry = 0; ry < 4; ry++) {
+      const gy = gy0 + ((gy1 - gy0) * ry) / 3
+      for (let rx = 0; rx < 4; rx++) {
+        const gx = gx0 + ((gx1 - gx0) * rx) / 3
+        const px = Math.round(
+          (1 - gy) * ((1 - gx) * q[0].x + gx * q[1].x) + gy * ((1 - gx) * q[3].x + gx * q[2].x)
+        )
+        const py = Math.round(
+          (1 - gy) * ((1 - gx) * q[0].y + gx * q[1].y) + gy * ((1 - gx) * q[3].y + gx * q[2].y)
+        )
+        if (px < 0 || px >= w || py < 0 || py >= h) continue
+        const idx = py * w + px
+        cnt++
+        if (
+          st.rawGray[idx] >= globalPaperFloor &&
+          st.whiteBlur[idx] >= stripMinWhite &&
+          st.sat[idx] <= stripMaxSat
+        ) {
+          ok++
+        }
+      }
+    }
+    return cnt > 0 ? ok / cnt : 1
+  }
+  const stripScores = [
+    stripPaperRatio(0.05, 0.14, 0.2, 0.8), // kiri
+    stripPaperRatio(0.86, 0.95, 0.2, 0.8), // kanan
+    stripPaperRatio(0.2, 0.8, 0.05, 0.14), // atas
+    stripPaperRatio(0.2, 0.8, 0.86, 0.95), // bawah
+  ]
+  const weakStrips = stripScores.filter((sr) => sr < (lowLight ? 0.38 : 0.5)).length
+  if (weakStrips >= 1) return 0
+
   const rowScore = Math.min(1, textRows / 7)
-  const bgScore = Math.min(1, (paperRatio - 0.32) / 0.48)
-  return 0.45 + 0.35 * rowScore + 0.2 * bgScore
+  const bgScore = Math.min(1, (paperRatio - 0.35) / 0.5)
+  return 0.45 + 0.32 * rowScore + 0.23 * bgScore
 }
 
 function scoreQuad(
@@ -1240,7 +1306,7 @@ function scoreQuad(
   lenient: boolean,
   lowLight = false,
   zoomed = false
-): { score: number; areaRatio: number } | null {
+): { score: number; areaRatio: number; avgContrast: number; paper: number } | null {
   if (!isConvexQuad(ordered)) return null
   const areaRatio = polygonArea(ordered) / (w * h)
   // Saat kamera di-zoom, dokumen bisa memenuhi hampir seluruh layar (hingga 99.4%)
@@ -1249,19 +1315,19 @@ function scoreQuad(
   let anglePenalty = 0
   for (let i = 0; i < 4; i++) {
     const a = angleDeg(ordered[(i + 3) % 4], ordered[i], ordered[(i + 1) % 4])
-    // Tolak bentuk jajar genjang miring tajam / poligon lancip (sudut harus mendekati 90°)
-    if (a < 68 || a > 112) return null
-    anglePenalty += Math.abs(90 - a) / 22
+    // Izinkan perspektif wajar (54°–126°) sebelum dirapikan oleh regularizeToRectangle
+    if (a < 54 || a > 126) return null
+    anglePenalty += Math.abs(90 - a) / 36
   }
 
   const sides = [0, 1, 2, 3].map((i) => dist(ordered[i], ordered[(i + 1) % 4]))
   const minSide = Math.min(...sides)
   const maxSide = Math.max(...sides)
   if (minSide < Math.min(w, h) * (lenient ? 0.08 : 0.11) || maxSide / minSide > 3.2) return null
-  // Sisi berhadapan harus proporsional layaknya persegi / persegi panjang (tolak trapesium pincang)
+  // Sisi berhadapan wajar (izinkan perspektif sedang, tapi tolak trapesium ekstrem)
   const oppHoriz = Math.max(sides[0], sides[2]) / Math.max(1, Math.min(sides[0], sides[2]))
   const oppVert = Math.max(sides[1], sides[3]) / Math.max(1, Math.min(sides[1], sides[3]))
-  if (oppHoriz > 1.34 || oppVert > 1.34) return null
+  if (oppHoriz > 1.65 || oppVert > 1.65) return null
 
   const center: Point2D = {
     x: (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) * 0.25,
@@ -1291,15 +1357,16 @@ function scoreQuad(
   if (lenient || zoomed ? minSup < 0.18 || avgSup < 0.34 : minSup < 0.24 || avgSup < 0.44) return null
   // Izinkan maks 1 sisi berbayangan pekat; bila >=2 sisi tanpa kontras (kotak tabel di dalam kertas), tolak
   if (weakContrastSides >= 2) return null
-  // Saat tidak di-zoom, tolak quad sebesar frame penuh; saat di-zoom, dokumen memang bisa mengisi penuh frame
+  // Saat tidak di-zoom, hanya tolak quad yang benar-benar memenuhi seluruh frame (>= 94% + >= 3 sisi menempel tepi).
+  // Dokumen close-up (mis. 70-92% frame, 3 sisi dekat tepi) tetap diterima karena berisi teks dokumen!
   if (!zoomed) {
-    if (neutralSides >= 3) return null
-    if (neutralSides >= 2 && areaRatio > 0.9) return null
+    if (neutralSides >= 3 && areaRatio > 0.94) return null
+    if (neutralSides >= 4 && areaRatio > 0.9) return null
   }
-  if (avgContrast < (lenient || zoomed ? 0.2 : 0.27)) return null
+  if (avgContrast < (lenient || zoomed ? 0.18 : 0.24)) return null
 
   const paper = paperLikeness(ordered, st, w, h, lowLight)
-  if (paper < (lowLight ? 0.26 : lenient ? 0.3 : 0.45)) return null
+  if (paper < (lowLight ? 0.22 : lenient ? 0.24 : 0.34)) return null
 
   const docContent = documentContentScore(ordered, st, w, h, lenient, lowLight)
   if (docContent <= 0) return null
@@ -1334,18 +1401,20 @@ function scoreQuad(
       frameSides++
     }
   }
-  const framePenalty = zoomed ? frameSides * 0.02 : frameSides * 0.13
+  const framePenalty = zoomed ? frameSides * 0.02 : frameSides * 0.16
+  // Prioritaskan ketepatan tepi (avgSup + avgContrast + minSup) dan isi kertas murni,
+  // BUKAN luas besar semata (agar kotak meja+kertas tidak mengalahkan kotak kertas pas).
   const score =
-    avgSup * 0.2 +
-    avgContrast * 0.18 +
-    minSup * 0.07 +
-    rectScore * 0.09 +
-    areaScore * 0.2 +
-    paper * 0.08 +
-    docContent * 0.12 +
-    aspectScore * 0.06 -
+    avgSup * 0.26 +
+    avgContrast * 0.26 +
+    minSup * 0.11 +
+    rectScore * 0.07 +
+    areaScore * 0.05 +
+    paper * 0.1 +
+    docContent * 0.11 +
+    aspectScore * 0.04 -
     framePenalty
-  return { score, areaRatio }
+  return { score, areaRatio, avgContrast, paper }
 }
 
 /**
@@ -1447,9 +1516,12 @@ export function detectDocumentQuad(
     hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * (lenient ? 0.018 : 0.028)))
   }
 
-  // Kandidat B: area putih netral hasil Otsu & persentil atas.
+  // Kandidat B: area putih netral hasil Otsu & beberapa persentil atas
+  // (membantu saat kertas putih hanya 12-25% dari meja luas yang agak terang).
   addMaskCandidates(whiteBlur, otsuThreshold(whiteBlur), true)
   addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.58), true)
+  addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.74), true)
+  addMaskCandidates(whiteBlur, percentileThreshold(whiteBlur, 0.84), true)
 
   // Kandidat C (khusus ruangan gelap / senter menyala):
   // Saat senter menyala di ruang gelap, latar sekitar gelap pekat sementara kertas terang
@@ -1521,6 +1593,8 @@ export function detectDocumentQuad(
     pts: Point2D[]
     score: number
     areaRatio: number
+    avgContrast: number
+    paper: number
   }
   const candidates: Candidate[] = []
   const seen = new Set<string>()
@@ -1529,16 +1603,29 @@ export function detectDocumentQuad(
     if (seen.has(key)) return
     seen.add(key)
     const res = scoreQuad(ordered, dilated, w, h, stats, lenient, lowLight, zoomed)
-    if (res) candidates.push({ pts: ordered, score: res.score, areaRatio: res.areaRatio })
+    if (res) {
+      candidates.push({
+        pts: ordered,
+        score: res.score,
+        areaRatio: res.areaRatio,
+        avgContrast: res.avgContrast,
+        paper: res.paper,
+      })
+    }
   }
 
-  // Hull terbesar dulu, batasi jumlahnya agar deteksi live tetap ringan
-  hulls.sort((a, b) => polygonArea(b) - polygonArea(a))
-  for (const hull of hulls.slice(0, 28)) {
+  // Hull terbesar dulu (saring hull yang memenuhi >98% layar bila tidak zoom agar meja tidak menggeser kertas)
+  const filteredHulls = zoomed
+    ? hulls
+    : hulls.filter((hull) => polygonArea(hull) < w * h * 0.96)
+  filteredHulls.sort((a, b) => polygonArea(b) - polygonArea(a))
+  for (const hull of filteredHulls.slice(0, 48)) {
     const q = maxAreaQuadFromHull(hull)
     if (!q) continue
     const ordered = orderQuadPoints(q)
     consider(ordered)
+    // Juga uji versi persegi panjang rapi-nya (mencegah hull miring/berbayang ditolak sebelum dirapikan)
+    consider(regularizeToRectangle(ordered, w, h))
     // Ekspansi keluar: bila yang terdeteksi kotak tabel di dalam formulir,
     // kertas penuhnya ada di luar kotak itu. Coba perbesar dari pusat.
     const cx = (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) / 4
@@ -1577,7 +1664,9 @@ export function detectDocumentQuad(
       // kemungkinan tabel/kolom di dalam kertas, tekan skornya.
       if (
         other.areaRatio >= cand.areaRatio * 1.3 &&
-        other.score >= cand.score - 0.15 &&
+        other.score >= cand.score - 0.1 &&
+        other.paper >= cand.paper - 0.05 &&
+        other.avgContrast >= cand.avgContrast - 0.05 &&
         pointInQuad(center, other.pts)
       ) {
         cand.score *= 0.55
