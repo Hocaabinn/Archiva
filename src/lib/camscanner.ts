@@ -16,12 +16,11 @@ export interface Point2D {
 export type NormalizedQuad = [Point2D, Point2D, Point2D, Point2D]
 
 /**
- * Mode hasil yang dipilih pengguna:
- * - 'original': warna asli dokumen, diluruskan + dipoles HD
- * - 'sharpen' : penajaman foto warna Ultra-HD (bayangan diratakan lembut, warna & huruf super tajam)
- * - 'bw'      : hitam putih HD (kertas putih bersih + teks hitam tegas halus anti-aliased seperti hasil scan 600 DPI)
+ * Mode hasil yang dipilih pengguna (2 mode):
+ * - 'original': warna asli dokumen, diluruskan + dipoles jernih HD
+ * - 'sharpen' : Magic Print Ultra-HD (kertas putih bersih siap print + teks hitam/warna super tajam & halus anti-burik)
  */
-export type ScanEnhanceMode = 'original' | 'sharpen' | 'bw'
+export type ScanEnhanceMode = 'original' | 'sharpen'
 /** Mode internal; 'ocr' = hitam-putih kontras tinggi khusus untuk pembacaan teks (tidak tampil di UI) */
 type WarpMode = ScanEnhanceMode | 'ocr'
 
@@ -995,8 +994,8 @@ function documentContentScore(
   lenient: boolean,
   lowLight = false
 ): number {
-  const ROWS = 22
-  const COLS = 18
+  const ROWS = 26
+  const COLS = 22
   const rawVals = new Float32Array(ROWS * COLS)
   const satVals = new Uint8Array(ROWS * COLS)
   const xs = new Int16Array(ROWS * COLS)
@@ -1118,8 +1117,9 @@ function scoreQuad(
 ): { score: number; areaRatio: number } | null {
   if (!isConvexQuad(ordered)) return null
   const areaRatio = polygonArea(ordered) / (w * h)
-  // Tolak kotak kecil (mis. tabel / kolom di dalam formulir); dokumen minimal ~15% luas layar
-  if (areaRatio < (lenient ? 0.12 : 0.16) || areaRatio > 0.985) return null
+  // Izinkan dokumen yang difoto dari jauh (~3.5%–5% luas frame) tetap terdeteksi & di-zoom penuh siap print;
+  // kotak tabel di dalam kertas tetap tertolak oleh cek kontras luar-dalam (weakContrastSides) & containment.
+  if (areaRatio < (lenient ? 0.032 : 0.05) || areaRatio > 0.985) return null
 
   let anglePenalty = 0
   for (let i = 0; i < 4; i++) {
@@ -1131,7 +1131,7 @@ function scoreQuad(
   const sides = [0, 1, 2, 3].map((i) => dist(ordered[i], ordered[(i + 1) % 4]))
   const minSide = Math.min(...sides)
   const maxSide = Math.max(...sides)
-  if (minSide < Math.min(w, h) * (lenient ? 0.18 : 0.22) || maxSide / minSide > 3.2) return null
+  if (minSide < Math.min(w, h) * (lenient ? 0.08 : 0.11) || maxSide / minSide > 3.2) return null
 
   const center: Point2D = {
     x: (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) * 0.25,
@@ -1235,10 +1235,11 @@ export function detectDocumentQuad(
   if (!srcW || !srcH) return empty
   if (isVideo && (source as HTMLVideoElement).readyState < 2) return empty
 
-  // Batasi sisi terpanjang (bukan lebar tetap): video portrait 1080×1920
-  // sebelumnya jadi 320×569 (±3× piksel landscape) dan membebani iPhone
-  // sampai sentuhan tombol terasa tidak merespons.
-  const detectScale = Math.min(DETECT_WIDTH / Math.min(srcW, srcH), 400 / Math.max(srcW, srcH))
+  // Pada foto tangkapan (!isVideo), pakai resolusi deteksi lebih tinggi (560×720) agar dokumen
+  // yang difoto dari jauh tetap terbaca tajam tepi & baris tulisannya, lalu langsung di-crop dekat siap print.
+  const targetShort = isVideo ? 350 : 560
+  const targetLong = isVideo ? 460 : 720
+  const detectScale = Math.min(targetShort / Math.min(srcW, srcH), targetLong / Math.max(srcW, srcH))
   const w = Math.max(120, Math.round(srcW * detectScale))
   const h = Math.max(120, Math.round(srcH * detectScale))
   const ctx = getDetectContext(w, h)
@@ -1300,14 +1301,14 @@ export function detectDocumentQuad(
   const dilated = dilate3(edges, w, h)
 
   // Kandidat A: kontur dari peta tepi (kertas dengan tepi jelas, termasuk di atas meja bermotif)
-  const minBox = lenient ? 0.12 : 0.15
-  const hulls = componentHulls(dilated, w, h, w * minBox, h * minBox, Math.min(w, h) * 0.4)
+  const minBox = lenient ? 0.07 : 0.1
+  const hulls = componentHulls(dilated, w, h, w * minBox, h * minBox, Math.min(w, h) * 0.3)
 
   const addMaskCandidates = (src: Float32Array, thresh: number, useOpening: boolean) => {
     const mask = new Uint8Array(n)
     for (let i = 0; i < n; i++) if (src[i] > thresh) mask[i] = 1
     const clean = useOpening ? dilate3(erode3(mask, w, h), w, h) : mask
-    hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * 0.04))
+    hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * (lenient ? 0.018 : 0.028)))
   }
 
   // Kandidat B: area putih netral hasil Otsu & persentil atas.
@@ -1599,14 +1600,15 @@ function computeInverseHomography(
   return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1]
 }
 
-/** Bobot interpolasi Catmull-Rom untuk 4 piksel tetangga pada pecahan t (0..1). */
+/** Bobot interpolasi Bicubic tajam (a = -0.65) untuk 4 piksel tetangga pada pecahan t (0..1). */
 function cubicWeights(t: number, out: Float32Array): void {
+  const a = -0.65
   const t2 = t * t
   const t3 = t2 * t
-  out[0] = -0.5 * t3 + t2 - 0.5 * t
-  out[1] = 1.5 * t3 - 2.5 * t2 + 1
-  out[2] = -1.5 * t3 + 2 * t2 + 0.5 * t
-  out[3] = 0.5 * t3 - 0.5 * t2
+  out[0] = a * t3 - 2 * a * t2 + a * t
+  out[1] = (a + 2) * t3 - (a + 3) * t2 + 1
+  out[2] = -(a + 2) * t3 + (2 * a + 3) * t2 - a * t
+  out[3] = -a * t3 + a * t2
 }
 
 /** Box blur terpisah (horizontal + vertikal) radius r pada kanal tunggal. */
@@ -1642,23 +1644,22 @@ function boxBlurChannel(
 }
 
 /**
- * Penajam foto Ultra-HD untuk mode "Pertajam" (BUKAN efek hitam-putih fotokopi):
- * 1) Meratakan pencahayaan & menghilangkan bayangan / bias lampu secara lembut (warna asli kertas,
- *    stempel, logo, dan foto tetap utuh & natural, tanpa merusak anti-aliasing huruf).
- * 2) Penajaman fotografi multi-skala berbasis luminans dengan pembatas halo (edge-aware clamp)
- *    sehingga huruf kecil tampak super tajam, halus, dan jernih seperti foto kamera resolusi tinggi.
- * Memakai maksimal 3 buffer Float32 agar hemat memori & stabil di iPhone/Android hingga 3072 px.
+ * Mode "Pertajam" — Magic Print Ultra-HD (gaya CamScanner Magic Color HD, siap print & anti-burik):
+ * 1) Dilasi 3×3 + 3-pass blur pada peta kertas per kanal RGB: huruf tebal/tabel tidak menurunkan
+ *    estimasi putih kertas → latar kertas menjadi PUTIH BERSIH RATA (#FFFFFF) bebas bayangan & kuning.
+ * 2) Kurva Hermite halus (smoothstep, BUKAN threshold patah) menjaga anti-aliasing tepi huruf 256 level
+ *    sehingga teks hitam super tajam & mulus seperti cetakan laser 600 DPI (tidak gerigi/burik),
+ *    sementara warna stempel, tanda tangan pena biru, & logo berwarna tetap hidup & tajam.
+ * 3) Penajaman luminans 2 skala bebas halo (maks 3 buffer Float32 agar ringan di iOS/Android).
  */
-function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): void {
+function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void {
   const n = w * h
-
-  // 1) Normalisasi pencahayaan lokal yang LEMBUT (hilangkan bayangan & bias kuning tanpa efek B&W keras)
-  const scale = 12
+  const scale = 14
   const bw = Math.max(8, Math.ceil(w / scale))
   const bh = Math.max(8, Math.ceil(h / scale))
-  const bgR = new Float32Array(bw * bh)
-  const bgG = new Float32Array(bw * bh)
-  const bgB = new Float32Array(bw * bh)
+  const rawR = new Float32Array(bw * bh)
+  const rawG = new Float32Array(bw * bh)
+  const rawB = new Float32Array(bw * bh)
 
   for (let by = 0; by < bh; by++) {
     const sy0 = by * scale
@@ -1678,17 +1679,33 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
         }
       }
       const bi = by * bw + bx
-      bgR[bi] = maxR
-      bgG[bi] = maxG
-      bgB[bi] = maxB
+      rawR[bi] = maxR
+      rawG[bi] = maxG
+      rawB[bi] = maxB
     }
   }
 
-  const smoothGrid = (grid: Float32Array) => {
+  // Dilasi maksimum 3×3 diikuti 3-pass penghalusan agar garis tabel tebal tidak menimbulkan halo abu-abu
+  const dilateAndSmooth = (srcGrid: Float32Array): Float32Array => {
+    const dil = new Float32Array(bw * bh)
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        let m = 0
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = Math.max(0, Math.min(bh - 1, y + dy))
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = Math.max(0, Math.min(bw - 1, x + dx))
+            const v = srcGrid[yy * bw + xx]
+            if (v > m) m = v
+          }
+        }
+        dil[y * bw + x] = m
+      }
+    }
     const tmpG = new Float32Array(bw * bh)
-    for (let pass = 0; pass < 2; pass++) {
-      const src = pass === 0 ? grid : tmpG
-      const dst = pass === 0 ? tmpG : grid
+    for (let pass = 0; pass < 3; pass++) {
+      const s = pass % 2 === 0 ? dil : tmpG
+      const d = pass % 2 === 0 ? tmpG : dil
       for (let y = 0; y < bh; y++) {
         for (let x = 0; x < bw; x++) {
           let sum = 0
@@ -1697,18 +1714,20 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
             const yy = Math.max(0, Math.min(bh - 1, y + dy))
             for (let dx = -2; dx <= 2; dx++) {
               const xx = Math.max(0, Math.min(bw - 1, x + dx))
-              sum += src[yy * bw + xx]
+              sum += s[yy * bw + xx]
               cnt++
             }
           }
-          dst[y * bw + x] = sum / cnt
+          d[y * bw + x] = sum / cnt
         }
       }
     }
+    return tmpG
   }
-  smoothGrid(bgR)
-  smoothGrid(bgG)
-  smoothGrid(bgB)
+
+  const bgR = dilateAndSmooth(rawR)
+  const bgG = dilateAndSmooth(rawG)
+  const bgB = dilateAndSmooth(rawB)
 
   const sampleGrid = (
     grid: Float32Array,
@@ -1720,7 +1739,7 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
     wy: number
   ) =>
     Math.max(
-      70,
+      60,
       grid[by0 * bw + bx0] * (1 - wx) * (1 - wy) +
         grid[by0 * bw + bx1] * wx * (1 - wy) +
         grid[by1 * bw + bx0] * (1 - wx) * wy +
@@ -1728,8 +1747,6 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
     )
 
   const luma = new Float32Array(n)
-  // Campur 58% menuju pencahayaan rata + kontras S-curve halus: bayangan & kuning hilang, warna & tekstur foto tetap asli
-  const lightBlend = 0.58
   for (let y = 0; y < h; y++) {
     const fy = y / scale
     const by0 = Math.min(bh - 1, fy | 0)
@@ -1748,33 +1765,47 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
       const locB = sampleGrid(bgB, bx0, bx1, by0, by1, wx, wy)
 
       const idx = rowOffset + x * 4
-      const or = data[idx]
-      const og = data[idx + 1]
-      const ob = data[idx + 2]
+      // Normalisasi per kanal ke putih kertas (255) → kertas krem/kuning/berbayang menjadi putih bersih
+      let nr = Math.min(255, (data[idx] * 255) / locR)
+      let ng = Math.min(255, (data[idx + 1] * 255) / locG)
+      let nb = Math.min(255, (data[idx + 2] * 255) / locB)
 
-      // Batasi penguatan (gain maks 1.65) supaya noise gelap tidak ikut terangkat
-      const gR = Math.min(1.65, 246 / locR)
-      const gG = Math.min(1.65, 246 / locG)
-      const gB = Math.min(1.65, 246 / locB)
-
-      let nr = or + (or * gR - or) * lightBlend
-      let ng = og + (og * gG - og) * lightBlend
-      let nb = ob + (ob * gB - ob) * lightBlend
-
-      // S-curve kontras fotografi lembut + sedikit vibrance agar teks & stempel terlihat hidup & jernih
       const L = 0.299 * nr + 0.587 * ng + 0.114 * nb
-      const norm = Math.max(0, Math.min(1, L / 255))
-      const curved = norm + 0.08 * Math.sin(Math.PI * 2 * norm) * -1
-      const cDelta = curved * 255 - L
-      nr += cDelta
-      ng += cDelta
-      nb += cDelta
+      const maxC = Math.max(nr, ng, nb)
+      const minC = Math.min(nr, ng, nb)
+      const chroma = maxC - minC
 
-      const mean = (nr + ng + nb) / 3
-      const satBoost = 1.07
-      nr = mean + (nr - mean) * satBoost
-      ng = mean + (ng - mean) * satBoost
-      nb = mean + (nb - mean) * satBoost
+      if (L >= 234 && chroma < 26) {
+        // Kertas terang netral → putih bersih sempurna siap print
+        nr = 255
+        ng = 255
+        nb = 255
+      } else if (L > 196 && chroma < 30) {
+        // Transisi halus (smoothstep) menuju putih kertas agar tepi huruf tetap mulus anti-aliased (tidak burik)
+        const t = Math.min(1, (L - 196) / 38)
+        const s = t * t * (3 - 2 * t)
+        nr = nr + (255 - nr) * s
+        ng = ng + (255 - ng) * s
+        nb = nb + (255 - nb) * s
+      } else {
+        // Tinta teks, garis tabel, tanda tangan, atau stempel berwarna:
+        // Gelapkan luminans dengan kurva gamma halus (tanpa memotong anti-aliasing) & hidupkan warna
+        const normL = Math.max(0, Math.min(1, L / 234))
+        const targetL = Math.pow(normL, 1.48) * 234
+        const ratio = L > 1 ? targetL / L : 1
+        nr *= ratio
+        ng *= ratio
+        nb *= ratio
+
+        if (chroma >= 14) {
+          // Pertajam warna stempel / tanda tangan pena biru / kop berwarna
+          const mean = (nr + ng + nb) / 3
+          const satBoost = 1.28
+          nr = mean + (nr - mean) * satBoost
+          ng = mean + (ng - mean) * satBoost
+          nb = mean + (nb - mean) * satBoost
+        }
+      }
 
       const fr = nr < 0 ? 0 : nr > 255 ? 255 : nr
       const fg = ng < 0 ? 0 : ng > 255 ? 255 : ng
@@ -1786,16 +1817,15 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
     }
   }
 
-  // 2) Penajaman fotografi 2 skala pada luminans saja (halus, bebas halo, bebas gerigi B&W)
+  // Penajaman sub-piksel halus + anti-halo pada luminans (tepi huruf tajam mulus tanpa pecah/gerigi)
   const tmp = new Float32Array(n)
   const blur = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
-
-  // Pass 1: detail mikro (tepi huruf & garis tipis)
   for (let i = 0; i < n; i++) {
+    // Jangan menajamkan area kertas putih bersih agar bebas bintik
+    if (luma[i] >= 248) continue
     let fine = luma[i] - blur[i]
-    if (fine > -1.4 && fine < 1.4) fine = 0
-    // Clamp anti-halo agar pinggiran huruf tidak pecah putih/hitam
-    const d = Math.max(-38, Math.min(38, fine * 1.65))
+    if (fine > -1.2 && fine < 1.2) fine = 0
+    const d = Math.max(-28, Math.min(28, fine * 1.35))
     const k = i * 4
     const r = data[k] + d
     const g = data[k + 1] + d
@@ -1805,13 +1835,13 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
     data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
   }
 
-  // Pass 2: ketegasan struktur huruf (local clarity radius 3) memakai ulang buffer `blur`
-  const medRadius = Math.max(2, Math.round(Math.max(w, h) / 900))
+  const medRadius = Math.max(2, Math.round(Math.max(w, h) / 1000))
   boxBlurChannel(luma, w, h, medRadius, tmp, blur)
   for (let i = 0; i < n; i++) {
+    if (luma[i] >= 248) continue
     let med = luma[i] - blur[i]
-    if (med > -2.2 && med < 2.2) med = 0
-    const d = Math.max(-32, Math.min(32, med * 0.9))
+    if (med > -2 && med < 2) med = 0
+    const d = Math.max(-22, Math.min(22, med * 0.65))
     const k = i * 4
     const r = data[k] + d
     const g = data[k + 1] + d
@@ -1819,113 +1849,6 @@ function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): voi
     data[k] = r < 0 ? 0 : r > 255 ? 255 : r
     data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
     data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
-  }
-}
-
-/**
- * Mode "Hitam Putih" HD (seperti CamScanner B&W HD / hasil print laser 600 DPI):
- * 1) Normalisasi pencahayaan lokal menghapus seluruh bayangan sehingga latar kertas putih rata.
- * 2) Penajaman mikro pada luminans sebelum kurva B&W menjaga tepi huruf tetap halus (anti-aliased),
- *    tidak bergerigi atau pecah seperti fotokopi kasar.
- */
-function applyBwHdScan(data: Uint8ClampedArray, w: number, h: number): void {
-  const n = w * h
-  const scale = 12
-  const bw = Math.max(8, Math.ceil(w / scale))
-  const bh = Math.max(8, Math.ceil(h / scale))
-  const bg = new Float32Array(bw * bh)
-
-  // Estimasi kecerahan kertas lokal per blok 12x12
-  for (let by = 0; by < bh; by++) {
-    const sy0 = by * scale
-    const sy1 = Math.min(h - 1, sy0 + scale - 1)
-    for (let bx = 0; bx < bw; bx++) {
-      const sx0 = bx * scale
-      const sx1 = Math.min(w - 1, sx0 + scale - 1)
-      let blockMax = 0
-      for (let sy = sy0; sy <= sy1; sy += 2) {
-        for (let sx = sx0; sx <= sx1; sx += 2) {
-          const idx = (sy * w + sx) * 4
-          const v = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
-          if (v > blockMax) blockMax = v
-        }
-      }
-      bg[by * bw + bx] = blockMax
-    }
-  }
-
-  const tmpBg = new Float32Array(bw * bh)
-  for (let pass = 0; pass < 2; pass++) {
-    const src = pass === 0 ? bg : tmpBg
-    const dst = pass === 0 ? tmpBg : bg
-    for (let y = 0; y < bh; y++) {
-      for (let x = 0; x < bw; x++) {
-        let sum = 0
-        let cnt = 0
-        for (let dy = -2; dy <= 2; dy++) {
-          const yy = Math.max(0, Math.min(bh - 1, y + dy))
-          for (let dx = -2; dx <= 2; dx++) {
-            const xx = Math.max(0, Math.min(bw - 1, x + dx))
-            sum += src[yy * bw + xx]
-            cnt++
-          }
-        }
-        dst[y * bw + x] = sum / cnt
-      }
-    }
-  }
-
-  // Normalisasi luminans terhadap latar kertas lokal (menghilangkan bayangan total)
-  const luma = new Float32Array(n)
-  for (let y = 0; y < h; y++) {
-    const fy = y / scale
-    const by0 = Math.min(bh - 1, fy | 0)
-    const by1 = Math.min(bh - 1, by0 + 1)
-    const wy = fy - by0
-    const row = y * w
-    for (let x = 0; x < w; x++) {
-      const fx = x / scale
-      const bx0 = Math.min(bw - 1, fx | 0)
-      const bx1 = Math.min(bw - 1, bx0 + 1)
-      const wx = fx - bx0
-      const localPaper = Math.max(
-        55,
-        bg[by0 * bw + bx0] * (1 - wx) * (1 - wy) +
-          bg[by0 * bw + bx1] * wx * (1 - wy) +
-          bg[by1 * bw + bx0] * (1 - wx) * wy +
-          bg[by1 * bw + bx1] * wx * wy
-      )
-      const idx = (row + x) * 4
-      const v = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
-      const norm = (v * 252) / localPaper
-      luma[row + x] = norm > 255 ? 255 : norm
-    }
-  }
-
-  // Penajaman halus pada luminans (2 buffer saja) sebelum kurva B&W anti-aliased
-  const tmp = new Float32Array(n)
-  const blur = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
-  for (let i = 0; i < n; i++) {
-    let fine = luma[i] - blur[i]
-    if (fine > -1.5 && fine < 1.5) fine = 0
-    const sharp = Math.max(0, Math.min(255, luma[i] + Math.max(-40, Math.min(40, fine * 1.5))))
-
-    // Kurva smoothstep B&W anti-aliased: >=228 jadi putih bersih 255, <=128 jadi hitam tegas,
-    // rentang 128..228 tetap memiliki gradasi halus agar lekukan huruf tetap tajam & mulus
-    let out: number
-    if (sharp >= 228) {
-      out = 255
-    } else if (sharp <= 128) {
-      out = Math.max(0, sharp * 0.22)
-    } else {
-      const t = (sharp - 128) / 100
-      const smooth = t * t * (3 - 2 * t)
-      out = 28 + smooth * 227
-    }
-    const k = i * 4
-    data[k] = out
-    data[k + 1] = out
-    data[k + 2] = out
   }
 }
 
@@ -2237,10 +2160,10 @@ export function warpAndEnhanceDocument(
         { x: 1, y: 1 },
         { x: 0, y: 1 },
       ]
-  // Geser tiap sudut 0,6% ke arah pusat agar sisa tepi meja / bayangan tepi kertas tidak ikut
+  // Geser tiap sudut 1,2% ke arah pusat agar sisa tepi lantai/meja tidak ikut masuk ke tepi kertas
   const qcx = (safeQuad[0].x + safeQuad[1].x + safeQuad[2].x + safeQuad[3].x) / 4
   const qcy = (safeQuad[0].y + safeQuad[1].y + safeQuad[2].y + safeQuad[3].y) / 4
-  const INSET = 0.006
+  const INSET = 0.012
   const srcQuad = safeQuad.map((p) => ({
     x: (p.x + (qcx - p.x) * INSET) * sw,
     y: (p.y + (qcy - p.y) * INSET) * sh,
@@ -2251,20 +2174,19 @@ export function warpAndEnhanceDocument(
   const leftH = dist(srcQuad[0], srcQuad[3])
   const rightH = dist(srcQuad[1], srcQuad[2])
 
-  // Ukuran keluaran: sisi terpanjang dari foto, proporsi dari estimasi ukuran kertas asli
+  // Ukuran keluaran: selalu di-upscale ke ukuran dokumen A4 siap print (minimal 2200 px sisi panjang,
+  // hingga 3072 px) sehingga foto dari jauh sekalipun langsung tampil dekat, besar, dan tajam.
   const aspect = estimateTrueAspect(srcQuad, sw, sh)
   const longest = Math.max(topW, botW, leftH, rightH)
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  // Keluaran Ultra-HD maks 3072 px sisi panjang (hemat memori dengan 3 buffer)
-  // untuk Dokumen Asli maupun Pertajam agar teks kecil sangat jelas & halus.
   const useBicubic = true
   const MAX_DIM = mode === 'ocr' ? 2200 : 3072
   const MIN_LONG =
     mode === 'ocr'
-      ? Math.min(1800, Math.round(longest * 1.15))
-      : Math.min(2400, Math.round(longest * 1.4))
+      ? Math.min(1800, Math.round(longest * 1.5))
+      : Math.min(2400, Math.max(2000, Math.round(longest * 2.2)))
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut
@@ -2359,9 +2281,7 @@ export function warpAndEnhanceDocument(
   }
 
   if (mode === 'sharpen') {
-    applyPhotoHdSharpen(outData, dstW, dstH)
-  } else if (mode === 'bw') {
-    applyBwHdScan(outData, dstW, dstH)
+    applyMagicPrintHd(outData, dstW, dstH)
   } else if (mode === 'ocr') {
     applyCamScannerFilter(outData, dstW, dstH, 'bw')
     applyUnsharpMask(outData, dstW, dstH, 0.55)

@@ -321,18 +321,65 @@ export default function SerahTerimaPage() {
     }
   }, [isCameraActive, cameraMode])
 
-  // Kunci scroll halaman & dukung tombol Escape saat kamera full-screen terbuka
+  // Kunci scroll halaman, cegah pinch-zoom 2 jari browser (agar halaman tidak mengecil / muncul sela putih kiri-kanan di iOS & Android), & dukung Escape
   useEffect(() => {
     if (!isCameraActive) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const html = document.documentElement
+    const body = document.body
+    const prevBodyOverflow = body.style.overflow
+    const prevHtmlOverflow = html.style.overflow
+    const prevHtmlOverscroll = html.style.overscrollBehavior
+    const prevBodyOverscroll = body.style.overscrollBehavior
+    const prevHtmlBg = html.style.backgroundColor
+
+    body.style.overflow = 'hidden'
+    html.style.overflow = 'hidden'
+    html.style.overscrollBehavior = 'none'
+    body.style.overscrollBehavior = 'none'
+    html.style.backgroundColor = '#020617'
+
+    // Kunci meta viewport selama modal kamera aktif agar Android tidak memperkecil/memperbesar halaman web
+    const vpMeta = document.querySelector('meta[name="viewport"]')
+    const prevVpContent = vpMeta?.getAttribute('content') ?? null
+    if (vpMeta) {
+      vpMeta.setAttribute(
+        'content',
+        'width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no'
+      )
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') stopCamera()
     }
+    const blockMultiTouchPageZoom = (e: TouchEvent) => {
+      if (e.touches.length > 1) {
+        e.preventDefault()
+      }
+    }
+    const blockWebkitGesture = (e: Event) => {
+      e.preventDefault()
+    }
+
     window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('touchmove', blockMultiTouchPageZoom, { passive: false })
+    document.addEventListener('gesturestart', blockWebkitGesture, { passive: false })
+    document.addEventListener('gesturechange', blockWebkitGesture, { passive: false })
+    document.addEventListener('gestureend', blockWebkitGesture, { passive: false })
+
     return () => {
-      document.body.style.overflow = prevOverflow
+      body.style.overflow = prevBodyOverflow
+      html.style.overflow = prevHtmlOverflow
+      html.style.overscrollBehavior = prevHtmlOverscroll
+      body.style.overscrollBehavior = prevBodyOverscroll
+      html.style.backgroundColor = prevHtmlBg
+      if (vpMeta && prevVpContent !== null) {
+        vpMeta.setAttribute('content', prevVpContent)
+      }
       window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('touchmove', blockMultiTouchPageZoom)
+      document.removeEventListener('gesturestart', blockWebkitGesture)
+      document.removeEventListener('gesturechange', blockWebkitGesture)
+      document.removeEventListener('gestureend', blockWebkitGesture)
     }
   }, [isCameraActive])
 
@@ -831,7 +878,7 @@ export default function SerahTerimaPage() {
 
                 {/* Tampilan Kamera Full-Screen (Scan Barcode/QR vs CamScanner Dokumen) */}
                 {isCameraActive && (
-                  <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
+                  <div className="fixed inset-0 z-50 flex flex-col bg-black text-white touch-none overscroll-none select-none">
                     {/* Bar Atas Full-Screen: Switcher Mode + Tombol Tutup */}
                     <div className="flex items-center justify-between gap-2 bg-[#020617]/95 border-b border-white/10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shrink-0">
                       <div className="grid flex-1 max-w-xl grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs">

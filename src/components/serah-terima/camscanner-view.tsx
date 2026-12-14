@@ -107,6 +107,24 @@ export function CamScannerView({
   const [isProcessingWarp, setIsProcessingWarp] = useState(false)
   // true setelah pengguna menekan "Putar" → hentikan putar otomatis untuk foto ini
   const [manualRotated, setManualRotated] = useState(false)
+  // Zoom & geser pratinjau hasil scan (2 jari cubit hanya memperbesar gambar dokumen, bukan mengecilkan halaman web)
+  const [previewZoom, setPreviewZoom] = useState(1)
+  const [previewPan, setPreviewPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const pinchStateRef = useRef<{
+    startDist: number
+    startZoom: number
+    lastPanX: number
+    lastPanY: number
+    isPanning: boolean
+    lastTap: number
+  }>({
+    startDist: 0,
+    startZoom: 1,
+    lastPanX: 0,
+    lastPanY: 0,
+    isPanning: false,
+    lastTap: 0,
+  })
   // OCR latar belakang: mulai membaca teks begitu hasil scan tampil
   const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'done' | 'failed'>('idle')
   const ocrJobRef = useRef<Promise<HasilOcrKamera> | null>(null)
@@ -250,6 +268,8 @@ export function CamScannerView({
       setRawCaptureCanvas(canvas)
       setRawCaptureUrl(null)
       setPreviewResult(null)
+      setPreviewZoom(1)
+      setPreviewPan({ x: 0, y: 0 })
       setEditQuad(snapshotQuad ?? FULL_QUAD)
       setManualRotated(false)
       setIsAdjustingCorners(false)
@@ -438,6 +458,8 @@ export function CamScannerView({
     setRawCaptureCanvas(null)
     setRawCaptureUrl(null)
     setPreviewResult(null)
+    setPreviewZoom(1)
+    setPreviewPan({ x: 0, y: 0 })
     setIsAdjustingCorners(false)
     trackerRef.current.reset()
     stableAutoRef.current = 0
@@ -530,13 +552,13 @@ export function CamScannerView({
   // ============================================================================
   if (rawCaptureCanvas) {
     return (
-      <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2.5 p-3 sm:p-4 bg-[#020617]' : 'space-y-3'}>
+      <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2 p-2.5 sm:p-4 bg-[#020617] touch-none select-none' : 'space-y-3'}>
         <div
-          className={`rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-3 ${
+          className={`rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-2 sm:p-3 ${
             isFullscreen ? 'flex flex-1 min-h-0 flex-col' : ''
           }`}
         >
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/90">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/90 px-0.5">
             <span className="font-semibold flex items-center gap-1.5">
               {isAdjustingCorners ? (
                 <>
@@ -546,13 +568,7 @@ export function CamScannerView({
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" />
-                  Hasil Scan (
-                  {enhanceMode === 'sharpen'
-                    ? 'Pertajam'
-                    : enhanceMode === 'bw'
-                      ? 'Hitam Putih'
-                      : 'Dokumen Asli'}
-                  )
+                  Hasil Scan ({enhanceMode === 'sharpen' ? 'Pertajam' : 'Dokumen Asli'})
                   {ocrStatus !== 'idle' && (
                     <span
                       className={`ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
@@ -676,8 +692,69 @@ export function CamScannerView({
             </div>
           ) : (
             <div
-              className={`flex items-center justify-center overflow-hidden rounded-lg bg-black/60 p-2 ${
-                isFullscreen ? 'flex-1 min-h-0' : 'min-h-[240px] max-h-[360px]'
+              onTouchStart={(e) => {
+                if (e.touches.length === 2) {
+                  e.preventDefault()
+                  const dx = e.touches[0].clientX - e.touches[1].clientX
+                  const dy = e.touches[0].clientY - e.touches[1].clientY
+                  pinchStateRef.current.startDist = Math.hypot(dx, dy)
+                  pinchStateRef.current.startZoom = previewZoom
+                  pinchStateRef.current.isPanning = false
+                } else if (e.touches.length === 1) {
+                  const now = Date.now()
+                  if (now - pinchStateRef.current.lastTap < 280) {
+                    setPreviewZoom((z) => {
+                      const next = z > 1.05 ? 1 : 2
+                      if (next === 1) setPreviewPan({ x: 0, y: 0 })
+                      return next
+                    })
+                  }
+                  pinchStateRef.current.lastTap = now
+                  if (previewZoom > 1.02) {
+                    pinchStateRef.current.isPanning = true
+                    pinchStateRef.current.lastPanX = e.touches[0].clientX
+                    pinchStateRef.current.lastPanY = e.touches[0].clientY
+                  }
+                }
+              }}
+              onTouchMove={(e) => {
+                if (e.touches.length === 2 && pinchStateRef.current.startDist > 10) {
+                  e.preventDefault()
+                  const dx = e.touches[0].clientX - e.touches[1].clientX
+                  const dy = e.touches[0].clientY - e.touches[1].clientY
+                  const dist = Math.hypot(dx, dy)
+                  const nextZoom = Math.max(
+                    1,
+                    Math.min(4, (pinchStateRef.current.startZoom * dist) / pinchStateRef.current.startDist)
+                  )
+                  setPreviewZoom(nextZoom)
+                  if (nextZoom <= 1.02) setPreviewPan({ x: 0, y: 0 })
+                } else if (e.touches.length === 1 && pinchStateRef.current.isPanning && previewZoom > 1.02) {
+                  e.preventDefault()
+                  const dx = e.touches[0].clientX - pinchStateRef.current.lastPanX
+                  const dy = e.touches[0].clientY - pinchStateRef.current.lastPanY
+                  pinchStateRef.current.lastPanX = e.touches[0].clientX
+                  pinchStateRef.current.lastPanY = e.touches[0].clientY
+                  setPreviewPan((prev) => ({
+                    x: Math.max(-260, Math.min(260, prev.x + dx)),
+                    y: Math.max(-360, Math.min(360, prev.y + dy)),
+                  }))
+                }
+              }}
+              onTouchEnd={(e) => {
+                if (e.touches.length < 2) {
+                  pinchStateRef.current.startDist = 0
+                }
+                if (e.touches.length === 0) {
+                  pinchStateRef.current.isPanning = false
+                  if (previewZoom <= 1.02) {
+                    setPreviewZoom(1)
+                    setPreviewPan({ x: 0, y: 0 })
+                  }
+                }
+              }}
+              className={`relative flex items-center justify-center overflow-hidden rounded-lg bg-black/75 p-1 touch-none ${
+                isFullscreen ? 'flex-1 min-h-0' : 'min-h-[260px] max-h-[400px]'
               }`}
             >
               {isProcessingWarp || !previewResult ? (
@@ -686,20 +763,43 @@ export function CamScannerView({
                   <span>Meluruskan &amp; menjernihkan dokumen...</span>
                 </div>
               ) : (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={previewResult.dataUrl}
-                  alt="Hasil Scan"
-                  className={`${
-                    isFullscreen ? 'max-h-full max-w-full' : 'max-h-[340px] w-auto'
-                  } rounded border border-white/20 object-contain shadow-lg`}
-                />
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewResult.dataUrl}
+                    alt="Hasil Scan"
+                    draggable={false}
+                    style={
+                      previewZoom > 1.01
+                        ? {
+                            transform: `translate3d(${previewPan.x}px, ${previewPan.y}px, 0) scale(${previewZoom})`,
+                            transformOrigin: 'center center',
+                          }
+                        : undefined
+                    }
+                    className={`${
+                      isFullscreen ? 'h-full w-full' : 'max-h-[380px] w-auto'
+                    } rounded object-contain shadow-lg select-none`}
+                  />
+                  {previewZoom > 1.05 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewZoom(1)
+                        setPreviewPan({ x: 0, y: 0 })
+                      }}
+                      className="absolute bottom-2 right-2 rounded-full bg-black/75 border border-white/20 px-2.5 py-1 text-[10px] font-semibold text-white cursor-pointer"
+                    >
+                      {previewZoom.toFixed(1)}× (Reset)
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )}
         </div>
 
-        {/* Pilihan Filter */}
+        {/* Pilihan Filter (2 Mode: Dokumen Asli & Pertajam) */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#CBD7E3] bg-[#F8FAFC] px-3 py-2 text-xs">
           <span className="font-semibold text-[#1E3A5F]">Mode Hasil:</span>
           <div className="flex gap-1.5">
@@ -707,7 +807,6 @@ export function CamScannerView({
               [
                 { id: 'original', label: 'Dokumen Asli' },
                 { id: 'sharpen', label: 'Pertajam' },
-                { id: 'bw', label: 'Hitam Putih' },
               ] as const
             ).map((opt) => (
               <button
