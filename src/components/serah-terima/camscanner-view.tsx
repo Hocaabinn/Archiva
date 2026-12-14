@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import {
   Camera,
   Check,
+  Columns2,
   Crop,
   Flashlight,
   Focus,
@@ -22,6 +23,7 @@ import {
   ScanEnhanceMode,
   captureHighResCanvas,
   detectDocumentQuad,
+  quickWarpRawPreview,
   rotateCanvas90,
   setCameraTorch,
   setCameraZoom,
@@ -55,10 +57,10 @@ const DEFAULT_QUAD: NormalizedQuad = [
   { x: 0.08, y: 0.92 },
 ]
 
-/** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,8 detik) */
+/** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,5 detik) */
 const AUTO_CAPTURE_FRAMES = 4
-/** Luas minimum dokumen (relatif frame) agar auto-capture jalan */
-const AUTO_MIN_AREA = 0.2
+/** Luas minimum dokumen (relatif frame) agar objek jauh tetap auto-detect & auto-capture seperti CamScanner */
+const AUTO_MIN_AREA = 0.055
 
 const FULL_QUAD: NormalizedQuad = [
   { x: 0, y: 0 },
@@ -104,6 +106,11 @@ export function CamScannerView({
     canvas: HTMLCanvasElement
     dataUrl: string
   } | null>(null)
+  // Pratinjau cepat dokumen tegak sebelum dipertajam: dipakai untuk animasi Tahap-2
+  // (sapuan penjernih HD gaya CamScanner) & tombol "Bandingkan" (Sebelum vs Sesudah)
+  const [rawStraightUrl, setRawStraightUrl] = useState<string | null>(null)
+  const [isClarifyingSweep, setIsClarifyingSweep] = useState(false)
+  const [isComparing, setIsComparing] = useState(false)
   const [isProcessingWarp, setIsProcessingWarp] = useState(false)
   // true setelah pengguna menekan "Putar" → hentikan putar otomatis untuk foto ini
   const [manualRotated, setManualRotated] = useState(false)
@@ -268,22 +275,24 @@ export function CamScannerView({
       setRawCaptureCanvas(canvas)
       setRawCaptureUrl(null)
       setPreviewResult(null)
+      setRawStraightUrl(null)
+      setIsComparing(false)
       setPreviewZoom(1)
       setPreviewPan({ x: 0, y: 0 })
       setEditQuad(snapshotQuad ?? FULL_QUAD)
       setManualRotated(false)
       setIsAdjustingCorners(false)
       setIsProcessingWarp(true)
+      setIsClarifyingSweep(true)
 
-      // Beri kesempatan browser menggambar layar "Meluruskan dokumen"
-      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)))
+      // Beri kesempatan browser menggambar frame pertama
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)))
 
-      // Deteksi ulang tepi pada foto yang benar-benar diambil (lebih
-      // presisi dari frame live), mode longgar.
+      // Deteksi ulang tepi pada foto resolusi tinggi (560×720) agar dokumen jauh tetap ter-crop presisi
       let finalQuad: NormalizedQuad = snapshotQuad ?? FULL_QUAD
       try {
         const still = detectDocumentQuad(canvas, { lenient: true, lowLight: torchOnRef.current })
-        if (still.quad && still.confidence >= 0.38) {
+        if (still.quad && still.confidence >= 0.36) {
           finalQuad = still.quad
         }
       } catch {
@@ -291,7 +300,17 @@ export function CamScannerView({
       }
       setEditQuad(finalQuad)
 
-      await new Promise((r) => setTimeout(r, 10))
+      // Tahap 2 (gaya CamScanner): tampilkan SEGERA dokumen yang sudah ter-zoom dekat & tegak (< 25 ms),
+      // sambil garis sapuan penjernih memproses versi Ultra-HD 3200 px di belakangnya
+      const sweepStartedAt = Date.now()
+      try {
+        const fastRaw = quickWarpRawPreview(canvas, finalQuad, { autoOrient: true })
+        setRawStraightUrl(fastRaw)
+      } catch {
+        // Lanjut ke warp penuh jika pratinjau cepat gagal
+      }
+
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 25)))
       try {
         const warped = warpAndEnhanceDocument(canvas, finalQuad, enhanceMode)
         setPreviewResult(warped)
@@ -303,6 +322,14 @@ export function CamScannerView({
         setPreviewResult({ canvas, dataUrl: rawUrl })
       } finally {
         setIsProcessingWarp(false)
+        // Pastikan animasi sapuan penjernih tampil mulus ±550 ms seperti CamScanner
+        const elapsed = Date.now() - sweepStartedAt
+        const remain = Math.max(0, 560 - elapsed)
+        if (remain > 0) {
+          window.setTimeout(() => setIsClarifyingSweep(false), remain)
+        } else {
+          setIsClarifyingSweep(false)
+        }
       }
     } catch (err) {
       console.warn('Gagal menangkap foto dokumen:', err)
@@ -414,12 +441,19 @@ export function CamScannerView({
     setEditQuad(rotatedQuad)
     if (!isAdjustingCorners) {
       setIsProcessingWarp(true)
+      setIsClarifyingSweep(true)
       requestAnimationFrame(() => {
+        try {
+          setRawStraightUrl(quickWarpRawPreview(rotated, rotatedQuad, { autoOrient: false }))
+        } catch {
+          // ignore
+        }
         const warped = warpAndEnhanceDocument(rotated, rotatedQuad, enhanceMode, {
           autoOrient: false,
         })
         setPreviewResult(warped)
         setIsProcessingWarp(false)
+        window.setTimeout(() => setIsClarifyingSweep(false), 360)
         startBackgroundOcr(rotated, rotatedQuad, false)
       })
     }
@@ -429,12 +463,21 @@ export function CamScannerView({
     if (!rawCaptureCanvas) return
     setIsAdjustingCorners(false)
     setIsProcessingWarp(true)
+    setIsClarifyingSweep(true)
     requestAnimationFrame(() => {
+      try {
+        setRawStraightUrl(
+          quickWarpRawPreview(rawCaptureCanvas, editQuad, { autoOrient: !manualRotated })
+        )
+      } catch {
+        // ignore
+      }
       const warped = warpAndEnhanceDocument(rawCaptureCanvas, editQuad, enhanceMode, {
         autoOrient: !manualRotated,
       })
       setPreviewResult(warped)
       setIsProcessingWarp(false)
+      window.setTimeout(() => setIsClarifyingSweep(false), 420)
       startBackgroundOcr(rawCaptureCanvas, editQuad, !manualRotated)
     })
   }
@@ -444,12 +487,21 @@ export function CamScannerView({
     if (!rawCaptureCanvas) return
     setIsAdjustingCorners(false)
     setIsProcessingWarp(true)
+    setIsClarifyingSweep(true)
     requestAnimationFrame(() => {
+      try {
+        setRawStraightUrl(
+          quickWarpRawPreview(rawCaptureCanvas, FULL_QUAD, { autoOrient: !manualRotated })
+        )
+      } catch {
+        // ignore
+      }
       const warped = warpAndEnhanceDocument(rawCaptureCanvas, FULL_QUAD, enhanceMode, {
         autoOrient: !manualRotated,
       })
       setPreviewResult(warped)
       setIsProcessingWarp(false)
+      window.setTimeout(() => setIsClarifyingSweep(false), 420)
       startBackgroundOcr(rawCaptureCanvas, FULL_QUAD, !manualRotated)
     })
   }
@@ -458,6 +510,9 @@ export function CamScannerView({
     setRawCaptureCanvas(null)
     setRawCaptureUrl(null)
     setPreviewResult(null)
+    setRawStraightUrl(null)
+    setIsClarifyingSweep(false)
+    setIsComparing(false)
     setPreviewZoom(1)
     setPreviewPan({ x: 0, y: 0 })
     setIsAdjustingCorners(false)
@@ -598,6 +653,24 @@ export function CamScannerView({
             </span>
 
             <div className="flex items-center gap-1.5">
+              {!isAdjustingCorners && enhanceMode === 'sharpen' && rawStraightUrl && previewResult && !isClarifyingSweep && (
+                <button
+                  type="button"
+                  onPointerDown={() => setIsComparing(true)}
+                  onPointerUp={() => setIsComparing(false)}
+                  onPointerLeave={() => setIsComparing(false)}
+                  onPointerCancel={() => setIsComparing(false)}
+                  title="Tahan untuk membandingkan sebelum & sesudah dipertajam"
+                  className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer select-none ${
+                    isComparing
+                      ? 'bg-[#38BDF8] text-slate-950'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
+                >
+                  <Columns2 className="h-3 w-3" />
+                  Bandingkan
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleRotate90}
@@ -763,16 +836,33 @@ export function CamScannerView({
                 isFullscreen ? 'flex-1 min-h-0' : 'min-h-[260px] max-h-[400px]'
               }`}
             >
-              {isProcessingWarp || !previewResult ? (
+              {!previewResult && !rawStraightUrl ? (
                 <div className="flex flex-col items-center gap-2 py-10 text-xs text-white/80">
                   <Loader2 className="h-6 w-6 animate-spin text-[#38BDF8]" />
-                  <span>Meluruskan &amp; menjernihkan dokumen...</span>
+                  <span>Mendeteksi &amp; menarik dokumen ke dekat...</span>
                 </div>
               ) : (
-                <>
+                <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
+                  <style>{`
+                    @keyframes archivaScanSweep {
+                      0% { top: 0%; opacity: 0.95; }
+                      88% { top: 96%; opacity: 0.95; }
+                      100% { top: 100%; opacity: 0; }
+                    }
+                    @keyframes archivaDocZoomIn {
+                      0% { transform: scale(0.9); opacity: 0.72; }
+                      100% { transform: scale(1); opacity: 1; }
+                    }
+                  `}</style>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={previewResult.dataUrl}
+                    src={
+                      isComparing && rawStraightUrl
+                        ? rawStraightUrl
+                        : (isClarifyingSweep && !previewResult && rawStraightUrl)
+                          ? rawStraightUrl
+                          : (previewResult?.dataUrl ?? rawStraightUrl ?? '')
+                    }
                     alt="Hasil Scan"
                     draggable={false}
                     style={
@@ -781,12 +871,35 @@ export function CamScannerView({
                             transform: `translate3d(${previewPan.x}px, ${previewPan.y}px, 0) scale(${previewZoom})`,
                             transformOrigin: 'center center',
                           }
-                        : undefined
+                        : isClarifyingSweep
+                          ? { animation: 'archivaDocZoomIn 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both' }
+                          : undefined
                     }
                     className={`${
                       isFullscreen ? 'h-full w-full' : 'max-h-[380px] w-auto'
-                    } rounded object-contain shadow-lg select-none`}
+                    } rounded object-contain shadow-lg select-none transition-[filter] duration-200`}
                   />
+
+                  {/* Tahap 2 Gaya CamScanner: Garis Laser Sapuan Penjernih HD di atas dokumen yang sudah ter-zoom tegak */}
+                  {(isProcessingWarp || isClarifyingSweep) && (
+                    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                      <div
+                        style={{ animation: 'archivaScanSweep 580ms ease-in-out infinite' }}
+                        className="absolute left-2 right-2 h-1.5 rounded-full bg-gradient-to-r from-transparent via-[#38BDF8] to-transparent shadow-[0_0_22px_5px_rgba(56,189,248,0.85)]"
+                      />
+                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-full bg-black/80 backdrop-blur-md border border-[#38BDF8]/40 px-3.5 py-1.5 text-[11px] font-semibold text-sky-200 shadow-lg whitespace-nowrap">
+                        <Sparkles className="h-3.5 w-3.5 animate-pulse text-[#38BDF8]" />
+                        <span>Mempertajam &amp; menjernihkan HD...</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {isComparing && (
+                    <span className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-black/80 border border-white/20 px-3 py-1 text-[10px] font-semibold text-amber-200">
+                      Sebelum Dipertajam
+                    </span>
+                  )}
+
                   {previewZoom > 1.05 && (
                     <button
                       type="button"
@@ -799,7 +912,7 @@ export function CamScannerView({
                       {previewZoom.toFixed(1)}× (Reset)
                     </button>
                   )}
-                </>
+                </div>
               )}
             </div>
           )}
@@ -1060,9 +1173,9 @@ export function CamScannerView({
               <>
                 <polygon
                   points={detectedQuad.map((p) => `${p.x * 1000},${p.y * 1000}`).join(' ')}
-                  fill={isLocked ? 'rgba(2, 132, 199, 0.28)' : 'rgba(2, 132, 199, 0.12)'}
-                  stroke="#0284C7"
-                  strokeWidth="6"
+                  fill={isLocked ? 'rgba(14, 165, 233, 0.26)' : 'rgba(56, 189, 248, 0.14)'}
+                  stroke={isLocked ? '#38BDF8' : '#0284C7'}
+                  strokeWidth="5"
                   strokeLinejoin="round"
                 />
                 {detectedQuad.map((p, i) => (
@@ -1070,10 +1183,10 @@ export function CamScannerView({
                     key={i}
                     cx={p.x * 1000}
                     cy={p.y * 1000}
-                    r="13"
-                    fill="#0284C7"
+                    r="7"
+                    fill="#38BDF8"
                     stroke="#FFFFFF"
-                    strokeWidth="4"
+                    strokeWidth="2.5"
                   />
                 ))}
               </>

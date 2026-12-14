@@ -39,8 +39,10 @@ export function getOptimalCameraConstraints(): MediaStreamConstraints {
     audio: false,
     video: {
       facingMode: { ideal: 'environment' },
-      width: { min: 1280, ideal: 1920, max: 3840 },
-      height: { min: 720, ideal: 1080, max: 2160 },
+      // Minta stream 4K (8.3 MP) bila kamera HP mendukung (iPhone XR–18 Pro Max & Android modern);
+      // karena memakai `ideal`, browser otomatis menyesuaikan ke resolusi tertinggi perangkat tanpa gagal.
+      width: { min: 1280, ideal: 3840, max: 4096 },
+      height: { min: 720, ideal: 2160, max: 3024 },
       frameRate: { ideal: 30, max: 60 },
     },
   }
@@ -178,8 +180,8 @@ export async function captureHighResCanvas(
 ): Promise<HTMLCanvasElement | null> {
   if (!video || video.readyState < 2 || video.videoWidth === 0) return null
 
-  // Pertahankan detail Ultra-HD (±3072 px) agar huruf kecil super tajam namun tetap aman di memori iOS/Android
-  const MAX_CAPTURE_DIM = 3072
+  // Pertahankan detail 4K/Ultra-HD (±3200 px) agar dokumen yang difoto dari jauh tetap super tajam
+  const MAX_CAPTURE_DIM = 3200
 
   // Coba ImageCapture.takePhoto() dengan batas waktu singkat agar tidak pernah hang di browser HP
   const track = stream?.getVideoTracks()[0]
@@ -1765,90 +1767,91 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
       const locB = sampleGrid(bgB, bx0, bx1, by0, by1, wx, wy)
 
       const idx = rowOffset + x * 4
-      // Normalisasi per kanal ke putih kertas (255) → kertas krem/kuning/berbayang menjadi putih bersih
-      let nr = Math.min(255, (data[idx] * 255) / locR)
-      let ng = Math.min(255, (data[idx + 1] * 255) / locG)
-      let nb = Math.min(255, (data[idx + 2] * 255) / locB)
-
-      const L = 0.299 * nr + 0.587 * ng + 0.114 * nb
-      const maxC = Math.max(nr, ng, nb)
-      const minC = Math.min(nr, ng, nb)
-      const chroma = maxC - minC
-
-      if (L >= 234 && chroma < 26) {
-        // Kertas terang netral → putih bersih sempurna siap print
-        nr = 255
-        ng = 255
-        nb = 255
-      } else if (L > 196 && chroma < 30) {
-        // Transisi halus (smoothstep) menuju putih kertas agar tepi huruf tetap mulus anti-aliased (tidak burik)
-        const t = Math.min(1, (L - 196) / 38)
-        const s = t * t * (3 - 2 * t)
-        nr = nr + (255 - nr) * s
-        ng = ng + (255 - ng) * s
-        nb = nb + (255 - nb) * s
-      } else {
-        // Tinta teks, garis tabel, tanda tangan, atau stempel berwarna:
-        // Gelapkan luminans dengan kurva gamma halus (tanpa memotong anti-aliasing) & hidupkan warna
-        const normL = Math.max(0, Math.min(1, L / 234))
-        const targetL = Math.pow(normL, 1.48) * 234
-        const ratio = L > 1 ? targetL / L : 1
-        nr *= ratio
-        ng *= ratio
-        nb *= ratio
-
-        if (chroma >= 14) {
-          // Pertajam warna stempel / tanda tangan pena biru / kop berwarna
-          const mean = (nr + ng + nb) / 3
-          const satBoost = 1.28
-          nr = mean + (nr - mean) * satBoost
-          ng = mean + (ng - mean) * satBoost
-          nb = mean + (nb - mean) * satBoost
-        }
-      }
-
-      const fr = nr < 0 ? 0 : nr > 255 ? 255 : nr
-      const fg = ng < 0 ? 0 : ng > 255 ? 255 : ng
-      const fb = nb < 0 ? 0 : nb > 255 ? 255 : nb
-      data[idx] = fr
-      data[idx + 1] = fg
-      data[idx + 2] = fb
-      luma[y * w + x] = 0.299 * fr + 0.587 * fg + 0.114 * fb
+      // Tahap 1: Normalisasi pencahayaan per kanal ke putih kertas (255) tanpa memotong kontras dulu
+      const nr = Math.min(255, (data[idx] * 255) / locR)
+      const ng = Math.min(255, (data[idx + 1] * 255) / locG)
+      const nb = Math.min(255, (data[idx + 2] * 255) / locB)
+      data[idx] = nr
+      data[idx + 1] = ng
+      data[idx + 2] = nb
+      luma[y * w + x] = 0.299 * nr + 0.587 * ng + 0.114 * nb
     }
   }
 
-  // Penajaman sub-piksel halus + anti-halo pada luminans (tepi huruf tajam mulus tanpa pecah/gerigi)
+  // Tahap 2: Dekonvolusi / penajaman luminans 2 skala SEBELUM kurva tinta (kunci gaya CamScanner "Mempertajam"):
+  // memulihkan huruf kecil 8pt yang agak pudar/jauh dan memisahkan spasi antar huruf sebelum ditegaskan,
+  // sehingga teks menjadi hitam tajam & halus tanpa pecah/burik.
   const tmp = new Float32Array(n)
   const blur = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
+  const fineArr = new Float32Array(n)
   for (let i = 0; i < n; i++) {
-    // Jangan menajamkan area kertas putih bersih agar bebas bintik
-    if (luma[i] >= 248) continue
-    let fine = luma[i] - blur[i]
-    if (fine > -1.2 && fine < 1.2) fine = 0
-    const d = Math.max(-28, Math.min(28, fine * 1.35))
-    const k = i * 4
-    const r = data[k] + d
-    const g = data[k + 1] + d
-    const b = data[k + 2] + d
-    data[k] = r < 0 ? 0 : r > 255 ? 255 : r
-    data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
-    data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+    let f = luma[i] - blur[i]
+    if (f > -1.2 && f < 1.2) f = 0
+    fineArr[i] = Math.max(-36, Math.min(36, f * 1.6))
   }
 
-  const medRadius = Math.max(2, Math.round(Math.max(w, h) / 1000))
+  const medRadius = Math.max(2, Math.round(Math.max(w, h) / 850))
   boxBlurChannel(luma, w, h, medRadius, tmp, blur)
+
+  // Tahap 3: Kurva Hermite S-Contrast CamScanner "Mempertajam" (latar putih #FFFFFF + tinta hitam tegas mulus + warna hidup)
   for (let i = 0; i < n; i++) {
-    if (luma[i] >= 248) continue
-    let med = luma[i] - blur[i]
-    if (med > -2 && med < 2) med = 0
-    const d = Math.max(-22, Math.min(22, med * 0.65))
+    const L = luma[i]
+    let med = L - blur[i]
+    if (med > -1.8 && med < 1.8) med = 0
+    const medBoost = Math.max(-34, Math.min(34, med * 1.05))
+    const sharpL = Math.max(0, Math.min(255, L + fineArr[i] + medBoost))
+
     const k = i * 4
-    const r = data[k] + d
-    const g = data[k + 1] + d
-    const b = data[k + 2] + d
-    data[k] = r < 0 ? 0 : r > 255 ? 255 : r
-    data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
-    data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+    let nr = data[k]
+    let ng = data[k + 1]
+    let nb = data[k + 2]
+    const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb)
+
+    if (sharpL >= 216 && chroma < 28) {
+      // Kertas putih bersih sempurna (#FFFFFF) seperti hasil scan CamScanner
+      nr = 255
+      ng = 255
+      nb = 255
+    } else if (sharpL > 184 && chroma < 32) {
+      // Lutut transisi Hermite halus (anti-aliased) menuju putih kertas agar tepi huruf mulus 256-level
+      const t = (sharpL - 184) / 32
+      const s = t * t * (3 - 2 * t)
+      const baseScale = L > 1 ? sharpL / L : 1
+      nr = Math.min(255, nr * baseScale)
+      ng = Math.min(255, ng * baseScale)
+      nb = Math.min(255, nb * baseScale)
+      nr = nr + (255 - nr) * s
+      ng = ng + (255 - ng) * s
+      nb = nb + (255 - nb) * s
+    } else {
+      // Kurva kepekatan tinta: huruf & garis tabel yang difoto dari jauh menjadi hitam pekat & jernih
+      // tanpa memotong gradasi anti-aliasing di pinggir huruf
+      const norm = Math.max(0, Math.min(1, sharpL / 184))
+      let targetL: number
+      if (norm <= 0.44) {
+        targetL = norm * 0.34 * 184
+      } else {
+        const u = (norm - 0.44) / 0.56
+        targetL = (0.1496 + 0.8504 * Math.pow(u, 1.32)) * 184
+      }
+      const ratio = L > 1 ? targetL / L : 1
+      nr *= ratio
+      ng *= ratio
+      nb *= ratio
+
+      if (chroma >= 14) {
+        // Hidupkan warna tanda tangan pena biru, stempel, atau kop surat
+        const mean = (nr + ng + nb) / 3
+        const satBoost = 1.32
+        nr = mean + (nr - mean) * satBoost
+        ng = mean + (ng - mean) * satBoost
+        nb = mean + (nb - mean) * satBoost
+      }
+    }
+
+    data[k] = nr < 0 ? 0 : nr > 255 ? 255 : nr
+    data[k + 1] = ng < 0 ? 0 : ng > 255 ? 255 : ng
+    data[k + 2] = nb < 0 ? 0 : nb > 255 ? 255 : nb
   }
 }
 
@@ -2134,6 +2137,106 @@ function rotateCanvasTimes(source: HTMLCanvasElement, times: number): HTMLCanvas
  * mengoreksi proporsi kertas & arah teks (tegak seperti hasil print),
  * lalu menerapkan filter hasil ('original' | 'sharpen', atau 'ocr' untuk pembacaan teks).
  */
+/**
+ * Pratinjau cepat dokumen yang sudah diluruskan (~820 px, < 25 ms) tanpa filter pemutih,
+ * untuk menampilkan animasi Tahap-2 CamScanner (dokumen jauh langsung ter-zoom tegak di layar
+ * sambil disapu garis penjernih HD) sekaligus untuk tombol "Bandingkan" (Sebelum vs Sesudah).
+ */
+export function quickWarpRawPreview(
+  sourceCanvas: HTMLCanvasElement,
+  quad: NormalizedQuad,
+  options: { autoOrient?: boolean } = {}
+): string {
+  const autoOrient = options.autoOrient ?? true
+  const sw = sourceCanvas.width
+  const sh = sourceCanvas.height
+  const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })
+  if (!srcCtx) return sourceCanvas.toDataURL('image/jpeg', 0.85)
+
+  const quadValid =
+    quad.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) &&
+    polygonArea(quad.map((p) => ({ x: p.x * sw, y: p.y * sh }))) > sw * sh * 0.02
+  const safeQuad: NormalizedQuad = quadValid
+    ? quad
+    : [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 1, y: 1 },
+        { x: 0, y: 1 },
+      ]
+  const qcx = (safeQuad[0].x + safeQuad[1].x + safeQuad[2].x + safeQuad[3].x) / 4
+  const qcy = (safeQuad[0].y + safeQuad[1].y + safeQuad[2].y + safeQuad[3].y) / 4
+  const INSET = 0.012
+  const srcQuad = safeQuad.map((p) => ({
+    x: (p.x + (qcx - p.x) * INSET) * sw,
+    y: (p.y + (qcy - p.y) * INSET) * sh,
+  })) as [Point2D, Point2D, Point2D, Point2D]
+
+  const aspect = estimateTrueAspect(srcQuad, sw, sh)
+  const PREVIEW_LONG = 820
+  const dstW = Math.max(180, Math.round(aspect >= 1 ? PREVIEW_LONG : PREVIEW_LONG * aspect))
+  const dstH = Math.max(180, Math.round(aspect >= 1 ? PREVIEW_LONG / aspect : PREVIEW_LONG))
+
+  const H = computeInverseHomography(dstW, dstH, srcQuad)
+  const srcData = srcCtx.getImageData(0, 0, sw, sh).data
+  const outCanvas = document.createElement('canvas')
+  outCanvas.width = dstW
+  outCanvas.height = dstH
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true })
+  if (!outCtx) return sourceCanvas.toDataURL('image/jpeg', 0.85)
+  const outImg = outCtx.createImageData(dstW, dstH)
+  const outData = outImg.data
+
+  const h0 = H[0], h1 = H[1], h2 = H[2]
+  const h3 = H[3], h4 = H[4], h5 = H[5]
+  const h6 = H[6], h7 = H[7]
+
+  for (let y = 0; y < dstH; y++) {
+    const y1 = h1 * y + h2
+    const y4 = h4 * y + h5
+    const y7 = h7 * y + 1
+    const rowOffset = y * dstW * 4
+    for (let x = 0; x < dstW; x++) {
+      const denom = h6 * x + y7
+      const sx = (h0 * x + y1) / denom
+      const sy = (h3 * x + y4) / denom
+      const x0 = sx | 0
+      const y0 = sy | 0
+      const outIdx = rowOffset + x * 4
+      if (x0 >= 0 && x0 < sw - 1 && y0 >= 0 && y0 < sh - 1) {
+        const fx = sx - x0
+        const fy = sy - y0
+        const i00 = (y0 * sw + x0) * 4
+        const i10 = i00 + 4
+        const i01 = i00 + sw * 4
+        const i11 = i10 + sw * 4
+        const w00 = (1 - fx) * (1 - fy)
+        const w10 = fx * (1 - fy)
+        const w01 = (1 - fx) * fy
+        const w11 = fx * fy
+        outData[outIdx] = srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11
+        outData[outIdx + 1] =
+          srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11
+        outData[outIdx + 2] =
+          srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11
+        outData[outIdx + 3] = 255
+      } else {
+        outData[outIdx] = 255
+        outData[outIdx + 1] = 255
+        outData[outIdx + 2] = 255
+        outData[outIdx + 3] = 255
+      }
+    }
+  }
+  outCtx.putImageData(outImg, 0, 0)
+  let finalCanvas = outCanvas
+  if (autoOrient) {
+    const turns = detectTextOrientation(outCanvas)
+    if (turns) finalCanvas = rotateCanvasTimes(outCanvas, turns)
+  }
+  return finalCanvas.toDataURL('image/jpeg', 0.86)
+}
+
 export function warpAndEnhanceDocument(
   sourceCanvas: HTMLCanvasElement,
   quad: NormalizedQuad,
@@ -2182,11 +2285,11 @@ export function warpAndEnhanceDocument(
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
   const useBicubic = true
-  const MAX_DIM = mode === 'ocr' ? 2200 : 3072
+  const MAX_DIM = mode === 'ocr' ? 2200 : 3200
   const MIN_LONG =
     mode === 'ocr'
       ? Math.min(1800, Math.round(longest * 1.5))
-      : Math.min(2400, Math.max(2000, Math.round(longest * 2.2)))
+      : Math.min(2560, Math.max(2100, Math.round(longest * 2.5)))
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut
