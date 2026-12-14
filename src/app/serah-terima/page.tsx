@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import Image from 'next/image'
 import { AppLayout } from '@/components/layout/app-layout'
@@ -112,6 +113,7 @@ export default function SerahTerimaPage() {
   const [scannedDoc, setScannedDoc] = useState<ScannedDoc | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const [isCameraActive, setIsCameraActive] = useState(false)
+  const [vvBox, setVvBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null)
   const [cameraMode, setCameraMode] = useState<'qr' | 'foto'>('qr')
   const cameraModeRef = useRef<'qr' | 'foto'>('qr')
   const [cameraError, setCameraError] = useState<string | null>(null)
@@ -321,32 +323,51 @@ export default function SerahTerimaPage() {
     }
   }, [isCameraActive, cameraMode])
 
-  // Kunci scroll halaman, cegah pinch-zoom 2 jari browser (agar halaman tidak mengecil / muncul sela putih kiri-kanan di iOS & Android), & dukung Escape
+  // Ikuti ukuran & posisi layar aktif (window.visualViewport) agar di semua iPhone (XR s/d 18 Pro Max, Safari & Chrome iOS)
+  // bar atas "Scan QR / Foto Dokumen" tidak pernah tergeser keluar layar saat halaman sempat di-scroll
   useEffect(() => {
-    if (!isCameraActive) return
+    if (!isCameraActive) {
+      setVvBox(null)
+      return
+    }
     const html = document.documentElement
     const body = document.body
     const prevBodyOverflow = body.style.overflow
-    const prevHtmlOverflow = html.style.overflow
     const prevHtmlOverscroll = html.style.overscrollBehavior
     const prevBodyOverscroll = body.style.overscrollBehavior
     const prevHtmlBg = html.style.backgroundColor
 
+    // PENTING di iOS WebKit: jangan ubah html.style.overflow atau meta viewport secara dinamis saat scroll > 0
+    // karena membuat koordinat top:0 elemen fixed terdorong ke atas keluar layar di iPhone.
     body.style.overflow = 'hidden'
-    html.style.overflow = 'hidden'
     html.style.overscrollBehavior = 'none'
     body.style.overscrollBehavior = 'none'
     html.style.backgroundColor = '#020617'
 
-    // Kunci meta viewport selama modal kamera aktif agar Android tidak memperkecil/memperbesar halaman web
-    const vpMeta = document.querySelector('meta[name="viewport"]')
-    const prevVpContent = vpMeta?.getAttribute('content') ?? null
-    if (vpMeta) {
-      vpMeta.setAttribute(
-        'content',
-        'width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no'
-      )
+    const syncVisualViewport = () => {
+      const vv = window.visualViewport
+      if (vv) {
+        setVvBox({
+          top: Math.round(vv.offsetTop),
+          left: Math.round(vv.offsetLeft),
+          width: Math.round(vv.width),
+          height: Math.round(vv.height),
+        })
+      } else {
+        setVvBox({
+          top: 0,
+          left: 0,
+          width: window.innerWidth,
+          height: window.innerHeight,
+        })
+      }
     }
+    syncVisualViewport()
+
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', syncVisualViewport)
+    vv?.addEventListener('scroll', syncVisualViewport)
+    window.addEventListener('resize', syncVisualViewport)
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') stopCamera()
@@ -368,13 +389,12 @@ export default function SerahTerimaPage() {
 
     return () => {
       body.style.overflow = prevBodyOverflow
-      html.style.overflow = prevHtmlOverflow
       html.style.overscrollBehavior = prevHtmlOverscroll
       body.style.overscrollBehavior = prevBodyOverscroll
       html.style.backgroundColor = prevHtmlBg
-      if (vpMeta && prevVpContent !== null) {
-        vpMeta.setAttribute('content', prevVpContent)
-      }
+      vv?.removeEventListener('resize', syncVisualViewport)
+      vv?.removeEventListener('scroll', syncVisualViewport)
+      window.removeEventListener('resize', syncVisualViewport)
       window.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('touchmove', blockMultiTouchPageZoom)
       document.removeEventListener('gesturestart', blockWebkitGesture)
@@ -876,76 +896,99 @@ export default function SerahTerimaPage() {
                   </button>
                 </div>
 
-                {/* Tampilan Kamera Full-Screen (Scan Barcode/QR vs CamScanner Dokumen) */}
-                {isCameraActive && (
-                  <div className="fixed inset-0 z-50 flex flex-col bg-black text-white touch-none overscroll-none select-none">
-                    {/* Bar Atas Full-Screen: Switcher Mode + Tombol Tutup */}
-                    <div className="flex items-center justify-between gap-2 bg-[#020617]/95 border-b border-white/10 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shrink-0">
-                      <div className="grid flex-1 max-w-xl grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs">
+                {/* Tampilan Kamera Full-Screen via Portal ke body + visualViewport (kompatibel iPhone XR s/d iPhone 18 Pro Max & Android) */}
+                {isCameraActive &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <div
+                      style={
+                        vvBox
+                          ? {
+                              position: 'fixed',
+                              top: `${vvBox.top}px`,
+                              left: `${vvBox.left}px`,
+                              width: `${vvBox.width}px`,
+                              height: `${vvBox.height}px`,
+                            }
+                          : {
+                              position: 'fixed',
+                              inset: 0,
+                              width: '100vw',
+                              height: '100dvh',
+                            }
+                      }
+                      className="z-[9999] flex flex-col bg-black text-white touch-none overscroll-none select-none overflow-hidden"
+                    >
+                      {/* Bar Atas Full-Screen: Switcher Mode (Scan QR | Foto Dokumen) + Tombol Tutup */}
+                      <div className="relative z-40 flex items-center justify-between gap-2 bg-[#020617]/95 border-b border-white/15 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shrink-0">
+                        <div className="grid flex-1 max-w-xl grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => switchCameraMode('qr')}
+                            className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${
+                              cameraMode === 'qr'
+                                ? 'bg-white text-[#1E3A5F] shadow-xs'
+                                : 'text-white/80 hover:text-white'
+                            }`}
+                          >
+                            <QrCode className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                            <span className="whitespace-nowrap">Scan QR</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => switchCameraMode('foto')}
+                            className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${
+                              cameraMode === 'foto'
+                                ? 'bg-white text-[#0284C7] shadow-xs'
+                                : 'text-white/80 hover:text-white'
+                            }`}
+                          >
+                            <Camera className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                            <span className="whitespace-nowrap">
+                              Foto Dokumen<span className="hidden sm:inline"> (CamScanner)</span>
+                            </span>
+                          </button>
+                        </div>
+
                         <button
                           type="button"
-                          onClick={() => switchCameraMode('qr')}
-                          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
-                            cameraMode === 'qr'
-                              ? 'bg-white text-[#1E3A5F] shadow-xs'
-                              : 'text-white/75 hover:text-white'
-                          }`}
+                          onClick={stopCamera}
+                          aria-label="Tutup Kamera"
+                          className="flex min-h-[38px] touch-manipulation items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-[#D64545] hover:border-[#D64545] transition-colors cursor-pointer shrink-0"
                         >
-                          <QrCode className="h-4 w-4 text-[#38BDF8] shrink-0" />
-                          <span className="truncate">Scan QR</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => switchCameraMode('foto')}
-                          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold transition-all cursor-pointer ${
-                            cameraMode === 'foto'
-                              ? 'bg-white text-[#0284C7] shadow-xs'
-                              : 'text-white/75 hover:text-white'
-                          }`}
-                        >
-                          <Camera className="h-4 w-4 text-[#38BDF8] shrink-0" />
-                          <span className="truncate">Foto Dokumen (CamScanner)</span>
+                          <X className="h-4 w-4" />
+                          <span className="hidden sm:inline">Tutup</span>
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={stopCamera}
-                        aria-label="Tutup Kamera"
-                        className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-[#D64545] hover:border-[#D64545] transition-colors cursor-pointer shrink-0"
-                      >
-                        <X className="h-4 w-4" />
-                        <span className="hidden sm:inline">Tutup</span>
-                      </button>
-                    </div>
-
-                    {cameraMode === 'qr' ? (
-                      <div className="relative flex-1 min-h-0 overflow-hidden bg-black">
-                        <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
-                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <div className="h-56 w-56 sm:h-64 sm:w-64 animate-pulse rounded-2xl border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
+                      {cameraMode === 'qr' ? (
+                        <div className="relative flex-1 min-h-0 overflow-hidden bg-black">
+                          <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <div className="h-56 w-56 sm:h-64 sm:w-64 animate-pulse rounded-2xl border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
+                          </div>
+                          <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-0 right-0 text-center px-3">
+                            <span className="inline-block rounded-lg bg-black/75 px-3.5 py-1.5 text-xs font-mono text-white">
+                              Mode QR/Barcode: Arahkan ke label QR dokumen (deteksi otomatis)
+                            </span>
+                          </div>
                         </div>
-                        <div className="absolute bottom-4 left-0 right-0 text-center px-3">
-                          <span className="inline-block rounded-lg bg-black/75 px-3.5 py-1.5 text-xs font-mono text-white">
-                            Mode QR/Barcode: Arahkan ke label QR dokumen (deteksi otomatis)
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <CamScannerView
-                        videoRef={videoRef}
-                        streamRef={streamRef}
-                        capabilities={cameraCapabilities}
-                        isOcrReading={isOcrReading}
-                        capturedCount={capturedPhotos.length}
-                        isFullscreen
-                        onFinishCapture={stopCamera}
-                        onRefreshCamera={startCamera}
-                        onConfirmScan={handleConfirmCamScanner}
-                      />
-                    )}
-                  </div>
-                )}
+                      ) : (
+                        <CamScannerView
+                          videoRef={videoRef}
+                          streamRef={streamRef}
+                          capabilities={cameraCapabilities}
+                          isOcrReading={isOcrReading}
+                          capturedCount={capturedPhotos.length}
+                          isFullscreen
+                          onFinishCapture={stopCamera}
+                          onRefreshCamera={startCamera}
+                          onConfirmScan={handleConfirmCamScanner}
+                        />
+                      )}
+                    </div>,
+                    document.body
+                  )}
 
                 {cameraError && (
                   <div className="mb-4 rounded-lg bg-[#FEF3F2] p-3 text-xs text-[#B42318] flex items-start gap-2 border-l-4 border-[#B42318]">

@@ -552,7 +552,13 @@ export function CamScannerView({
   // ============================================================================
   if (rawCaptureCanvas) {
     return (
-      <div className={isFullscreen ? 'flex flex-1 min-h-0 flex-col gap-2 p-2.5 sm:p-4 bg-[#020617] touch-none select-none' : 'space-y-3'}>
+      <div
+        className={
+          isFullscreen
+            ? 'flex flex-1 min-h-0 flex-col gap-2 bg-[#020617] pt-2.5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:p-4 touch-none select-none'
+            : 'space-y-3'
+        }
+      >
         <div
           className={`rounded-xl border border-[#1E3A5F] bg-[#0F172A] p-2 sm:p-3 ${
             isFullscreen ? 'flex flex-1 min-h-0 flex-col' : ''
