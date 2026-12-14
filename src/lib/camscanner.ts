@@ -935,7 +935,8 @@ function scoreQuad(
 ): { score: number; areaRatio: number } | null {
   if (!isConvexQuad(ordered)) return null
   const areaRatio = polygonArea(ordered) / (w * h)
-  if (areaRatio < (lenient ? 0.04 : 0.06) || areaRatio > 0.985) return null
+  // Tolak kotak kecil (mis. tabel / kolom di dalam formulir); dokumen minimal ~15% luas layar
+  if (areaRatio < (lenient ? 0.12 : 0.16) || areaRatio > 0.985) return null
 
   let anglePenalty = 0
   for (let i = 0; i < 4; i++) {
@@ -947,7 +948,7 @@ function scoreQuad(
   const sides = [0, 1, 2, 3].map((i) => dist(ordered[i], ordered[(i + 1) % 4]))
   const minSide = Math.min(...sides)
   const maxSide = Math.max(...sides)
-  if (minSide < Math.min(w, h) * (lenient ? 0.1 : 0.13) || maxSide / minSide > 4.5) return null
+  if (minSide < Math.min(w, h) * (lenient ? 0.18 : 0.22) || maxSide / minSide > 3.2) return null
 
   const center: Point2D = {
     x: (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) * 0.25,
@@ -955,6 +956,7 @@ function scoreQuad(
   }
   let minSup = 1
   let sumSup = 0
+  let sumContrast = 0
   for (let e = 0; e < 4; e++) {
     const p1 = ordered[e]
     const p2 = ordered[(e + 1) % 4]
@@ -963,16 +965,27 @@ function scoreQuad(
     const s = Math.max(edgeSup, contrastSup * 0.92)
     if (s < minSup) minSup = s
     sumSup += s
+    sumContrast += contrastSup
   }
   const avgSup = sumSup / 4
+  const avgContrast = sumContrast / 4
   if (lenient ? minSup < 0.2 || avgSup < 0.36 : minSup < 0.28 || avgSup < 0.48) return null
+  // Tolak kotak tabel di dalam kertas: sisi luarnya sama-sama kertas putih sehingga kontras luar-dalam rendah
+  if (avgContrast < (lenient ? 0.22 : 0.3)) return null
 
   const paper = paperLikeness(ordered, st, w, h)
   if (paper < 0.2) return null
 
   const rectScore = Math.max(0, 1 - anglePenalty * 0.25)
-  const areaScore = Math.min(1, areaRatio / 0.35)
-  const score = avgSup * 0.35 + minSup * 0.1 + rectScore * 0.12 + areaScore * 0.13 + paper * 0.3
+  // Prioritaskan selembar dokumen penuh (luas besar) dibanding potongan kecil di dalam dokumen
+  const areaScore = Math.min(1, areaRatio / 0.62)
+  const score =
+    avgSup * 0.24 +
+    avgContrast * 0.2 +
+    minSup * 0.08 +
+    rectScore * 0.1 +
+    areaScore * 0.26 +
+    paper * 0.12
   return { score, areaRatio }
 }
 

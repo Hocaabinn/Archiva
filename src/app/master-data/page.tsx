@@ -2344,7 +2344,7 @@ export default function MasterDataPage() {
                             const gedungMatch =
                               !q ||
                               gedung.nama.toLowerCase().includes(q) ||
-                              gedung.kode.toLowerCase().includes(q)
+                              (gedung.kode || '').toLowerCase().includes(q)
 
                             const filteredRuangans = gedung.ruangans
                               .filter((r) => cardRuanganFilter === 'semua' || r.id === cardRuanganFilter)
@@ -2352,13 +2352,13 @@ export default function MasterDataPage() {
                                 const ruangMatch =
                                   gedungMatch ||
                                   ruangan.nama.toLowerCase().includes(q) ||
-                                  ruangan.kode.toLowerCase().includes(q)
+                                  (ruangan.kode || '').toLowerCase().includes(q)
 
                                 const filteredRaks = ruangan.raks.filter((rak) => {
                                   const rakMatch =
                                     ruangMatch ||
                                     rak.nama.toLowerCase().includes(q) ||
-                                    rak.kode.toLowerCase().includes(q)
+                                    (rak.kode || '').toLowerCase().includes(q)
                                   if (!rakMatch) return false
 
                                   if (cardKapasitasFilter === 'semua') return true
