@@ -926,6 +926,8 @@ function sideBorderContrast(
 
 interface PaperStats {
   gray: Float32Array
+  /** Luminans mentah tanpa blur untuk mendeteksi goresan teks / garis cetak dokumen */
+  rawGray: Float32Array
   whiteBlur: Float32Array
   sat: Uint8Array
   /** kecerahan persentil-95 frame (acuan "putih kertas") */
@@ -960,9 +962,114 @@ function paperLikeness(q: Point2D[], st: PaperStats, w: number, h: number): numb
   sats.sort((a, b) => a - b)
   const bright = grays[Math.min(grays.length - 1, Math.floor(grays.length * 0.7))]
   const medianSat = sats[Math.floor(sats.length / 2)]
-  const satScore = medianSat <= 60 ? 1 : Math.max(0, 1 - (medianSat - 60) / 70)
-  const brightScore = Math.max(0, Math.min(1, (bright / Math.max(60, st.refBright) - 0.38) / 0.42))
+  const satScore = medianSat <= 48 ? 1 : Math.max(0, 1 - (medianSat - 48) / 55)
+  const brightScore = Math.max(0, Math.min(1, (bright / Math.max(60, st.refBright) - 0.5) / 0.35))
   return satScore * brightScore
+}
+
+/**
+ * Verifikasi bahwa isi quad benar-benar DOKUMEN (kertas terang netral yang berisi teks/tabel/tulisan),
+ * bukan objek lain seperti keramik lantai, meja, tembok polos, laptop, monitor, keyboard, atau kotak warna.
+ * Mengembalikan 0 jika bukan dokumen, atau 0.45..1.0 jika cocok dengan ciri dokumen.
+ */
+function documentContentScore(
+  q: Point2D[],
+  st: PaperStats,
+  w: number,
+  h: number,
+  lenient: boolean
+): number {
+  const ROWS = 22
+  const COLS = 18
+  const rawVals = new Float32Array(ROWS * COLS)
+  const satVals = new Uint8Array(ROWS * COLS)
+  const xs = new Int16Array(ROWS * COLS)
+  const ys = new Int16Array(ROWS * COLS)
+  let total = 0
+
+  for (let r = 0; r < ROWS; r++) {
+    const gy = 0.1 + (0.8 * r) / (ROWS - 1)
+    for (let c = 0; c < COLS; c++) {
+      const gx = 0.1 + (0.8 * c) / (COLS - 1)
+      const px = Math.round(
+        (1 - gy) * ((1 - gx) * q[0].x + gx * q[1].x) + gy * ((1 - gx) * q[3].x + gx * q[2].x)
+      )
+      const py = Math.round(
+        (1 - gy) * ((1 - gx) * q[0].y + gx * q[1].y) + gy * ((1 - gx) * q[3].y + gx * q[2].y)
+      )
+      if (px < 1 || px >= w - 1 || py < 1 || py >= h - 1) continue
+      const idx = py * w + px
+      rawVals[total] = st.rawGray[idx]
+      satVals[total] = st.sat[idx]
+      xs[total] = px
+      ys[total] = py
+      total++
+    }
+  }
+  if (total < 60) return 0
+
+  // Hitung p75 kecerahan (warna kertas) & median saturasi
+  const sortedGray = Array.from(rawVals.subarray(0, total)).sort((a, b) => a - b)
+  const sortedSat = Array.from(satVals.subarray(0, total)).sort((a, b) => a - b)
+  const p75Gray = sortedGray[Math.min(total - 1, Math.floor(total * 0.75))]
+  const medianSat = sortedSat[Math.floor(total * 0.5)]
+
+  // 1. Tolak benda gelap (laptop, keyboard, meja gelap, layar mati) & benda berwarna (buku/dus/keramik pekat)
+  if (p75Gray < (lenient ? 92 : 108)) return 0
+  if (medianSat > (lenient ? 56 : 46)) return 0
+
+  // 2. Hitung rasio piksel latar kertas terang-netral & piksel tinta/teks tajam
+  const paperFloor = Math.max(85, p75Gray * 0.72)
+  const inkDelta = lenient ? 18 : 22
+  const edgeJump = lenient ? 12 : 15
+  let paperCount = 0
+  let inkCount = 0
+  let textRows = 0
+
+  // Cek per baris (row) apakah ada transisi tajam gelap-terang khas baris tulisan / tabel
+  let sampleIdx = 0
+  for (let r = 0; r < ROWS; r++) {
+    let rowTransitions = 0
+    for (let c = 0; c < COLS && sampleIdx < total; c++) {
+      const px = xs[sampleIdx]
+      const py = ys[sampleIdx]
+      const v = rawVals[sampleIdx]
+      const s = satVals[sampleIdx]
+      sampleIdx++
+
+      if (v >= paperFloor && s <= (lenient ? 62 : 52)) {
+        paperCount++
+      }
+      if (p75Gray - v >= inkDelta) {
+        const idx = py * w + px
+        const gL = Math.abs(v - st.rawGray[idx - 1])
+        const gR = Math.abs(v - st.rawGray[idx + 1])
+        const gU = Math.abs(v - st.rawGray[idx - w])
+        const gD = Math.abs(v - st.rawGray[idx + w])
+        if (gL >= edgeJump || gR >= edgeJump || gU >= edgeJump || gD >= edgeJump) {
+          inkCount++
+          rowTransitions++
+        }
+      }
+    }
+    if (rowTransitions >= 2) textRows++
+  }
+
+  const paperRatio = paperCount / total
+  const inkRatio = inkCount / total
+
+  // Harus didominasi permukaan kertas putih/terang netral
+  if (paperRatio < (lenient ? 0.36 : 0.46)) return 0
+  // Harus ada isi teks/garis cetak (tolak tembok polos, keramik polos, meja kosong)
+  // tetapi bukan foto/objek gelap penuh (inkRatio terlalu besar)
+  const minInk = lenient ? 0.004 : 0.008
+  const maxInk = lenient ? 0.55 : 0.48
+  const minTextRows = lenient ? 1 : 2
+  if (inkRatio < minInk || inkRatio > maxInk || textRows < minTextRows) return 0
+
+  const rowScore = Math.min(1, textRows / 7)
+  const bgScore = Math.min(1, (paperRatio - 0.35) / 0.45)
+  return 0.45 + 0.35 * rowScore + 0.2 * bgScore
 }
 
 function scoreQuad(
@@ -1028,7 +1135,10 @@ function scoreQuad(
   if (avgContrast < (lenient ? 0.22 : 0.3)) return null
 
   const paper = paperLikeness(ordered, st, w, h)
-  if (paper < 0.2) return null
+  if (paper < (lenient ? 0.3 : 0.45)) return null
+
+  const docContent = documentContentScore(ordered, st, w, h, lenient)
+  if (docContent <= 0) return null
 
   const rectScore = Math.max(0, 1 - anglePenalty * 0.25)
   // Prioritaskan selembar dokumen penuh (luas besar) dibanding potongan kecil di dalam dokumen
@@ -1061,13 +1171,14 @@ function scoreQuad(
     }
   }
   const score =
-    avgSup * 0.22 +
-    avgContrast * 0.2 +
-    minSup * 0.08 +
-    rectScore * 0.08 +
-    areaScore * 0.24 +
-    paper * 0.1 +
-    aspectScore * 0.08 -
+    avgSup * 0.2 +
+    avgContrast * 0.18 +
+    minSup * 0.07 +
+    rectScore * 0.07 +
+    areaScore * 0.22 +
+    paper * 0.08 +
+    docContent * 0.12 +
+    aspectScore * 0.06 -
     frameSides * 0.13
   return { score, areaRatio }
 }
@@ -1171,7 +1282,7 @@ export function detectDocumentQuad(
     hulls.push(...componentHulls(clean, w, h, w * minBox, h * minBox, n * 0.04))
   }
 
-  const stats: PaperStats = { gray: blurred, whiteBlur, sat, refBright }
+  const stats: PaperStats = { gray: blurred, rawGray: gray, whiteBlur, sat, refBright }
 
   // Kumpulkan semua kandidat yang lolos, bukan hanya skor tertinggi mentah:
   // kotak tabel bisa berskor tinggi, jadi perlu penekanan kandidat yang
@@ -1300,7 +1411,7 @@ export class QuadTracker {
   }
 
   public update(detection: QuadDetectionResult): QuadTrackState {
-    if (!detection.quad || detection.confidence < 0.38) {
+    if (!detection.quad || detection.confidence < 0.48) {
       this.missedCount++
       this.pendingJump = null
       // Toleransi frame gagal (blur sesaat / autofokus) agar garis tidak
