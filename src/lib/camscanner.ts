@@ -7,6 +7,8 @@
  * Hasil tangkapan mendukung ImageCapture (sensor penuh kamera) + Unsharp Mask + Normalisasi Cahaya.
  */
 
+import { extractOpenCvQuadCandidates, isOpenCvReady } from './opencv-document'
+
 export interface Point2D {
   x: number
   y: number
@@ -1611,6 +1613,18 @@ export function detectDocumentQuad(
         avgContrast: res.avgContrast,
         paper: res.paper,
       })
+    }
+  }
+
+  // Kandidat OpenCV.js WASM (CLAHE + Canny + Adaptive Threshold + approxPolyDP + minAreaRect):
+  // bekerja umum di segala kondisi meja ramai/warna/pencahayaan begitu WASM siap di browser.
+  if (detectCanvas && isOpenCvReady()) {
+    const cvQuads = extractOpenCvQuadCandidates(detectCanvas)
+    for (const q of cvQuads) {
+      if (q.length !== 4) continue
+      const ordered = orderQuadPoints(q)
+      consider(ordered)
+      consider(regularizeToRectangle(ordered, w, h))
     }
   }
 

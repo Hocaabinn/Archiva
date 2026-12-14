@@ -31,6 +31,7 @@ import {
   warpAndEnhanceDocument,
 } from '@/lib/camscanner'
 import { bacaGambarOcrDiBrowser } from '@/lib/baca-pdf-browser'
+import { ensureOpenCvLoaded } from '@/lib/opencv-document'
 
 export type HasilOcrKamera = Awaited<ReturnType<typeof bacaGambarOcrDiBrowser>>
 
@@ -185,6 +186,11 @@ export function CamScannerView({
   )
 
   const trackerRef = useRef(new QuadTracker())
+
+  // Muat OpenCV.js WASM di latar belakang begitu kamera dokumen dibuka (non-blocking, di-cache browser)
+  useEffect(() => {
+    void ensureOpenCvLoaded()
+  }, [])
   const stableAutoRef = useRef(0)
   const draggingCornerRef = useRef<number | null>(null)
   const cropContainerRef = useRef<HTMLDivElement | null>(null)

@@ -14,14 +14,14 @@ const supabaseWs = supabaseOrigin.replace(/^https:/, "wss:");
 
 const csp = [
   "default-src 'self'",
-  // Next.js memakai skrip inline; 'wasm-unsafe-eval' dibutuhkan OCR Tesseract.js di browser; 'unsafe-eval' hanya dev (HMR).
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
+  // Next.js memakai skrip inline; 'wasm-unsafe-eval' dibutuhkan OCR Tesseract.js & OpenCV.js WASM di browser; 'unsafe-eval' hanya dev (HMR).
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net${isDev ? " 'unsafe-eval'" : ""}`,
   // Pembuatan Excel besar di browser memakai web worker dari blob.
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${supabaseOrigin}`.trim(),
   "font-src 'self' data:",
-  `connect-src 'self' ${supabaseOrigin} ${supabaseWs}`.trim(),
+  `connect-src 'self' https://cdn.jsdelivr.net ${supabaseOrigin} ${supabaseWs}`.trim(),
   // Pratinjau PDF (iframe) memakai URL bertanda waktu / blob.
   `frame-src 'self' blob: data: ${supabaseOrigin}`.trim(),
   "object-src 'self' blob: data:",
