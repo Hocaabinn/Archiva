@@ -178,8 +178,8 @@ export async function captureHighResCanvas(
 ): Promise<HTMLCanvasElement | null> {
   if (!video || video.readyState < 2 || video.videoWidth === 0) return null
 
-  // Pertahankan detail HD tajam (±2560 px) agar teks kecil jelas namun tetap aman di memori iOS/Android
-  const MAX_CAPTURE_DIM = 2560
+  // Pertahankan detail Ultra-HD (±3072 px) agar huruf kecil super tajam namun tetap aman di memori iOS/Android
+  const MAX_CAPTURE_DIM = 3072
 
   // Coba ImageCapture.takePhoto() dengan batas waktu singkat agar tidak pernah hang di browser HP
   const track = stream?.getVideoTracks()[0]
@@ -1641,48 +1641,180 @@ function boxBlurChannel(
 }
 
 /**
- * Penajam dokumen mode "Pertajam" (meniru pipeline kamera HP flagship untuk teks):
- * 1) Bekerja pada luminans saja → tidak muncul pinggiran warna (color fringing).
- * 2) Bintik sensor dihaluskan dulu, baru tepi huruf dipertajam pada skala huruf (unsharp mask).
- * 3) Tinta dipertebal relatif terhadap putih kertas: teks pudar → hitam tegas, latar tetap putih.
+ * Penajam foto Ultra-HD untuk mode "Pertajam" (BUKAN efek hitam-putih fotokopi):
+ * 1) Meratakan pencahayaan & menghilangkan bayangan / bias lampu secara lembut (warna asli kertas,
+ *    stempel, logo, dan foto tetap utuh & natural, tanpa merusak anti-aliasing huruf).
+ * 2) Penajaman fotografi multi-skala berbasis luminans dengan pembatas halo (edge-aware clamp)
+ *    sehingga huruf kecil tampak super tajam, halus, dan jernih seperti foto kamera resolusi tinggi.
+ * Memakai maksimal 3 buffer Float32 agar hemat memori & stabil di iPhone/Android hingga 3072 px.
  */
-function applyDocumentSharpen(data: Uint8ClampedArray, w: number, h: number): void {
+function applyPhotoHdSharpen(data: Uint8ClampedArray, w: number, h: number): void {
   const n = w * h
-  const luma = new Float32Array(n)
-  for (let i = 0; i < n; i++) {
-    const k = i * 4
-    luma[i] = 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]
+
+  // 1) Normalisasi pencahayaan lokal yang LEMBUT (hilangkan bayangan & bias kuning tanpa efek B&W keras)
+  const scale = 12
+  const bw = Math.max(8, Math.ceil(w / scale))
+  const bh = Math.max(8, Math.ceil(h / scale))
+  const bgR = new Float32Array(bw * bh)
+  const bgG = new Float32Array(bw * bh)
+  const bgB = new Float32Array(bw * bh)
+
+  for (let by = 0; by < bh; by++) {
+    const sy0 = by * scale
+    const sy1 = Math.min(h - 1, sy0 + scale - 1)
+    for (let bx = 0; bx < bw; bx++) {
+      const sx0 = bx * scale
+      const sx1 = Math.min(w - 1, sx0 + scale - 1)
+      let maxR = 0
+      let maxG = 0
+      let maxB = 0
+      for (let sy = sy0; sy <= sy1; sy += 2) {
+        for (let sx = sx0; sx <= sx1; sx += 2) {
+          const idx = (sy * w + sx) * 4
+          if (data[idx] > maxR) maxR = data[idx]
+          if (data[idx + 1] > maxG) maxG = data[idx + 1]
+          if (data[idx + 2] > maxB) maxB = data[idx + 2]
+        }
+      }
+      const bi = by * bw + bx
+      bgR[bi] = maxR
+      bgG[bi] = maxG
+      bgB[bi] = maxB
+    }
   }
-  // Radius penajaman mengikuti resolusi keluaran (±3 px pada 2000 px) = kira-kira tebal goresan huruf
-  const radius = Math.max(2, Math.round(Math.max(w, h) / 700))
-  // Basis yang sudah bebas bintik sensor (blur kecil), lalu dipertajam pada
-  // skala huruf. Buffer dipakai ulang: sebelumnya ±9 array Float32 seukuran
-  // output (±123 MB alokasi transien di 1556×2200) → risiko OOM tab iOS.
+
+  const smoothGrid = (grid: Float32Array) => {
+    const tmpG = new Float32Array(bw * bh)
+    for (let pass = 0; pass < 2; pass++) {
+      const src = pass === 0 ? grid : tmpG
+      const dst = pass === 0 ? tmpG : grid
+      for (let y = 0; y < bh; y++) {
+        for (let x = 0; x < bw; x++) {
+          let sum = 0
+          let cnt = 0
+          for (let dy = -2; dy <= 2; dy++) {
+            const yy = Math.max(0, Math.min(bh - 1, y + dy))
+            for (let dx = -2; dx <= 2; dx++) {
+              const xx = Math.max(0, Math.min(bw - 1, x + dx))
+              sum += src[yy * bw + xx]
+              cnt++
+            }
+          }
+          dst[y * bw + x] = sum / cnt
+        }
+      }
+    }
+  }
+  smoothGrid(bgR)
+  smoothGrid(bgG)
+  smoothGrid(bgB)
+
+  const sampleGrid = (
+    grid: Float32Array,
+    bx0: number,
+    bx1: number,
+    by0: number,
+    by1: number,
+    wx: number,
+    wy: number
+  ) =>
+    Math.max(
+      70,
+      grid[by0 * bw + bx0] * (1 - wx) * (1 - wy) +
+        grid[by0 * bw + bx1] * wx * (1 - wy) +
+        grid[by1 * bw + bx0] * (1 - wx) * wy +
+        grid[by1 * bw + bx1] * wx * wy
+    )
+
+  const luma = new Float32Array(n)
+  // Campur 58% menuju pencahayaan rata + kontras S-curve halus: bayangan & kuning hilang, warna & tekstur foto tetap asli
+  const lightBlend = 0.58
+  for (let y = 0; y < h; y++) {
+    const fy = y / scale
+    const by0 = Math.min(bh - 1, fy | 0)
+    const by1 = Math.min(bh - 1, by0 + 1)
+    const wy = fy - by0
+    const rowOffset = y * w * 4
+
+    for (let x = 0; x < w; x++) {
+      const fx = x / scale
+      const bx0 = Math.min(bw - 1, fx | 0)
+      const bx1 = Math.min(bw - 1, bx0 + 1)
+      const wx = fx - bx0
+
+      const locR = sampleGrid(bgR, bx0, bx1, by0, by1, wx, wy)
+      const locG = sampleGrid(bgG, bx0, bx1, by0, by1, wx, wy)
+      const locB = sampleGrid(bgB, bx0, bx1, by0, by1, wx, wy)
+
+      const idx = rowOffset + x * 4
+      const or = data[idx]
+      const og = data[idx + 1]
+      const ob = data[idx + 2]
+
+      // Batasi penguatan (gain maks 1.65) supaya noise gelap tidak ikut terangkat
+      const gR = Math.min(1.65, 246 / locR)
+      const gG = Math.min(1.65, 246 / locG)
+      const gB = Math.min(1.65, 246 / locB)
+
+      let nr = or + (or * gR - or) * lightBlend
+      let ng = og + (og * gG - og) * lightBlend
+      let nb = ob + (ob * gB - ob) * lightBlend
+
+      // S-curve kontras fotografi lembut + sedikit vibrance agar teks & stempel terlihat hidup & jernih
+      const L = 0.299 * nr + 0.587 * ng + 0.114 * nb
+      const norm = Math.max(0, Math.min(1, L / 255))
+      const curved = norm + 0.08 * Math.sin(Math.PI * 2 * norm) * -1
+      const cDelta = curved * 255 - L
+      nr += cDelta
+      ng += cDelta
+      nb += cDelta
+
+      const mean = (nr + ng + nb) / 3
+      const satBoost = 1.07
+      nr = mean + (nr - mean) * satBoost
+      ng = mean + (ng - mean) * satBoost
+      nb = mean + (nb - mean) * satBoost
+
+      const fr = nr < 0 ? 0 : nr > 255 ? 255 : nr
+      const fg = ng < 0 ? 0 : ng > 255 ? 255 : ng
+      const fb = nb < 0 ? 0 : nb > 255 ? 255 : nb
+      data[idx] = fr
+      data[idx + 1] = fg
+      data[idx + 2] = fb
+      luma[y * w + x] = 0.299 * fr + 0.587 * fg + 0.114 * fb
+    }
+  }
+
+  // 2) Penajaman fotografi 2 skala pada luminans saja (halus, bebas halo, bebas gerigi B&W)
   const tmp = new Float32Array(n)
-  const base = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
-  const blurFine = boxBlurChannel(base, w, h, 1, tmp, new Float32Array(n))
-  const blurStep = boxBlurChannel(base, w, h, radius, tmp, new Float32Array(n))
-  const blurLarge = boxBlurChannel(blurStep, w, h, radius, tmp, blurStep)
+  const blur = boxBlurChannel(luma, w, h, 1, tmp, new Float32Array(n))
 
+  // Pass 1: detail mikro (tepi huruf & garis tipis)
   for (let i = 0; i < n; i++) {
-    const L = luma[i]
-    const B = base[i]
-    // Gabungkan luminans asli dengan basis halus agar goresan huruf kecil 8pt tetap tajam tanpa bintik sensor
-    const S = L * 0.65 + B * 0.35
-    let detail = S - blurLarge[i]
-    if (detail > -1.8 && detail < 1.8) detail = 0
-    const fine = S - blurFine[i]
-    const sharp = S + detail * 2.1 + fine * 1.15
-
-    // Pertebal tinta relatif terhadap putih kertas (±252 setelah normalisasi cahaya):
-    // goresan abu-abu pudar → hitam tegas seperti scan 300 DPI, latar tetap putih bersih
-    const ink = Math.max(0, 252 - sharp - 5)
-    const target = 255 - Math.min(255, ink * 2.25)
-    const delta = target - L
+    let fine = luma[i] - blur[i]
+    if (fine > -1.4 && fine < 1.4) fine = 0
+    // Clamp anti-halo agar pinggiran huruf tidak pecah putih/hitam
+    const d = Math.max(-38, Math.min(38, fine * 1.65))
     const k = i * 4
-    const r = data[k] + delta
-    const g = data[k + 1] + delta
-    const b = data[k + 2] + delta
+    const r = data[k] + d
+    const g = data[k + 1] + d
+    const b = data[k + 2] + d
+    data[k] = r < 0 ? 0 : r > 255 ? 255 : r
+    data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
+    data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+  }
+
+  // Pass 2: ketegasan struktur huruf (local clarity radius 3) memakai ulang buffer `blur`
+  const medRadius = Math.max(2, Math.round(Math.max(w, h) / 900))
+  boxBlurChannel(luma, w, h, medRadius, tmp, blur)
+  for (let i = 0; i < n; i++) {
+    let med = luma[i] - blur[i]
+    if (med > -2.2 && med < 2.2) med = 0
+    const d = Math.max(-32, Math.min(32, med * 0.9))
+    const k = i * 4
+    const r = data[k] + d
+    const g = data[k + 1] + d
+    const b = data[k + 2] + d
     data[k] = r < 0 ? 0 : r > 255 ? 255 : r
     data[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
     data[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
@@ -2017,11 +2149,14 @@ export function warpAndEnhanceDocument(
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  // Keluaran HD maks 2560 px sisi panjang untuk Dokumen Asli maupun Pertajam
-  // (tetap aman di memori iOS karena buffer penajam dipakai ulang).
+  // Keluaran Ultra-HD maks 3072 px sisi panjang (hemat memori dengan 3 buffer)
+  // untuk Dokumen Asli maupun Pertajam agar teks kecil sangat jelas & halus.
   const useBicubic = true
-  const MAX_DIM = 2560
-  const MIN_LONG = mode === 'ocr' ? Math.min(1800, Math.round(longest * 1.15)) : Math.min(1800, Math.round(longest * 1.25))
+  const MAX_DIM = mode === 'ocr' ? 2200 : 3072
+  const MIN_LONG =
+    mode === 'ocr'
+      ? Math.min(1800, Math.round(longest * 1.15))
+      : Math.min(2400, Math.round(longest * 1.4))
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut
@@ -2116,8 +2251,7 @@ export function warpAndEnhanceDocument(
   }
 
   if (mode === 'sharpen') {
-    applyCamScannerFilter(outData, dstW, dstH, 'magic')
-    applyDocumentSharpen(outData, dstW, dstH)
+    applyPhotoHdSharpen(outData, dstW, dstH)
   } else if (mode === 'ocr') {
     applyCamScannerFilter(outData, dstW, dstH, 'bw')
     applyUnsharpMask(outData, dstW, dstH, 0.55)
@@ -2134,7 +2268,7 @@ export function warpAndEnhanceDocument(
   }
   return {
     canvas: finalCanvas,
-    dataUrl: finalCanvas.toDataURL('image/jpeg', 0.95),
+    dataUrl: finalCanvas.toDataURL('image/jpeg', 0.96),
   }
 }
 
