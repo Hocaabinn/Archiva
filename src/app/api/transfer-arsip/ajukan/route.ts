@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { catatLogAktivitas, kirimNotifikasiKeUser, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
-import { generateBeritaAcaraTransferPDF } from '@/lib/pdf-transfer-arsip'
+import { catatLogAktivitas, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
 
 export const dynamic = 'force-dynamic'
 
@@ -73,7 +72,7 @@ export async function POST(request: NextRequest) {
     const { data: docs, error: docErr } = await admin
       .from('dokumen')
       .select(`
-        id, kode_arsip, nomor_dokumen, nomor_ppl, judul, status, jumlah_halaman, tanggal_kadaluarsa, lokasi_saat_ini, boks_id,
+        id, kode_arsip, nomor_dokumen, nomor_ppl, judul, status, disetujui_oleh, jumlah_halaman, tanggal_kadaluarsa, lokasi_saat_ini, boks_id,
         kategori_dokumen:kategori_id(nama),
         boks:boks_id(nomor_boks),
         dokumen_boks(urutan, jumlah_lembar, boks:boks_id(nomor_boks))
@@ -93,6 +92,17 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Pastikan semua dokumen adalah Hardcopy (disetujui_oleh terisi), bukan Dokumen Digital
+    const digitalDocs = docs.filter((d) => !d.disetujui_oleh)
+    if (digitalDocs.length > 0) {
+      return NextResponse.json(
+        {
+          error: `Hanya dokumen berstatus Hardcopy yang dapat ditransfer ke Inaktif. Dokumen Digital tidak dapat ditransfer: ${digitalDocs.map((d) => d.kode_arsip).join(', ')}`,
+        },
+        { status: 400 }
+      )
+    }
+
     // Cek apakah ada yang sedang menunggu konfirmasi serah terima sebelumnya
     const { data: pendingSt } = await admin
       .from('serah_terima')
@@ -107,71 +117,32 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Generate Nomor BA/BST terstruktur & berurutan per bulan: BST/YYYY/MM/0001
     const now = new Date()
-    const nomorBa = `BAST-TRANSFER/${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}/${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+    const yyyy = now.getFullYear()
+    const mm = String(now.getMonth() + 1).padStart(2, '0')
+    const baPrefix = `BST/${yyyy}/${mm}/`
 
-    // 3. Susun data untuk PDF Berita Acara (Mencantumkan seluruh nomor boks)
-    const dokumenListForPdf = docs.map((d: any) => {
-      const expDate = d.tanggal_kadaluarsa ? new Date(d.tanggal_kadaluarsa) : new Date()
-      const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    const { data: existingBaRows } = await admin
+      .from('serah_terima')
+      .select('keterangan')
+      .ilike('keterangan', `%${baPrefix}%`)
 
-      let nomorBoksLabel = '-'
-      if (d.dokumen_boks && Array.isArray(d.dokumen_boks) && d.dokumen_boks.length > 0) {
-        nomorBoksLabel = d.dokumen_boks
-          .sort((a: any, b: any) => (a.urutan || 0) - (b.urutan || 0))
-          .map((db: any) => `B.${db.boks?.nomor_boks || '?'}`)
-          .join(', ')
-      } else if (d.boks?.nomor_boks) {
-        nomorBoksLabel = `B.${d.boks.nomor_boks}`
+    let maxSeq = 0
+    const seqRegex = new RegExp(`BST/${yyyy}/${mm}/(\\d+)`)
+    for (const row of existingBaRows || []) {
+      const m = String(row.keterangan || '').match(seqRegex)
+      if (m) {
+        const num = parseInt(m[1], 10)
+        if (!Number.isNaN(num) && num > maxSeq) {
+          maxSeq = num
+        }
       }
+    }
+    const nomorBa = `${baPrefix}${String(maxSeq + 1).padStart(4, '0')}`
 
-      const parts = (d.kode_arsip || '').split('_')
-      const tahunDok = parts[0] && /^\d{4}$/.test(parts[0]) ? parts[0] : String(now.getFullYear())
-      const kodePerusahaan = parts[1] && /^\d{4}$/.test(parts[1]) ? parts[1] : '2000'
-      const paymentNumber = d.nomor_ppl || d.nomor_dokumen || (parts.length >= 3 ? parts[2] : '-')
-
-      return {
-        nomorPayment: paymentNumber,
-        kodeArsip: d.kode_arsip,
-        judul: d.judul,
-        kategori: d.kategori_dokumen?.nama || 'Umum',
-        tahun: tahunDok,
-        kodePerusahaan,
-        lokasiAsal: d.lokasi_saat_ini || 'Rak Aktif',
-        jumlahHalaman: d.jumlah_halaman || 1,
-        tanggalKadaluarsa: d.tanggal_kadaluarsa || '-',
-        sisaHari: diffDays,
-        nomorBoks: nomorBoksLabel,
-      }
-    })
-
-    const unitName = (profile.unit_organisasi as any)?.nama || 'Keuangan'
-
-    const pdfBytes = await generateBeritaAcaraTransferPDF({
-      nomorBa,
-      tanggalBa: now.toISOString(),
-      pengirim: {
-        nama: profile.nama_lengkap || profile.email,
-        email: profile.email,
-        unit: unitName,
-      },
-      penerima: {
-        nama: picInaktifUser.nama_lengkap || picInaktifUser.email,
-        email: picInaktifUser.email,
-      },
-      lokasiTujuan: 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01',
-      dokumenList: dokumenListForPdf,
-      catatan: catatan || undefined,
-    })
-
-    // Simpan PDF BA ke bucket arsip-aktif
-    const baPdfPath = `berita-acara/${nomorBa.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`
-    await admin.storage.from('arsip-aktif').upload(baPdfPath, Buffer.from(pdfBytes), {
-      contentType: 'application/pdf',
-      upsert: true,
-    })
-
-    // 4. Buat record serah_terima untuk masing-masing dokumen dengan penanda TRANSFER_INAKTIF + MENUNGGU_ATASAN
+    // PDF Berita Acara baru diterbitkan & dapat diunduh setelah disetujui Atasan
+    // 3. Buat record serah_terima untuk masing-masing dokumen dengan penanda TRANSFER_INAKTIF + MENUNGGU_ATASAN
     const createdStIds: string[] = []
     for (const d of docs) {
       const { data: st } = await admin
@@ -184,7 +155,7 @@ export async function POST(request: NextRequest) {
           ke_lokasi: 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01',
           status_serah: 'Menunggu konfirmasi',
           keterangan: `TRANSFER_INAKTIF | ${nomorBa} | MENUNGGU_ATASAN | ${catatan || 'Penyerahan berkas ke Gudang Inaktif'}`,
-          bukti_pdf_path: baPdfPath,
+          bukti_pdf_path: null,
           tanggal_serah: now.toISOString(),
         })
         .select('id')
@@ -199,25 +170,25 @@ export async function POST(request: NextRequest) {
         dokumen_id: d.id,
         user_id: user.id,
         aksi: 'serah_terima',
-        keterangan: `Pengajuan transfer berkas fisik ke Gudang Inaktif (${nomorBa}) oleh PIC Arsip Aktif. Menunggu persetujuan Atasan sebelum verifikasi scan PIC Inaktif.`,
+        keterangan: `Pengajuan transfer berkas fisik ke Gudang Inaktif (${nomorBa}) oleh PIC Arsip Aktif. Status: Menunggu Persetujuan Atasan.`,
       })
     }
 
-    // 5. Kirim notifikasi ke Atasan Arsip Aktif untuk persetujuan batch transfer
+    // 4. Kirim notifikasi ke Atasan Arsip Aktif untuk persetujuan batch transfer
     await kirimNotifikasiKePeran({
       roles: ['atasan_aktif'],
       judul: `Persetujuan Transfer Arsip (${nomorBa})`,
-      isi: `PIC Arsip Aktif (${profile.nama_lengkap || profile.email}) mengajukan transfer ${docs.length} berkas dokumen (${nomorBa}) ke Gudang Inaktif. Silakan tinjau Berita Acara dan berikan persetujuan.`,
+      isi: `PIC Arsip Aktif (${profile.nama_lengkap || profile.email}) mengajukan transfer ${docs.length} berkas dokumen (${nomorBa}) ke Gudang Inaktif. Silakan tinjau dan berikan persetujuan agar Berita Acara (PDF) dapat diterbitkan.`,
     })
 
     return NextResponse.json({
       success: true,
-      message: `${docs.length} berkas berhasil diajukan (${nomorBa}). Menunggu persetujuan Atasan sebelum masuk antrean scan PIC Inaktif.`,
+      message: `${docs.length} berkas berhasil diajukan dengan nomor ${nomorBa}. Status: Menunggu Persetujuan Atasan (PDF Berita Acara tersedia setelah disetujui).`,
       nomorBa,
       nomor_ba: nomorBa,
-      baPdfPath,
-      ba_pdf_path: baPdfPath,
-      baPdfUrl: `/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(baPdfPath)}`,
+      baPdfPath: null,
+      ba_pdf_path: null,
+      baPdfUrl: null,
       totalDokumen: docs.length,
       total_dokumen: docs.length,
       serahTerimaIds: createdStIds,
