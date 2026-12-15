@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useMemo } from 'react'
-import { MapPin, Loader2, AlertCircle } from 'lucide-react'
+import { MapPin, Loader2, AlertCircle, Sparkles, Check } from 'lucide-react'
 
 export interface LokasiItem {
   id: string
@@ -10,6 +10,7 @@ export interface LokasiItem {
   tingkat: 'Gedung' | 'Ruangan' | 'Rak'
   status?: 'Aktif' | 'Nonaktif'
   parent_id: string | null
+  kapasitas_boks?: number
 }
 
 export interface LokasiCascadeValue {
@@ -40,6 +41,7 @@ export function LokasiCascadeSelect({
   excludeInaktif = false,
 }: LokasiCascadeSelectProps) {
   const [allLokasi, setAllLokasi] = useState<LokasiItem[]>([])
+  const [boksCountByRak, setBoksCountByRak] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
 
@@ -47,21 +49,33 @@ export function LokasiCascadeSelect({
   const [selectedRuanganId, setSelectedRuanganId] = useState<string>('')
   const [selectedRakId, setSelectedRakId] = useState<string>(valueRakId)
 
-  // 1. Fetch data Master Lokasi (hanya yang status Aktif untuk pilihan formulir)
+  // 1. Fetch data Master Lokasi (hanya yang status Aktif) + jumlah boks per rak untuk Rekomendasi Rak
   useEffect(() => {
     let active = true
     async function load() {
       try {
         setLoading(true)
-        const res = await fetch('/api/lokasi?status=Aktif')
+        const [res, boksRes] = await Promise.all([
+          fetch('/api/lokasi?status=Aktif'),
+          fetch('/api/boks').catch(() => null),
+        ])
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Gagal memuat Master Lokasi')
+        const counts: Record<string, number> = {}
+        if (boksRes && boksRes.ok) {
+          const boksJson = await boksRes.json()
+          const boksArr = Array.isArray(boksJson.data) ? boksJson.data : []
+          for (const b of boksArr) {
+            if (b?.rak_id) counts[b.rak_id] = (counts[b.rak_id] || 0) + 1
+          }
+        }
         if (active) {
           // Pastikan hanya lokasi berstatus Aktif
           const activeOnly = (data.raw || []).filter(
             (l: LokasiItem) => !l.status || l.status === 'Aktif'
           )
           setAllLokasi(activeOnly)
+          setBoksCountByRak(counts)
           setFetchError(null)
         }
       } catch (err: unknown) {
@@ -126,6 +140,13 @@ export function LokasiCascadeSelect({
             setSelectedGedungId(gedung.id)
             setSelectedRuanganId(ruangan.id)
             setSelectedRakId(rak.id)
+            onChange({
+              rakId: rak.id,
+              lokasiString: `${gedung.nama} > ${ruangan.nama} > ${rak.nama}`,
+              gedungNama: gedung.nama,
+              ruanganNama: ruangan.nama,
+              rakNama: rak.nama,
+            })
             return
           }
         }
@@ -248,6 +269,70 @@ export function LokasiCascadeSelect({
     }
   }
 
+  const rekomendasiRaks = useMemo(() => {
+    const byId = new Map<string, LokasiItem>()
+    for (const l of allLokasi) byId.set(l.id, l)
+    const list: {
+      rakId: string
+      rakNama: string
+      ruanganId: string
+      ruanganNama: string
+      gedungId: string
+      gedungNama: string
+      lokasiString: string
+      terisiBoks: number
+      kapasitasBoks: number
+      sisaBoks: number
+      persen: number
+    }[] = []
+
+    for (const rak of allLokasi) {
+      if (rak.tingkat !== 'Rak' || rak.status === 'Nonaktif') continue
+      const ruangan = rak.parent_id ? byId.get(rak.parent_id) : undefined
+      const gedung = ruangan?.parent_id ? byId.get(ruangan.parent_id) : undefined
+      if (!ruangan || !gedung || ruangan.status === 'Nonaktif' || gedung.status === 'Nonaktif') continue
+      if (excludeInaktif) {
+        const gabungan = `${gedung.nama} ${ruangan.nama} ${rak.nama}`.toLowerCase()
+        if (gabungan.includes('inaktif') || gabungan.includes('record')) continue
+      }
+      const terisiBoks = boksCountByRak[rak.id] || 0
+      const kapasitasBoks = Math.max(terisiBoks, Number(rak.kapasitas_boks) || 5)
+      const sisaBoks = Math.max(0, kapasitasBoks - terisiBoks)
+      if (sisaBoks <= 0) continue
+      const persen = Math.min(100, Math.round((terisiBoks / Math.max(1, kapasitasBoks)) * 100))
+      list.push({
+        rakId: rak.id,
+        rakNama: rak.nama,
+        ruanganId: ruangan.id,
+        ruanganNama: ruangan.nama,
+        gedungId: gedung.id,
+        gedungNama: gedung.nama,
+        lokasiString: `${gedung.nama} > ${ruangan.nama} > ${rak.nama}`,
+        terisiBoks,
+        kapasitasBoks,
+        sisaBoks,
+        persen,
+      })
+    }
+
+    list.sort((a, b) => a.persen - b.persen || b.sisaBoks - a.sisaBoks || a.rakNama.localeCompare(b.rakNama, 'id'))
+    return list.slice(0, 3)
+  }, [allLokasi, boksCountByRak, excludeInaktif])
+
+  const handleSelectRekomendasiRak = (item: (typeof rekomendasiRaks)[number]) => {
+    if (disabled) return
+    setSelectedGedungId(item.gedungId)
+    setSelectedRuanganId(item.ruanganId)
+    setSelectedRakId(item.rakId)
+    onChange({
+      rakId: item.rakId,
+      lokasiString: item.lokasiString,
+      gedungNama: item.gedungNama,
+      ruanganNama: item.ruanganNama,
+      rakNama: item.rakNama,
+    })
+  }
+
   const selectedLocString = useMemo(() => {
     if (!selectedGedungId || !selectedRuanganId || !selectedRakId) return ''
     const g = allLokasi.find((l) => l.id === selectedGedungId)
@@ -280,7 +365,59 @@ export function LokasiCascadeSelect({
           <span>{fetchError}</span>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
+          {/* Rekomendasi Rak 1-Klik agar tidak perlu buka Master Lokasi */}
+          {!loading && rekomendasiRaks.length > 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-sans">
+                <span className="font-bold text-emerald-900 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Rekomendasi Rak Siap Diisi (klik langsung):</span>
+                </span>
+                <span className="text-[10px] text-emerald-700 hidden sm:inline">
+                  Urut dari paling longgar
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                {rekomendasiRaks.map((rek, idx) => {
+                  const isActive = selectedRakId === rek.rakId
+                  return (
+                    <button
+                      key={rek.rakId}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => handleSelectRekomendasiRak(rek)}
+                      className={`text-left rounded-md border px-2.5 py-1.5 transition-all cursor-pointer font-sans ${
+                        isActive
+                          ? 'border-[#0284C7] bg-white ring-1 ring-[#0284C7]'
+                          : 'border-emerald-200/90 bg-white/90 hover:border-emerald-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-[#0F172A] truncate">
+                          {rek.rakNama}
+                        </span>
+                        {isActive ? (
+                          <Check className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                        ) : idx === 0 ? (
+                          <span className="text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0">
+                            Utama
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[10px] text-[#64748B] truncate">
+                        {rek.gedungNama} &gt; {rek.ruanganNama}
+                      </p>
+                      <p className="text-[10px] font-mono font-semibold text-emerald-700 mt-0.5">
+                        Sisa {rek.sisaBoks}/{rek.kapasitasBoks} box
+                      </p>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Grid 3 Dropdown Bertingkat */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {/* 1. GEDUNG */}
@@ -338,11 +475,16 @@ export function LokasiCascadeSelect({
                 className="w-full h-10 px-2.5 text-xs font-mono bg-white border border-[#CBD7E3] rounded-md focus:outline-none focus:border-[#1E3A5F] text-[#111827] disabled:bg-[#F1F5F9]"
               >
                 <option value="">-- Pilih Rak --</option>
-                {rakOptions.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.nama} {k.kode ? `(${k.kode})` : ''}
-                  </option>
-                ))}
+                {rakOptions.map((k) => {
+                  const terisi = boksCountByRak[k.id] || 0
+                  const kap = Math.max(terisi, Number(k.kapasitas_boks) || 5)
+                  const sisa = Math.max(0, kap - terisi)
+                  return (
+                    <option key={k.id} value={k.id}>
+                      {k.nama} {k.kode ? `(${k.kode})` : ''} — Sisa {sisa}/{kap} box
+                    </option>
+                  )
+                })}
               </select>
             </div>
           </div>
