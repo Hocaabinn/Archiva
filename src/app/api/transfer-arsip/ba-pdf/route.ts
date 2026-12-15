@@ -27,6 +27,26 @@ export async function GET(request: NextRequest) {
     }
 
     const admin = createAdminClient()
+
+    // Pastikan BA sudah disetujui Atasan sebelum PDF boleh diunduh
+    const { data: relatedRows } = await admin
+      .from('serah_terima')
+      .select('status_serah, keterangan')
+      .eq('bukti_pdf_path', filePath)
+
+    if (
+      relatedRows &&
+      relatedRows.length > 0 &&
+      relatedRows.some(
+        (r) => r.status_serah === 'Menunggu konfirmasi' && String(r.keterangan || '').includes('MENUNGGU_ATASAN')
+      )
+    ) {
+      return NextResponse.json(
+        { error: 'Berita Acara belum dapat diunduh karena masih berstatus Menunggu Persetujuan Atasan.' },
+        { status: 403 }
+      )
+    }
+
     let downloadRes = await admin.storage.from('arsip-aktif').download(filePath)
     if (downloadRes.error || !downloadRes.data) {
       downloadRes = await admin.storage.from('arsip-inaktif').download(filePath)
