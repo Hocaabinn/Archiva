@@ -51,7 +51,7 @@ export async function POST(
     const admin = createAdminClient()
     const { data: doc, error: docError } = await admin
       .from('dokumen')
-      .select('id, kode_arsip, judul, status, pemilik_id, unit_id')
+      .select('id, kode_arsip, judul, status, pemilik_id, unit_id, boks_id, lokasi_saat_ini')
       .eq('id', id)
       .single()
 
@@ -62,6 +62,25 @@ export async function POST(
     if (doc.status !== 'menunggu_persetujuan') {
       return NextResponse.json(
         { error: `Dokumen tidak dalam status menunggu persetujuan (status saat ini: ${doc.status}).` },
+        { status: 400 }
+      )
+    }
+
+    // Pastikan berkas fisik (Hardcopy) sudah dikonfirmasi penyimpanannya di menu Penyimpanan Dokumen
+    const { data: fisikLog } = await admin
+      .from('serah_terima')
+      .select('id')
+      .eq('dokumen_id', doc.id)
+      .ilike('keterangan', '%PENYIMPANAN_HARDCOPY%')
+      .limit(1)
+      .maybeSingle()
+
+    if (!fisikLog || !doc.boks_id || doc.lokasi_saat_ini === 'Menunggu Penyimpanan Fisik') {
+      return NextResponse.json(
+        {
+          error:
+            'Dokumen masih berstatus Draft • Menunggu Hardcopy. Berkas fisik wajib dikonfirmasi penyimpanannya ke Rak/Box oleh PIC Arsip Aktif melalui menu Penyimpanan Dokumen terlebih dahulu.',
+        },
         { status: 400 }
       )
     }
