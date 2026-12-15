@@ -57,6 +57,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const aksi = body.aksi
     const alasanPenolakan = (body.alasan_penolakan || body.alasan || '').trim()
     const scannedKode = (body.scanned_kode_arsip || body.scanCodeMatch || '').trim()
+    const rakIdInput = typeof body.rak_id === 'string' ? body.rak_id.trim() : ''
+    const boksIdInput = typeof body.boks_id === 'string' ? body.boks_id.trim() : ''
+    const modeBoksInput = typeof body.mode_boks === 'string' ? body.mode_boks.trim().toLowerCase() : ''
+    const lokasiLabelInput = typeof body.lokasi_label === 'string' ? body.lokasi_label.trim() : ''
 
     if (!aksi || (aksi !== 'terima' && aksi !== 'tolak')) {
       return NextResponse.json({ error: "Aksi tidak valid. Pilih 'terima' atau 'tolak'." }, { status: 400 })
@@ -165,28 +169,78 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       )
     }
 
-    // 1. Cari Rak Inaktif 01 di Master Lokasi
-    const { data: rakInaktif } = await admin
-      .from('lokasi')
-      .select('id, nama')
-      .eq('nama', 'Rak Inaktif 01')
-      .eq('tingkat', 'Rak')
-      .limit(1)
-      .maybeSingle()
+    // 1. Tentukan Rak Inaktif tujuan (dari pilihan PIC Inaktif atau fallback Rak Inaktif default)
+    let targetRakId = rakIdInput
+    let lokasiInaktifStr = lokasiLabelInput || 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01'
+
+    if (targetRakId) {
+      const { data: chosenRak } = await admin
+        .from('lokasi')
+        .select('id, nama, tingkat, status, parent_id')
+        .eq('id', targetRakId)
+        .maybeSingle()
+
+      if (!chosenRak || chosenRak.tingkat !== 'Rak' || chosenRak.status !== 'Aktif') {
+        return NextResponse.json(
+          { error: 'Rak Inaktif tujuan harus terdaftar di Master Lokasi tingkat Rak dan berstatus Aktif.' },
+          { status: 400 }
+        )
+      }
+
+      if (!lokasiLabelInput) {
+        let label = chosenRak.nama
+        if (chosenRak.parent_id) {
+          const { data: ruang } = await admin
+            .from('lokasi')
+            .select('id, nama, parent_id')
+            .eq('id', chosenRak.parent_id)
+            .maybeSingle()
+          if (ruang) {
+            if (ruang.parent_id) {
+              const { data: gedung } = await admin
+                .from('lokasi')
+                .select('id, nama')
+                .eq('id', ruang.parent_id)
+                .maybeSingle()
+              label = gedung ? `${gedung.nama} > ${ruang.nama} > ${chosenRak.nama}` : `${ruang.nama} > ${chosenRak.nama}`
+            } else {
+              label = `${ruang.nama} > ${chosenRak.nama}`
+            }
+          }
+        }
+        lokasiInaktifStr = label
+      }
+    } else {
+      const { data: rakInaktif } = await admin
+        .from('lokasi')
+        .select('id, nama')
+        .eq('tingkat', 'Rak')
+        .eq('status', 'Aktif')
+        .ilike('nama', '%inaktif%')
+        .order('nama', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+      if (rakInaktif?.id) {
+        targetRakId = rakInaktif.id
+      }
+    }
 
     let inaktifBoksId = null
     let detailAlokasiInaktif: any[] = []
-    const lokasiInaktifStr = 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01'
 
-    if (rakInaktif) {
+    if (targetRakId) {
       try {
-        const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, rakInaktif.id)
+        const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
+          pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
+          buatBoksBaru: modeBoksInput === 'boks_baru',
+          excludeDokumenId: doc.id,
+        })
         if (boksResult) {
           inaktifBoksId = boksResult.id
           detailAlokasiInaktif = boksResult.detailAlokasi || []
         }
       } catch (boksErr) {
-        console.warn('Gagal alokasi box inaktif otomatis:', boksErr)
+        console.warn('Gagal alokasi box inaktif:', boksErr)
       }
     }
 
@@ -245,12 +299,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
     }
 
-    // 4. Update status serah terima menjadi 'Diterima'
+    const boksLabel = detailAlokasiInaktif.length > 0
+      ? detailAlokasiInaktif.map((d) => `BOX-${d.boks.nomor_boks}`).join(', ')
+      : 'Box Inaktif'
+
+    // 4. Update status serah terima menjadi 'Diterima' & simpan lokasi + boks inaktif final
     await admin
       .from('serah_terima')
       .update({
         status_serah: 'Diterima',
         tanggal_terima: nowISO,
+        ke_lokasi: `${lokasiInaktifStr}${detailAlokasiInaktif.length > 0 ? ` (${boksLabel})` : ''}`,
       })
       .eq('id', st.id)
 
@@ -259,7 +318,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'pindah_inaktif',
-      keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr}, dan dialokasikan ke wadah box.`,
+      keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr} (${boksLabel}).`,
     })
 
     // 6. Notifikasi ke pemilik dokumen, penyerah (PIC Aktif), dan PIC Inaktif
@@ -288,13 +347,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       dokumenId: doc.id,
     })
 
-    const boksLabel = detailAlokasiInaktif.length > 0
-      ? detailAlokasiInaktif.map((d) => `BOX-${d.boks.nomor_boks}`).join(', ')
-      : 'Box Inaktif'
-
     return NextResponse.json({
       success: true,
-      message: `Dokumen ${doc.kode_arsip} berhasil diverifikasi dan resmi berstatus Inaktif di Gudang Inaktif.`,
+      message: `Dokumen ${doc.kode_arsip} berhasil diverifikasi dan resmi berstatus Inaktif di ${lokasiInaktifStr} (${boksLabel}).`,
       inaktifBoksId,
       alokasiBoks: {
         boksId: inaktifBoksId,
