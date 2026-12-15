@@ -8,6 +8,7 @@ import { AppLayout } from '@/components/layout/app-layout'
 import { playNotifSound } from '@/lib/notif-sound'
 import { type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
 import { bacaPdfDanOcrDiBrowser, buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
+import { deteksiTtePdfFile, type HasilDeteksiTtePdf } from '@/lib/deteksi-tte-pdf'
 import { CamScannerView, type HasilOcrKamera } from '@/components/serah-terima/camscanner-view'
 import {
   CameraCapabilitiesInfo,
@@ -31,6 +32,8 @@ import {
   QrCode,
   UploadCloud,
   FileUp,
+  ShieldCheck,
+  ShieldAlert,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KategoriDokumen, UserRole } from '@/types'
@@ -99,6 +102,9 @@ export default function UploadDokumenPage() {
 
   // Jenis Dokumen (default: Hardcopy karena sebagian besar dokumen memiliki berkas fisik)
   const [jenisDokumen, setJenisDokumen] = useState<'hardcopy' | 'digital'>('hardcopy')
+  const [tteResult, setTteResult] = useState<HasilDeteksiTtePdf | null>(null)
+  const [isCheckingTte, setIsCheckingTte] = useState(false)
+  const [tteAutoSwitched, setTteAutoSwitched] = useState(false)
 
   // Field Form Opsional
   const [penandatangan, setPenandatangan] = useState('')
@@ -534,6 +540,9 @@ export default function UploadDokumenPage() {
     setKodePerusahaanBerkas('')
     setCapturedPhotos([])
     setSelectedFile(file)
+    setTteResult(null)
+    setTteAutoSwitched(false)
+    setIsCheckingTte(true)
     utamaPathRef.current = null
     setErrorMsg(null)
 
@@ -543,6 +552,26 @@ export default function UploadDokumenPage() {
     let gagalBaca = ''
     setAutoDetectStatus('reading')
     const bacaKe = ++bacaKeRef.current
+
+    // Jalankan deteksi TTE kriptografis (struktur PDF + sertifikat X.509/PKCS#7) secara instan & paralel
+    deteksiTtePdfFile(file)
+      .then((hasilTte) => {
+        if (bacaKe !== bacaKeRef.current) return
+        setTteResult(hasilTte)
+        setIsCheckingTte(false)
+        if (hasilTte.terdeteksiTte) {
+          setJenisDokumen('digital')
+          setTteAutoSwitched(true)
+          const signerName = hasilTte.daftarTandaTangan[0]?.penandatangan
+          if (signerName) {
+            setPenandatangan((prev) => (prev.trim() ? prev : signerName))
+          }
+        }
+      })
+      .catch((tteErr) => {
+        console.warn('Gagal memeriksa TTE PDF:', tteErr)
+        if (bacaKe === bacaKeRef.current) setIsCheckingTte(false)
+      })
     try {
       // Mulai unggah ke Storage secara paralel di latar belakang agar submit nanti instan
       unggahLangsung([{ jenis: 'utama', file }])
@@ -1169,9 +1198,148 @@ export default function UploadDokumenPage() {
                   </p>
                 </button>
               </div>
-              {jenisDokumen === 'digital' && (
+              {jenisDokumen === 'digital' && !tteResult && !isCheckingTte && (
                 <div className="rounded-lg border border-[#BAE6FD] bg-white px-3 py-2 text-[11px] font-sans text-[#0369A1] leading-relaxed">
-                  <strong>Catatan Dokumen Digital:</strong> Pastikan file PDF memiliki sertifikat elektronik resmi (PSrE teregister Kominfo) dengan informasi penandatangan, waktu tanda tangan, dan status pencabutan. Foto/hasil scan biasa tidak termasuk Dokumen Digital dan harus dipilih sebagai <strong>Hardcopy</strong>.
+                  <strong>Catatan Dokumen Digital:</strong> Pastikan file PDF memiliki sertifikat elektronik resmi (PSrE teregister Kominfo) dengan informasi penandatangan, waktu tanda tangan, dan status pencabutan. Sistem akan memeriksa struktur TTE secara otomatis saat file PDF diunggah.
+                </div>
+              )}
+
+              {/* HASIL PEMERIKSAAN KRIPTOGRAFIS TTE PDF OTOMATIS */}
+              {isCheckingTte && (
+                <div className="rounded-lg border border-[#BAE6FD] bg-white px-3 py-2.5 text-[11px] font-sans text-[#0369A1] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Memeriksa struktur Tanda Tangan Elektronik (TTE) &amp; sertifikat X.509 pada PDF...</span>
+                </div>
+              )}
+
+              {!isCheckingTte && tteResult && tteResult.terdeteksiTte && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5 font-sans">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span className="text-xs font-bold text-emerald-900">
+                        Tanda Tangan Elektronik (TTE) Terdeteksi
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          tteResult.terdaftarKominfo
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-sky-100 text-sky-800 border-sky-300'
+                        }`}
+                      >
+                        {tteResult.terdaftarKominfo ? 'PSrE Teregister Kominfo' : 'Sertifikat Elektronik'}
+                      </span>
+                    </div>
+                    {tteAutoSwitched && jenisDokumen === 'digital' && (
+                      <span className="text-[10px] font-semibold text-emerald-700 bg-white border border-emerald-200 px-2 py-0.5 rounded-md">
+                        Otomatis dipilih: Dokumen Digital
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-emerald-900/90 leading-relaxed">{tteResult.ringkasan}</p>
+
+                  {tteResult.adaIndikasiModifikasi && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 flex items-start gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Perhatian Integritas:</strong> Cakupan ByteRange tanda tangan terakhir tidak mencapai akhir berkas PDF (ada indikasi penambahan/modifikasi setelah penandatanganan).
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    {tteResult.daftarTandaTangan.map((sig, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-emerald-200/80 bg-white p-2.5 text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5"
+                      >
+                        <div>
+                          <span className="text-[#64748B] block text-[10px]">Penandatangan</span>
+                          <strong className="text-[#0F172A]">
+                            {sig.penandatangan || 'Tidak tercantum'}
+                            {sig.organisasiPenandatangan ? ` (${sig.organisasiPenandatangan})` : ''}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[#64748B] block text-[10px]">Provider / Penerbit Sertifikat</span>
+                          <strong className="text-[#0F172A]">
+                            {sig.psreKominfoNama || sig.penerbit || sig.organisasiPenerbit || 'CA Elektronik'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-[#64748B] block text-[10px]">Waktu Tanda Tangan</span>
+                          <span className="font-mono text-[#0F172A]">{sig.waktuTandaTangan || '-'}</span>
+                        </div>
+                        <div>
+                          <span className="text-[#64748B] block text-[10px]">Masa Berlaku Sertifikat</span>
+                          <span className={sig.sertifikatKedaluwarsa ? 'text-red-600 font-semibold' : 'text-[#0F172A]'}>
+                            {sig.berlakuMulai && sig.berlakuSampai
+                              ? `${sig.berlakuMulai} s.d. ${sig.berlakuSampai}`
+                              : '-'}
+                            {sig.sertifikatKedaluwarsa ? ' (Kedaluwarsa)' : ''}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 border-t border-slate-100 text-[10px]">
+                          <span>
+                            <strong className="text-[#475569]">Info Pencabutan (Revokasi):</strong>{' '}
+                            {sig.punyaInfoPencabutan ? (
+                              <span className="text-emerald-700 font-semibold">
+                                Tersedia ({sig.sumberPencabutan.join(', ')})
+                              </span>
+                            ) : (
+                              <span className="text-amber-700">Tidak tertanam di sertifikat</span>
+                            )}
+                          </span>
+                          <span>
+                            <strong className="text-[#475569]">Integritas ByteRange:</strong>{' '}
+                            {sig.mencakupSeluruhDokumen ? (
+                              <span className="text-emerald-700 font-semibold">Utuh (100% dokumen)</span>
+                            ) : (
+                              <span className="text-amber-700 font-semibold">Sebagian / revisi sebelumnya</span>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!isCheckingTte && tteResult && !tteResult.terdeteksiTte && jenisDokumen === 'digital' && (
+                <div className="rounded-xl border border-red-200 bg-red-50/90 p-3.5 space-y-2 font-sans">
+                  <div className="flex items-start gap-2">
+                    <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <div className="flex-1 text-[11px] text-red-900 leading-relaxed">
+                      <p className="font-bold text-xs text-red-800">
+                        Peringatan: PDF Ini Bukan Dokumen Digital Tersertifikasi (Tidak Ada TTE)
+                      </p>
+                      <p className="mt-0.5">
+                        Hasil pemeriksaan struktur PDF tidak menemukan Tanda Tangan Elektronik (PKCS#7 / X.509 / PSrE Kominfo). Berkas ini kemungkinan besar hanya <strong>softcopy / hasil scan biasa</strong> yang wajib disimpan fisiknya sebagai <strong>Hardcopy</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJenisDokumen('hardcopy')
+                        setTteAutoSwitched(false)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#D97706] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#B45309] transition-colors cursor-pointer"
+                    >
+                      Ubah ke Hardcopy (Disarankan)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!isCheckingTte && tteResult && !tteResult.terdeteksiTte && jenisDokumen === 'hardcopy' && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] font-sans text-amber-900 flex items-center gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>
+                    <strong>Verifikasi PDF:</strong> Tidak ditemukan sertifikat TTE kriptografis (softcopy / hasil scan biasa) — pilihan <strong>Hardcopy</strong> sudah sesuai.
+                  </span>
                 </div>
               )}
             </div>
