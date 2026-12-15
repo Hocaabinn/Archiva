@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
 import { DocumentQR } from '@/components/documents/qr-code'
@@ -1421,10 +1422,19 @@ export default function MasterDataPage() {
                 <p className="text-xs text-[#6B7185] mt-0.5">
                   {isSuperadmin
                     ? 'Pengelolaan data template statis: Master Organisasi dan Master Kategori Dokumen.'
-                    : 'Mengelola struktur penyimpanan arsip berdasarkan gedung, ruangan, rak, dan boks serta memproses persetujuan Atasan atas penambahan lokasi baru yang diajukan PIC.'}
+                    : 'Mengelola struktur master gedung, ruangan, rak, dan boks. Untuk rekomendasi rak saat menyimpan dokumen, gunakan langsung di Daftar Dokumen atau Upload/Penyimpanan.'}
                 </p>
               </div>
             </div>
+            {!isSuperadmin && (
+              <Link
+                href="/dokumen"
+                className="inline-flex items-center gap-1.5 self-start sm:self-center rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors shrink-0"
+              >
+                <span>Rekomendasi Rak di Daftar Dokumen</span>
+                <MoveRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </div>
 
           {/* Tab Navigasi Master Data (dipisah sesuai peran) */}
