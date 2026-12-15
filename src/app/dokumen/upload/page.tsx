@@ -1085,7 +1085,7 @@ export default function UploadDokumenPage() {
                   JENIS DOKUMEN (WAJIB DIPILIH) <span className="text-red-500">*</span>
                 </span>
                 <p className="text-[11px] text-[#64748B] font-sans mt-0.5">
-                  Tentukan apakah dokumen ini murni digital (tidak ada wujud fisik) atau memiliki berkas fisik (hardcopy) yang wajib disimpan ke rak/boks arsip.
+                  Pilih apakah dokumen ini <strong>Hardcopy</strong> (berkas fisik yang difoto/scan) atau <strong>Dokumen Digital</strong> (PDF bertanda tangan elektronik tersertifikasi provider/Kominfo — bukan sekadar foto/softcopy).
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -1105,7 +1105,7 @@ export default function UploadDokumenPage() {
                     </span>
                   </div>
                   <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
-                    Dokumen fisik yang di-scan/foto ke PDF. Masuk sebagai <strong>Draft &bull; Menunggu Hardcopy</strong> hingga fisiknya disimpan ke Rak/Box di menu Penyimpanan Dokumen.
+                    Berkas fisik yang difoto/scan ke PDF (softcopy). Masuk sebagai <strong>Draft &bull; Menunggu Hardcopy</strong> hingga berkas fisiknya disimpan ke Rak/Box di menu Penyimpanan Dokumen.
                   </p>
                 </button>
 
@@ -1119,16 +1119,21 @@ export default function UploadDokumenPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-xs text-[#0F172A]">Dokumen Digital (Tanpa Fisik)</span>
+                    <span className="font-bold text-xs text-[#0F172A]">Dokumen Digital</span>
                     <span className="rounded-full bg-[#E7F6EC] border border-[#A7F3D0] px-2 py-0.5 text-[10px] font-bold text-[#1E6B3E]">
-                      Aktif &bull; Digital
+                      Aktif &bull; Dokumen Digital
                     </span>
                   </div>
                   <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
-                    Murni digital / tersertifikasi (tidak ada wujud fisik). Langsung berstatus <strong>Aktif &bull; Dokumen Digital</strong> tanpa perlu masuk antrean Penyimpanan Dokumen.
+                    PDF bertanda tangan elektronik tersertifikasi provider &amp; teregister Kominfo (memuat info penandatangan, waktu, &amp; status pencabutan; sah secara hukum, bukan foto/softcopy). Langsung berstatus <strong>Aktif &bull; Dokumen Digital</strong>.
                   </p>
                 </button>
               </div>
+              {jenisDokumen === 'digital' && (
+                <div className="rounded-lg border border-[#BAE6FD] bg-white px-3 py-2 text-[11px] font-sans text-[#0369A1] leading-relaxed">
+                  <strong>Catatan Dokumen Digital:</strong> Pastikan file PDF memiliki sertifikat elektronik resmi (PSrE teregister Kominfo) dengan informasi penandatangan, waktu tanda tangan, dan status pencabutan. Foto/hasil scan biasa tidak termasuk Dokumen Digital dan harus dipilih sebagai <strong>Hardcopy</strong>.
+                </div>
+              )}
             </div>
 
             {/* Opsi Dokumen Non-Payment Toggle */}
