@@ -34,6 +34,8 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
+import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
 
 function formatTglSlash(iso: string | null | undefined): string {
@@ -208,6 +210,8 @@ function TransferArsipContent() {
   const stopQrLoopRef = useRef<(() => void) | null>(null)
 
   const [acceptItem, setAcceptItem] = useState<TransferQueueItem | null>(null)
+  const [acceptLokasi, setAcceptLokasi] = useState<LokasiCascadeValue | null>(null)
+  const [acceptBoks, setAcceptBoks] = useState<PilihanBoksValue | null>(null)
   const [tandaTanganNama, setTandaTanganNama] = useState('')
   const [isAccepting, setIsAccepting] = useState(false)
 
@@ -784,6 +788,10 @@ function TransferArsipContent() {
           aksi: 'terima',
           tandaTanganNama: tandaTanganNama.trim() || userName,
           scanned_kode_arsip: acceptItem.dokumen.kode_arsip,
+          rak_id: acceptLokasi?.rakId || '',
+          lokasi_label: acceptLokasi?.lokasiString || '',
+          boks_id: acceptBoks?.mode === 'boks_lama' ? acceptBoks.boksId || '' : '',
+          mode_boks: acceptBoks?.mode || '',
         }),
       })
       const data = await res.json()
@@ -791,9 +799,11 @@ function TransferArsipContent() {
       showToast(
         'success',
         `Berkas ${acceptItem.dokumen.kode_arsip} Diterima`,
-        `Status berubah menjadi Inaktif dan ditempatkan di ${data.alokasiBoks?.nomorBoks || 'Box Inaktif'}.`
+        `Status berubah menjadi Inaktif di ${data.lokasi || 'Gudang Inaktif'} (${data.alokasiBoks?.nomorBoks || 'Box Inaktif'}).`
       )
       setAcceptItem(null)
+      setAcceptLokasi(null)
+      setAcceptBoks(null)
       await fetchAllData()
     } catch (err: unknown) {
       showToast('reject', err instanceof Error ? err.message : 'Gagal menerima berkas.')
@@ -1955,12 +1965,20 @@ function TransferArsipContent() {
       {/* Modal Konfirmasi Terima Fisik (PIC Inaktif) */}
       {acceptItem && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-[#ECEEF5] space-y-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl border border-[#ECEEF5] space-y-4">
             <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-3">
               <h3 className="text-base font-bold text-[#1F2333] flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-[#2F9E5B]" /> Konfirmasi Penerimaan Fisik
+                <ShieldCheck className="h-5 w-5 text-[#2F9E5B]" /> Konfirmasi Penerimaan &amp; Penempatan Fisik Inaktif
               </h3>
-              <button type="button" onClick={() => setAcceptItem(null)}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAcceptItem(null)
+                  setAcceptLokasi(null)
+                  setAcceptBoks(null)
+                }}
+                className="text-lg text-[#64748B] hover:text-[#1F2333] cursor-pointer"
+              >
                 &times;
               </button>
             </div>
@@ -1972,10 +1990,37 @@ function TransferArsipContent() {
               <p>
                 <strong>Judul:</strong> {acceptItem.dokumen.judul}
               </p>
-              <p>
-                <strong>No. BA/BST:</strong> <span className="font-mono">{acceptItem.nomor_ba}</span>
-              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                <p>
+                  <strong>No. BA/BST:</strong> <span className="font-mono">{acceptItem.nomor_ba}</span>
+                </p>
+                <p>
+                  <strong>Jumlah Halaman:</strong>{' '}
+                  <span className="font-mono font-semibold">{acceptItem.dokumen.jumlah_halaman || 1} lembar</span>
+                </p>
+              </div>
             </div>
+
+            <div className="space-y-3 rounded-xl border border-[#BAE6FD] bg-[#F8FBFE]/70 p-3.5">
+              <LokasiCascadeSelect
+                onlyInaktif
+                valueRakId={acceptLokasi?.rakId}
+                onChange={(val) => {
+                  setAcceptLokasi(val)
+                  if (!val) setAcceptBoks(null)
+                }}
+                required
+                label="LOKASI GUDANG INAKTIF (GEDUNG > RUANGAN > RAK INAKTIF)"
+              />
+              <RekomendasiBoksPicker
+                rakId={acceptLokasi?.rakId}
+                jumlahHalaman={acceptItem.dokumen.jumlah_halaman || 1}
+                excludeDokumenId={acceptItem.dokumen.id}
+                value={acceptBoks}
+                onChange={setAcceptBoks}
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-[#1F2333] mb-1">
                 Nama Penerima (PIC Inaktif)
@@ -1990,14 +2035,18 @@ function TransferArsipContent() {
             <div className="flex justify-end gap-2 pt-2 border-t border-[#ECEEF5]">
               <button
                 type="button"
-                onClick={() => setAcceptItem(null)}
+                onClick={() => {
+                  setAcceptItem(null)
+                  setAcceptLokasi(null)
+                  setAcceptBoks(null)
+                }}
                 className="px-3.5 py-2 text-xs rounded-lg border border-[#D5D9E2] cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
-                disabled={isAccepting}
+                disabled={isAccepting || !acceptLokasi?.rakId}
                 onClick={handleConfirmTerima}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#2F9E5B] text-white hover:bg-[#238148] disabled:opacity-50 cursor-pointer"
               >
