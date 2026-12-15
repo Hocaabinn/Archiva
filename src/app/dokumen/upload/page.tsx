@@ -96,8 +96,8 @@ export default function UploadDokumenPage() {
   const [kodePerusahaanBerkas, setKodePerusahaanBerkas] = useState('')
   const [nomorDokumenNonPayment, setNomorDokumenNonPayment] = useState('')
 
-  // Jenis Dokumen Wajib Dipilih (Dokumen Digital vs Hardcopy)
-  const [jenisDokumen, setJenisDokumen] = useState<'digital' | 'hardcopy' | ''>('')
+  // Jenis Dokumen (default: Hardcopy karena sebagian besar dokumen memiliki berkas fisik)
+  const [jenisDokumen, setJenisDokumen] = useState<'hardcopy' | 'digital'>('hardcopy')
 
   // Field Form Opsional
   const [penandatangan, setPenandatangan] = useState('')
@@ -481,7 +481,7 @@ export default function UploadDokumenPage() {
     setIsOcrReading(false)
     setLampiranFiles([])
     setSelectedLokasi(null)
-    setJenisDokumen('')
+    setJenisDokumen('hardcopy')
     setErrorMsg(null)
     setPeringatanBerkas('')
     setPeringatanLampiran('')
@@ -1088,26 +1088,6 @@ export default function UploadDokumenPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => setJenisDokumen('digital')}
-                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
-                    jenisDokumen === 'digital'
-                      ? 'border-[#0284C7] bg-[#F0F9FF] ring-2 ring-[#0284C7]/20 shadow-xs'
-                      : 'border-[#CBD7E3] bg-white hover:border-[#7DD3FC]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-xs text-[#0F172A]">Dokumen Digital</span>
-                    <span className="rounded-full bg-[#E7F6EC] border border-[#A7F3D0] px-2 py-0.5 text-[10px] font-bold text-[#1E6B3E]">
-                      Aktif &bull; Digital
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
-                    Murni digital / tersertifikasi (tidak ada wujud fisik). Langsung berstatus <strong>Aktif &bull; Dokumen Digital</strong> tanpa perlu masuk antrean Penyimpanan Dokumen.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setJenisDokumen('hardcopy')}
                   className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
                     jenisDokumen === 'hardcopy'
@@ -1123,6 +1103,26 @@ export default function UploadDokumenPage() {
                   </div>
                   <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
                     Dokumen fisik yang di-scan/foto ke PDF. Masuk sebagai <strong>Draft &bull; Menunggu Hardcopy</strong> hingga fisiknya disimpan ke Rak/Box di menu Penyimpanan Dokumen.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setJenisDokumen('digital')}
+                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
+                    jenisDokumen === 'digital'
+                      ? 'border-[#0284C7] bg-[#F0F9FF] ring-2 ring-[#0284C7]/20 shadow-xs'
+                      : 'border-[#CBD7E3] bg-white hover:border-[#7DD3FC]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs text-[#0F172A]">Dokumen Digital (Tanpa Fisik)</span>
+                    <span className="rounded-full bg-[#E7F6EC] border border-[#A7F3D0] px-2 py-0.5 text-[10px] font-bold text-[#1E6B3E]">
+                      Aktif &bull; Digital
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
+                    Murni digital / tersertifikasi (tidak ada wujud fisik). Langsung berstatus <strong>Aktif &bull; Dokumen Digital</strong> tanpa perlu masuk antrean Penyimpanan Dokumen.
                   </p>
                 </button>
               </div>
