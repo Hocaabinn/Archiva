@@ -414,15 +414,15 @@ function VerifikasiTransferContent() {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 rounded-full border border-[#3BA4E8]/30 bg-white/80 px-3 py-0.5 text-xs font-semibold text-[#1E86C8]">
               <Archive className="h-3.5 w-3.5" />
-              {isAtasanAktif ? 'Persetujuan Transfer Arsip ke Inaktif' : 'Verifikasi Scan Fisik Transfer Inaktif'}
+              {isAtasanAktif ? 'Persetujuan Transfer Dokumen' : 'Penerimaan Fisik Transfer Dokumen'}
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2333]">
-              {isAtasanAktif ? 'Persetujuan Transfer Arsip (Atasan)' : 'Verifikasi Dokumen Transfer Inaktif'}
+              {isAtasanAktif ? 'Persetujuan Transfer Dokumen (Atasan)' : 'Terima Dokumen'}
             </h1>
             <p className="text-xs sm:text-sm text-[#4B5163]">
               {isAtasanAktif
-                ? 'Tinjau Berita Acara (BAST) pengajuan transfer dari PIC Arsip Aktif sebelum diteruskan ke antrean verifikasi scan PIC Arsip Inaktif.'
-                : 'Unduh Berita Acara, lalu wajib pindai (scan) Kode Arsip setiap berkas satu per satu sebelum mengonfirmasi penerimaan ke Gudang Inaktif.'}
+                ? 'Tinjau Berita Acara (BST/BA) pengajuan transfer dari PIC Arsip Aktif sebelum status berubah menjadi Menunggu Penerima dan PDF dapat diunduh.'
+                : 'Unduh Berita Acara (PDF) yang telah disetujui Atasan, lalu wajib pindai (scan) Kode Arsip setiap berkas satu per satu untuk mengonfirmasi penerimaan ke Gudang Inaktif.'}
             </p>
           </div>
 
@@ -567,12 +567,12 @@ function VerifikasiTransferContent() {
                       </span>
                       {batch.tahap === 'menunggu_atasan' && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF7E0] border border-[#FEEFC3] px-2.5 py-0.5 text-[11px] font-semibold text-[#B06000]">
-                          <Clock className="h-3 w-3" /> Menunggu Persetujuan Atasan
+                          <Clock className="h-3 w-3" /> Menunggu Persetujuan
                         </span>
                       )}
                       {batch.tahap === 'siap_verifikasi_inaktif' && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF5FD] border border-[#BCE1F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E86C8]">
-                          <Scan className="h-3 w-3" /> Ter-scan: {scannedCount} / {batch.items.length} berkas
+                          <Scan className="h-3 w-3" /> Menunggu Penerima &bull; Ter-scan: {scannedCount} / {batch.items.length}
                         </span>
                       )}
                       {batch.tahap === 'diterima' && (
@@ -600,7 +600,7 @@ function VerifikasiTransferContent() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {batch.bukti_pdf_path && (
+                    {batch.tahap !== 'menunggu_atasan' && batch.tahap !== 'ditolak' && batch.bukti_pdf_path && (
                       <a
                         href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
                         target="_blank"
