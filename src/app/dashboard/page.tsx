@@ -875,66 +875,6 @@ function BannerWords({ text }: { text: string }) {
   )
 }
 
-function CategoryDonut({ documents }: { documents: DocumentItem[] }) {
-  const data = useMemo(() => {
-    if (documents.length === 0) return []
-    const counts = new Map<string, number>()
-    documents.forEach((d) => counts.set(d.kategori, (counts.get(d.kategori) || 0) + 1))
-    const total = documents.length
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([label, count], i) => ({ label, count, pct: Math.round((count / total) * 100), color: DONUT_COLORS[i % DONUT_COLORS.length] }))
-  }, [documents])
-
-  const size = 200
-  const cx = size / 2
-  const r = 70
-  const stroke = 34
-  const circumference = 2 * Math.PI * r
-  const segments = data.map((d, i) => {
-    const before = data.slice(0, i).reduce((s, x) => s + x.pct / 100, 0)
-    const dash = (d.pct / 100) * circumference
-    const offset = -before * circumference
-    return { ...d, dash, offset }
-  })
-
-  return (
-    <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5 flex flex-col items-center">
-      <h3 className="text-sm font-semibold text-[#1F2333] self-start">Distribusi Kategori Dokumen</h3>
-      <div className="relative mt-4 flex items-center justify-center">
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="rotate-[-90deg]">
-          <circle cx={cx} cy={cx} r={r} fill="transparent" stroke="#F4F5FA" strokeWidth={stroke} />
-          {segments.map((s) => (
-            <circle
-              key={s.label}
-              cx={cx}
-              cy={cx}
-              r={r}
-              fill="transparent"
-              stroke={s.color}
-              strokeWidth={stroke}
-              strokeDasharray={`${s.dash} ${circumference - s.dash}`}
-              strokeDashoffset={s.offset}
-            />
-          ))}
-        </svg>
-        <div className="absolute text-center">
-          <span className="text-2xl font-bold text-[#1F2333]">{documents.length}</span>
-          <span className="block text-[11px] text-[#8A90A2]">Berkas</span>
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap justify-center gap-3 text-xs text-[#4B5163]">
-        {data.map((d) => (
-          <span key={d.label} className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: d.color }} />
-            {d.label} ({d.count})
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function getInitials(name: string) {
   return name
     .replace(/\(.*\)/, '')
@@ -1956,10 +1896,27 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   // Tren Arsip Tahunan (Responsif terhadap Berkas vs Box dan Peran PIC Inaktif)
   const trenTahunanData = useMemo(() => {
-    const yearsMap = new Map<number, { berkasMasuk: number; boksMasuk: Set<string>; inaktifBerkas: number }>()
+    const yearsMap = new Map<
+      number,
+      {
+        berkasMasuk: number
+        boksMasuk: Set<string>
+        inaktifBerkas: number
+        aktifBerkas: number
+        menungguBerkas: number
+        totalLembar: number
+      }
+    >()
     const currentYr = new Date().getFullYear()
     for (let yr = currentYr - 3; yr <= currentYr; yr++) {
-      yearsMap.set(yr, { berkasMasuk: 0, boksMasuk: new Set(), inaktifBerkas: 0 })
+      yearsMap.set(yr, {
+        berkasMasuk: 0,
+        boksMasuk: new Set(),
+        inaktifBerkas: 0,
+        aktifBerkas: 0,
+        menungguBerkas: 0,
+        totalLembar: 0,
+      })
     }
 
     const docSource = isInaktifRole && documents.length === 0 ? inaktifDocuments : documents
@@ -1971,6 +1928,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         if (yearsMap.has(y)) {
           const entry = yearsMap.get(y)!
           entry.berkasMasuk += 1
+          entry.totalLembar += Number(d.jumlah_halaman) || 0
+          if (d.status === 'aktif') entry.aktifBerkas += 1
+          if (d.status === 'menunggu_persetujuan') entry.menungguBerkas += 1
           if (d.boks_ids && d.boks_ids.length > 0) {
             d.boks_ids.forEach((bid) => entry.boksMasuk.add(bid))
           } else if (d.boks_id) {
@@ -2003,8 +1963,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       .map(([tahun, val]) => ({
         tahun: tahun.toString(),
         berkas: val.berkasMasuk,
-        boks: val.boksMasuk.size || (val.berkasMasuk > 0 ? 1 : 0),
+        boks: val.boksMasuk.size,
         inaktif: val.inaktifBerkas,
+        aktif: val.aktifBerkas,
+        menunggu: val.menungguBerkas,
+        lembar: val.totalLembar,
       }))
   }, [documents, inaktifDocuments, isInaktifRole, peminjamanList])
 
@@ -2847,7 +2810,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <span className="truncate">Rekomendasi Penempatan & Detail Kapasitas Rak</span>
                 </h3>
                 <p className="text-xs text-[#6B7185] mt-0.5">
-                  Daftar rak yang masih kosong atau siap diisi dokumen baru beserta status kapasitas box per lokasi.
+                  <strong className="text-[#1F2333]">Fungsi:</strong> Memilih rak paling longgar tanpa perlu membuka Master Lokasi. Rekomendasi rak juga tersedia langsung di Daftar Dokumen &amp; form Simpan.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2860,15 +2823,13 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     Kapasitas Aman (&lt; 75%)
                   </span>
                 )}
-                {isSuperadmin && (
-                  <Link
-                    href="/master-data"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3BA4E8] hover:underline ml-1"
-                  >
-                    <span>Kelola Master Lokasi</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                )}
+                <Link
+                  href="/dokumen"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3BA4E8] hover:underline ml-1"
+                >
+                  <span>Buka Daftar Dokumen</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
             </div>
 
@@ -2982,6 +2943,29 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                               style={{ width: `${rak.persenTerpakai}%` }}
                             />
                           </div>
+                          {(isPicAktif || isPicInaktif || isSuperadmin) && (
+                            <div className="mt-2 pt-1.5 border-t border-[#ECEEF5] flex items-center justify-between gap-2">
+                              <Link
+                                href={
+                                  isPicAktif || isSuperadmin
+                                    ? `/dokumen/upload?rak_id=${encodeURIComponent(rak.rakId)}`
+                                    : `/serah-terima?rak_id=${encodeURIComponent(rak.rakId)}`
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] hover:underline"
+                              >
+                                <span>{isPicAktif || isSuperadmin ? 'Upload ke Rak Ini' : 'Simpan ke Rak Ini'}</span>
+                                <ArrowRight className="h-3 w-3" />
+                              </Link>
+                              {(isPicAktif || isSuperadmin) && (
+                                <Link
+                                  href={`/serah-terima?rak_id=${encodeURIComponent(rak.rakId)}`}
+                                  className="text-[11px] font-medium text-[#6B7185] hover:text-[#1F2333]"
+                                >
+                                  Simpan Fisik
+                                </Link>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )
                     })}
@@ -3098,85 +3082,301 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 </span>
               </h2>
               <p className="text-xs text-[#6B7185] mt-0.5">
+                <strong className="text-[#1F2333]">Fungsi:</strong>{' '}
                 {isPicInaktif
-                  ? `Volume arsip yang dialihkan ke gudang inaktif dan aktivitas peminjaman dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`
+                  ? `Memantau beban masuk arsip inaktif & frekuensi peminjaman per tahun untuk rencana kapasitas rak gudang (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`
                   : isSuperadmin
-                  ? `Volume total arsip masuk dan beralih ke inaktif di seluruh perusahaan dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`
-                  : `Perkembangan arsip masuk unit ${userUnitName} dari tahun ke tahun (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`}
+                  ? `Memantau pertumbuhan volume arsip perusahaan per tahun sebagai dasar evaluasi kapasitas penyimpanan (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`
+                  : `Memantau tren penambahan berkas unit ${userUnitName} per tahun untuk antisipasi kepadatan rak & jadwal transfer inaktif (${unitMode === 'berkas' ? 'Satuan Berkas' : 'Satuan Box'}).`}
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E86C8] bg-[#EEF7FD] px-3 py-1 rounded-lg">
-              Satuan: {unitMode === 'berkas' ? 'Berkas' : 'Box'}
-            </span>
+            {/* Toggle Satuan Berkas vs Box langsung di grafik (TAM: Ease of Use) */}
+            <div className="inline-flex items-center rounded-lg border border-[#D5E6F5] bg-[#F4F9FD] p-0.5 text-xs font-semibold shrink-0 self-start sm:self-center">
+              <button
+                type="button"
+                onClick={() => setUnitMode('berkas')}
+                className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
+                  unitMode === 'berkas'
+                    ? 'bg-[#0284C7] text-white shadow-2xs'
+                    : 'text-[#4B5163] hover:text-[#0F172A]'
+                }`}
+              >
+                Berkas
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnitMode('box')}
+                className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
+                  unitMode === 'box'
+                    ? 'bg-[#0284C7] text-white shadow-2xs'
+                    : 'text-[#4B5163] hover:text-[#0F172A]'
+                }`}
+              >
+                Box
+              </button>
+            </div>
           </div>
 
           <div className="mt-6 flex-1 flex flex-col justify-end min-h-[220px]">
             <div className="flex items-end justify-around gap-4 h-48 border-b border-[#ECEEF5] pb-3">
               {trenTahunanData.map((item) => {
                 const val = unitMode === 'berkas' ? item.berkas : item.boks
-                const heightPct = Math.min(100, Math.max(12, Math.round((val / maxTren) * 100)))
+                const heightPct = val > 0 ? Math.min(100, Math.max(14, Math.round((val / maxTren) * 100))) : 0
+                const inaktifPct = item.inaktif > 0 ? Math.min(100, Math.max(10, Math.round((item.inaktif / maxTren) * 100))) : 0
 
                 return (
-                  <div key={item.tahun} className="flex flex-col items-center gap-2 flex-1 max-w-[100px]">
+                  <Link
+                    key={item.tahun}
+                    href={`/dokumen?q=${encodeURIComponent(item.tahun)}`}
+                    className="group relative flex flex-col items-center gap-2 flex-1 max-w-[120px] rounded-lg px-1 py-1 hover:bg-[#F8FBFE] transition-colors"
+                  >
+                    {/* Tooltip Informatif (TAM: Perceived Usefulness) */}
+                    <div className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 -translate-y-full w-52 rounded-xl border border-[#CBD7E3] bg-white p-3 text-left shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                      <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-1.5 mb-1.5">
+                        <span className="text-xs font-bold text-[#0F172A]">Tahun {item.tahun}</span>
+                        <span className="text-[10px] font-mono font-semibold text-[#0284C7]">
+                          {item.berkas} berkas • {item.boks} box
+                        </span>
+                      </div>
+                      <div className="space-y-1 text-[11px] text-[#475569]">
+                        <div className="flex items-center justify-between">
+                          <span>Aktif tersimpan</span>
+                          <span className="font-mono font-semibold text-[#2F9E5B]">{item.aktif} berkas</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>Draft / Menunggu</span>
+                          <span className="font-mono font-semibold text-[#C98A1B]">{item.menunggu} berkas</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>{isInaktifRole ? 'Peminjaman Inaktif' : 'Beralih ke Inaktif'}</span>
+                          <span className="font-mono font-semibold text-[#0369A1]">{item.inaktif}</span>
+                        </div>
+                        {item.lembar > 0 && (
+                          <div className="flex items-center justify-between">
+                            <span>Total volume fisik</span>
+                            <span className="font-mono font-semibold text-[#1F2333]">{item.lembar.toLocaleString('id-ID')} lbr</span>
+                          </div>
+                        )}
+                      </div>
+                      <p className="mt-2 pt-1.5 border-t border-[#ECEEF5] text-[10px] font-semibold text-[#0284C7]">
+                        Klik untuk lihat daftar dokumen {item.tahun} &rarr;
+                      </p>
+                    </div>
+
                     <div className="w-full flex items-end justify-center gap-2 h-40">
                       {/* Bar Arsip Masuk Unit / Arsip Inaktif Diterima */}
-                      <div
-                        className="w-7 sm:w-8 rounded-t-md bg-[#3BA4E8] transition-all duration-300 relative group flex items-start justify-center cursor-pointer shadow-2xs hover:bg-[#2A93D7]"
-                        style={{ height: `${heightPct}%` }}
-                      >
-                        <span className="absolute -top-7 text-xs font-bold text-[#1F2333] bg-white border border-[#D5D9E2] px-1.5 py-0.5 rounded shadow-xs opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
-                          {val} {unitMode === 'berkas' ? 'berkas' : 'box'}
+                      <div className="flex flex-col items-center justify-end h-full">
+                        <span
+                          className={`mb-1 text-[10px] font-mono font-bold ${
+                            val > 0 ? 'text-[#0F172A]' : 'text-[#94A3B8]'
+                          }`}
+                        >
+                          {val}
                         </span>
+                        <div
+                          className={`w-7 sm:w-8 rounded-t-md transition-all duration-300 ${
+                            val > 0
+                              ? 'bg-[#3BA4E8] group-hover:bg-[#0284C7] shadow-2xs'
+                              : 'bg-[#E2E8F0] h-1'
+                          }`}
+                          style={val > 0 ? { height: `${heightPct}%` } : undefined}
+                        />
                       </div>
                       {/* Bar Inaktif / Peminjaman */}
-                      <div
-                        className="w-4 sm:w-5 rounded-t-md bg-[#BFE2F8] transition-all duration-300 relative group flex items-start justify-center cursor-pointer"
-                        style={{ height: `${Math.min(100, Math.max(8, Math.round((item.inaktif / maxTren) * 100)))}%` }}
-                      >
-                        <span className="absolute -top-7 text-[10px] font-semibold text-[#6B7185] bg-white border border-[#D5D9E2] px-1 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                          {item.inaktif}
-                        </span>
+                      <div className="flex flex-col items-center justify-end h-full">
+                        {item.inaktif > 0 && (
+                          <span className="mb-1 text-[10px] font-mono font-semibold text-[#64748B]">
+                            {item.inaktif}
+                          </span>
+                        )}
+                        <div
+                          className={`w-4 sm:w-5 rounded-t-md transition-all duration-300 ${
+                            item.inaktif > 0 ? 'bg-[#BFE2F8]' : 'bg-[#EEF2F6] h-1'
+                          }`}
+                          style={item.inaktif > 0 ? { height: `${inaktifPct}%` } : undefined}
+                        />
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#4B5163]">{item.tahun}</span>
-                  </div>
+                    <span className="text-xs font-bold text-[#4B5163] group-hover:text-[#0284C7] transition-colors">
+                      {item.tahun}
+                    </span>
+                  </Link>
                 )
               })}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-6 text-xs text-[#6B7185]">
-              <span className="flex items-center gap-1.5 font-medium">
-                <span className="w-3 h-3 rounded-sm bg-[#3BA4E8]" /> {isInaktifRole ? 'Arsip Inaktif Tersimpan' : 'Arsip Masuk'} ({unitMode === 'berkas' ? 'Berkas' : 'Box'})
-              </span>
-              <span className="flex items-center gap-1.5 font-medium">
-                <span className="w-3 h-3 rounded-sm bg-[#BFE2F8]" /> {isInaktifRole ? 'Peminjaman Inaktif' : 'Beralih ke Inaktif'}
-              </span>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F3F8] pt-3 text-xs text-[#6B7185]">
+              <div className="flex flex-wrap items-center gap-5">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <span className="w-3 h-3 rounded-sm bg-[#3BA4E8]" /> {isInaktifRole ? 'Arsip Inaktif Tersimpan' : 'Arsip Masuk'} ({unitMode === 'berkas' ? 'Berkas' : 'Box'})
+                </span>
+                <span className="flex items-center gap-1.5 font-medium">
+                  <span className="w-3 h-3 rounded-sm bg-[#BFE2F8]" /> {isInaktifRole ? 'Peminjaman Inaktif' : 'Beralih ke Inaktif'}
+                </span>
+              </div>
+              <Link
+                href="/laporan"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:underline"
+              >
+                <span>Buka Laporan Rekapitulasi</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
           </div>
         </div>
 
-        {/* Donut Kategori ATAU Widget Okupansi (Atasan/PIC Aktif & Inaktif) */}
-        <div className="xl:col-span-4 flex flex-col">
+        {/* Kolom Kanan: Kapasitas Ruang + Tindak Lanjut Operasional (TAM) */}
+        <div className="xl:col-span-4 flex flex-col gap-4">
           {(isSuperadmin || isAtasanAktif || isPicAktif || isPicInaktif) && !kapasitasRingkas.perluPerhatian ? (
-            /* Kapasitas normal: cukup 3 baris ringkas */
-            <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs px-4 py-3 text-xs space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[#6B7185]">Kapasitas {kapasitasRingkas.label}</span>
-                <span className="inline-flex items-center gap-1 font-bold text-[#2F9E5B]">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Normal
-                </span>
+            <>
+              {/* Kapasitas normal: 3 baris ringkas + progress bar */}
+              <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs px-4 py-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#1F2333]">Kapasitas {kapasitasRingkas.label}</span>
+                  <span className="inline-flex items-center gap-1 font-bold text-[#2F9E5B]">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Normal
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#6B7185]">Terisi</span>
+                  <span className="font-mono font-semibold text-[#1F2333]">
+                    {kapasitasRingkas.terisi.toLocaleString('id-ID')} / {kapasitasRingkas.kapasitas.toLocaleString('id-ID')} box
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#6B7185]">Sisa Ruang</span>
+                  <span className="font-mono font-semibold text-[#2F9E5B]">{kapasitasRingkas.sisa.toLocaleString('id-ID')} box</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[#ECEEF5] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#2F9E5B]"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((kapasitasRingkas.terisi / Math.max(1, kapasitasRingkas.kapasitas)) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#6B7185]">Terisi</span>
-                <span className="font-mono font-semibold text-[#1F2333]">
-                  {kapasitasRingkas.terisi.toLocaleString('id-ID')} / {kapasitasRingkas.kapasitas.toLocaleString('id-ID')} box
-                </span>
+
+              {/* Kartu Prioritas Tindak Lanjut (TAM: langsung ke pekerjaan nyata sesuai peran) */}
+              <div className="flex-1 bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-4 flex flex-col justify-between space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1F2333]">Prioritas Tindak Lanjut</h3>
+                  <p className="mt-0.5 text-[11px] text-[#6B7185]">
+                    <strong className="text-[#1F2333]">Fungsi:</strong> Daftar aksi operasional yang perlu dikerjakan sekarang agar tidak terlewat.
+                  </p>
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  {isPicAktif && (
+                    <>
+                      <Link
+                        href="/serah-terima"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Draft Menunggu Simpan Fisik</p>
+                          <p className="text-[11px] text-[#6B7185]">Scan &amp; masukkan ke rak/box</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#C98A1B]">{totalMenunggu}</span>
+                      </Link>
+                      <Link
+                        href="/transfer-dokumen"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Akan Kedaluwarsa (&lt; 90 hari)</p>
+                          <p className="text-[11px] text-[#6B7185]">Siapkan transfer ke Inaktif</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#D64545]">{totalAkanKadaluarsa}</span>
+                      </Link>
+                    </>
+                  )}
+                  {isAtasanAktif && (
+                    <>
+                      <a
+                        href="#antrean-persetujuan"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Menunggu Persetujuan Anda</p>
+                          <p className="text-[11px] text-[#6B7185]">Tinjau entri PIC Arsip Aktif</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#C98A1B]">{totalMenunggu}</span>
+                      </a>
+                      <Link
+                        href="/dokumen?status=aktif"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Akan Kedaluwarsa (&lt; 90 hari)</p>
+                          <p className="text-[11px] text-[#6B7185]">Pantau jadwal transfer unit</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#D64545]">{totalAkanKadaluarsa}</span>
+                      </Link>
+                    </>
+                  )}
+                  {isPicInaktif && (
+                    <>
+                      <a
+                        href="#antrean-operasional"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Transfer Masuk Menunggu</p>
+                          <p className="text-[11px] text-[#6B7185]">Verifikasi fisik &amp; BAST</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#0284C7]">{totalTransferMenunggu}</span>
+                      </a>
+                      <Link
+                        href="/peminjaman"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Peminjaman Jatuh Tempo</p>
+                          <p className="text-[11px] text-[#6B7185]">Tindak lanjuti pengembalian</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#D64545]">{totalJatuhTempo}</span>
+                      </Link>
+                    </>
+                  )}
+                  {isSuperadmin && (
+                    <>
+                      <Link
+                        href="/dokumen?status=menunggu_persetujuan"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Dokumen Menunggu Persetujuan</p>
+                          <p className="text-[11px] text-[#6B7185]">Pantau antrean seluruh unit</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#C98A1B]">{totalMenunggu}</span>
+                      </Link>
+                      <Link
+                        href="/pengaturan/pengguna"
+                        className="flex items-center justify-between rounded-lg border border-[#E5E8F0] bg-[#FAFBFD] px-3 py-2.5 hover:border-[#3BA4E8] hover:bg-[#F0F9FF] transition-colors"
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1F2333]">Pengguna Terdaftar</p>
+                          <p className="text-[11px] text-[#6B7185]">Kelola peran &amp; unit kerja</p>
+                        </div>
+                        <span className="font-mono font-bold text-sm text-[#0284C7]">{totalUsers}</span>
+                      </Link>
+                    </>
+                  )}
+                </div>
+
+                <Link
+                  href={isPicAktif ? '/dokumen/upload' : '/dokumen'}
+                  className="inline-flex items-center justify-between rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors"
+                >
+                  <span>{isPicAktif ? 'Upload Dokumen Baru' : 'Buka Daftar Dokumen'}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#6B7185]">Sisa</span>
-                <span className="font-mono font-semibold text-[#1F2333]">{kapasitasRingkas.sisa.toLocaleString('id-ID')} box</span>
-              </div>
-            </div>
+            </>
           ) : isSuperadmin ? (
             /* Widget: Monitoring Fasilitas & Rak Fisik (Khusus Superadmin) */
             <div className="h-full bg-white rounded-xl border border-[#ECEEF5] shadow-xs p-5 flex flex-col justify-between space-y-4">
@@ -3741,9 +3941,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 </Link>
               </div>
             </div>
-          ) : (
-            <CategoryDonut documents={documents} />
-          )}
+          ) : null}
         </div>
       </div>
       )}
@@ -3769,7 +3967,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     <span>Log Audit &amp; Aktivitas Sistem Terkini</span>
                   </h2>
                   <p className="mt-0.5 text-xs text-[#5B6166]">
-                    Pola aktivitas 7 hari terakhir dan 5 kejadian terbaru dari <code>log_aktivitas</code>.
+                    <strong className="text-[#1A1D21]">Fungsi:</strong> Mendeteksi jam sibuk operasional dan aktivitas mencurigakan di luar jam kerja (00:00–03:00 WIB) dari <code>log_aktivitas</code>.
                   </p>
                 </div>
                 <Link
@@ -3819,9 +4017,16 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     ))}
                     <span>Banyak</span>
                   </div>
-                  {dini > 0 && (
-                    <span className="border border-[#D99A1E]/50 bg-[#FEF7E0] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9A6700]">
-                      {dini} aktivitas pukul 00–03 WIB
+                  {dini > 0 ? (
+                    <Link
+                      href="/riwayat"
+                      className="border border-[#D99A1E]/50 bg-[#FEF7E0] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#9A6700] hover:bg-[#FDE68A] transition-colors"
+                    >
+                      {dini} aktivitas pukul 00–03 WIB — Periksa Log &rarr;
+                    </Link>
+                  ) : (
+                    <span className="border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#047857]">
+                      Aman • Tidak ada aktivitas dini hari (00–03 WIB)
                     </span>
                   )}
                 </div>
