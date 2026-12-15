@@ -96,6 +96,7 @@ export default function PenyimpananDokumenPage() {
 
   // Scanner QR & Penempatan Fisik (Rak & Box) untuk dokumen yang sudah ada
   const [scanCode, setScanCode] = useState('')
+  const [showScanBrowse, setShowScanBrowse] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const [scannedDoc, setScannedDoc] = useState<ScannedDoc | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
@@ -283,6 +284,7 @@ export default function PenyimpananDokumenPage() {
   const handleSelectDocForStorage = (doc: DocRow) => {
     setScanError(null)
     setScanCode(doc.kode_arsip)
+    setShowScanBrowse(false)
     setSelectedTargetLokasi(null)
     setSelectedTargetBoks(null)
     setIsEditingTargetLokasi(!(doc.rak_id && doc.boks_id))
@@ -536,6 +538,32 @@ export default function PenyimpananDokumenPage() {
       return true
     })
   }, [visibleDocuments, searchQuery, filterAntrean, filterKategori])
+
+  // Live browse Daftar Dokumen saat user mengetik di kotak Scan / Ketik
+  const scanBrowseResults = useMemo(() => {
+    const kandidat = visibleDocuments.filter(
+      (doc) => doc.status !== 'inaktif' && doc.status !== 'dibatalkan'
+    )
+    const q = scanCode.trim()
+    const cocok = q
+      ? kandidat.filter((doc) => {
+          const skor = skorPencarian(q, doc)
+          const qLower = q.toLowerCase()
+          const cocokLain =
+            doc.lokasi_saat_ini.toLowerCase().includes(qLower) ||
+            (doc.boks_nomor ? `box-${doc.boks_nomor}`.toLowerCase().includes(qLower) : false)
+          return skor !== SKOR.TIDAK_COCOK || cocokLain
+        })
+      : kandidat.filter((doc) => doc.status === 'menunggu_persetujuan')
+
+    return [...cocok]
+      .sort((a, b) => {
+        const aDraft = a.status === 'menunggu_persetujuan' ? 0 : 1
+        const bDraft = b.status === 'menunggu_persetujuan' ? 0 : 1
+        return aDraft - bDraft
+      })
+      .slice(0, 6)
+  }, [visibleDocuments, scanCode])
 
   const canPlacePhysical = ['pic_aktif', 'pic_inaktif', 'superadmin'].includes(currentUserRole)
 
@@ -1017,7 +1045,7 @@ export default function PenyimpananDokumenPage() {
                       className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5"
                       htmlFor="barcodeInput"
                     >
-                      Kode Arsip / Nomor Payment / Doc Voucher
+                      Scan QR atau Ketik Kode / Judul Dokumen
                     </label>
                     <div className="relative">
                       <input
@@ -1025,14 +1053,22 @@ export default function PenyimpananDokumenPage() {
                         id="barcodeInput"
                         type="text"
                         value={scanCode}
-                        onChange={(e) => setScanCode(e.target.value)}
+                        onFocus={() => setShowScanBrowse(true)}
+                        onBlur={() => setTimeout(() => setShowScanBrowse(false), 180)}
+                        onChange={(e) => {
+                          setScanCode(e.target.value)
+                          setShowScanBrowse(true)
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault()
+                            setShowScanBrowse(false)
                             handleSearchCode()
+                          } else if (e.key === 'Escape') {
+                            setShowScanBrowse(false)
                           }
                         }}
-                        placeholder="Pindai QR/barcode atau ketik kode: 2025_2000_1500013765_1900009386..."
+                        placeholder="Pindai QR atau ketik kode / judul untuk browse Daftar Dokumen..."
                         className="w-full h-12 pl-4 pr-24 font-mono text-sm bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] focus:ring-1 focus:ring-[#1E3A5F] text-[#111827] placeholder-[#94A3B8]"
                       />
                       <button
@@ -1050,6 +1086,52 @@ export default function PenyimpananDokumenPage() {
                         )}
                       </button>
                     </div>
+
+                    {/* Live Browse Daftar Dokumen saat mengetik */}
+                    {showScanBrowse && scanBrowseResults.length > 0 && (
+                      <div className="mt-2 rounded-xl border border-[#CBD7E3] bg-white shadow-md overflow-hidden divide-y divide-[#EEF2F6]">
+                        <div className="flex items-center justify-between bg-[#F8FAFC] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                          <span>
+                            {scanCode.trim()
+                              ? `Hasil Browse Daftar Dokumen (${scanBrowseResults.length})`
+                              : `Antrean Draft • Menunggu Hardcopy (${scanBrowseResults.length})`}
+                          </span>
+                          <span>Klik untuk pilih &amp; lihat Rak</span>
+                        </div>
+                        {scanBrowseResults.map((doc) => (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault()
+                              handleSelectDocForStorage(doc)
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-[#F0F9FF] transition-colors cursor-pointer flex flex-col gap-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold text-[#1E3A5F] truncate">
+                                {doc.kode_arsip}
+                              </span>
+                              <StampBadge status={doc.status} className="!text-[9px] !px-1.5 !py-0.5 shrink-0" />
+                            </div>
+                            <span className="text-xs font-medium text-[#111827] truncate">
+                              {doc.judul}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#475569]">
+                              <span className="inline-flex items-center gap-1 text-[#0369A1] font-medium">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                {doc.lokasi_saat_ini}
+                              </span>
+                              {doc.boks_nomor && (
+                                <span className="rounded bg-[#E8F0FE] border border-[#BFDBFE] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1A73E8]">
+                                  BOX-{doc.boks_nomor}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </form>
 
