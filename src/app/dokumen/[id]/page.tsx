@@ -42,7 +42,7 @@ import { KodeArsip } from '@/components/documents/kode-arsip'
 
 const STATUS_PILL: Record<DokumenStatus, { label: string; className: string; icon: React.ComponentType<{ className?: string }> }> = {
   aktif: { label: 'Aktif', className: 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]', icon: CheckCircle2 },
-  menunggu_persetujuan: { label: 'Menunggu Persetujuan', className: 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]', icon: Clock },
+  menunggu_persetujuan: { label: 'Draft • Menunggu Hardcopy', className: 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]', icon: Clock },
   inaktif: { label: 'Inaktif', className: 'bg-[#EEF0F4] text-[#4B5163] border-[#DADCE0]', icon: Info },
   ditolak: { label: 'Ditolak', className: 'bg-[#FDECEC] text-[#D64545] border-[#F5C2C2]', icon: AlertCircle },
   dibatalkan: { label: 'Dibatalkan', className: 'bg-[#FDECEC] text-[#A82828] border-[#F5C2C2]', icon: XCircle },
@@ -560,7 +560,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const isPicArsip = currentUserRole === 'pic_aktif'
   const isAtasan = currentUserRole === 'atasan_aktif' || currentUserRole === 'atasan_inaktif'
   const hasApprovalHapus = logList.some((l) => l.aksi === 'persetujuan_hapus')
-  const status = STATUS_PILL[doc.status] || STATUS_PILL.inaktif
+  const baseStatus = STATUS_PILL[doc.status] || STATUS_PILL.inaktif
+  const status =
+    doc.status === 'aktif'
+      ? {
+          ...baseStatus,
+          label: doc.disetujui_oleh ? 'Aktif • Hardcopy' : 'Aktif • Dokumen Digital',
+        }
+      : baseStatus
   const StatusIcon = status.icon
   const namaFile = doc.file_path.split('/').pop()?.replace(/^\d+_/, '') || 'Berkas dokumen'
   const kodeBagian = doc.kode_arsip.split('_')
