@@ -1009,7 +1009,7 @@ export default function UploadDokumenPage() {
                 <QrCode className="w-3.5 h-3.5" />
               </span>
               <span className="font-mono text-xs font-bold text-[#0369A1] tracking-wider uppercase">
-                SUSUNAN KODE ARSIP OTOMATIS (STANDAR SIG)
+                SUSUNAN KODE PERUSAHAAN OTOMATIS (STANDAR SIG)
               </span>
               <span className="text-[10px] font-mono px-2.5 py-0.5 border border-[#86EFAC] bg-[#F0FDF4] text-[#15803D] font-bold rounded-full">
                 SISTEM SIG
