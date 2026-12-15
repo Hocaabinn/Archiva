@@ -7,6 +7,7 @@ import { AppLayout } from '@/components/layout/app-layout'
 import { StampBadge } from '@/components/ui/stamp-badge'
 import { FilterKolom } from '@/components/documents/filter-kolom'
 import { DocumentQR } from '@/components/documents/qr-code'
+import { RekomendasiRakPanel } from '@/components/documents/rekomendasi-rak-panel'
 import GlassFolder, { FolderFile, ArtPreset, MiniGlassFolder } from '@/components/ui/glass-folder-cards'
 import { UserRole, DokumenStatus } from '@/types'
 import {
@@ -233,6 +234,8 @@ function DaftarDokumenContent() {
   // demo_role dinonaktifkan: peran selalu dari server (profiles), bukan dari URL.
   const roleParam: UserRole | null = null
   const statusParam = searchParams.get('status')
+  const kategoriParam = searchParams.get('kategori')
+  const queryParam = searchParams.get('q')
   const [supabase] = useState(() => createClient())
 
   // Data
@@ -267,9 +270,9 @@ function DaftarDokumenContent() {
   }, [statusParam])
 
   // Filter & tampilan
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(queryParam || '')
   const [selectedStatus, setSelectedStatus] = useState(statusParam || 'semua')
-  const [selectedKategori, setSelectedKategori] = useState('semua')
+  const [selectedKategori, setSelectedKategori] = useState(kategoriParam || 'semua')
   const [selectedPemegang, setSelectedPemegang] = useState('semua')
   const [selectedLokasi, setSelectedLokasi] = useState('semua')
   const [startDateFilter, setStartDateFilter] = useState('')
@@ -1223,6 +1226,15 @@ function DaftarDokumenContent() {
                 )
               })}
             </div>
+
+            {/* Rekomendasi Rak Penyimpanan (dipindah dari Master Lokasi agar langsung terlihat saat mengelola/menyimpan dokumen) */}
+            {role !== 'staff' && (
+              <RekomendasiRakPanel
+                excludeInaktif={role === 'pic_aktif' || role === 'atasan_aktif'}
+                canUpload={canUpload}
+                canSimpanFisik={role === 'pic_aktif' || role === 'pic_inaktif' || role === 'superadmin'}
+              />
+            )}
 
         {/* Daftar */}
         <div className={cardClass}>
