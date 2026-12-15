@@ -34,6 +34,7 @@ import {
   FileUp,
   ShieldCheck,
   ShieldAlert,
+  Calendar,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KategoriDokumen, UserRole } from '@/types'
@@ -89,7 +90,13 @@ export default function UploadDokumenPage() {
   const [judul, setJudul] = useState('')
   const [kategoriId, setKategoriId] = useState('')
   const [tanggalDokumen, setTanggalDokumen] = useState(() => new Date().toISOString().slice(0, 10))
-  const [tahunDokumenInput, setTahunDokumenInput] = useState('')
+  const [tanggalInputText, setTanggalInputText] = useState(() => {
+    const iso = new Date().toISOString().slice(0, 10)
+    const [y, m, d] = iso.split('-')
+    return `${d}/${m}/${y}`
+  })
+  const [tahunDokumenInput, setTahunDokumenInput] = useState(() => new Date().toISOString().slice(0, 4))
+  const datePickerRef = useRef<HTMLInputElement | null>(null)
   const [docVoucherInput, setDocVoucherInput] = useState('')
   const [jumlahHalaman, setJumlahHalaman] = useState<number | ''>('')
 
@@ -245,7 +252,7 @@ export default function UploadDokumenPage() {
     if (!isScanning || !streamRef.current || !videoRef.current) return
     if (videoRef.current.srcObject !== streamRef.current) {
       videoRef.current.srcObject = streamRef.current
-      videoRef.current.play().catch(() => {})
+      videoRef.current.play().catch(() => { })
     }
   }, [isScanning, cameraMode])
 
@@ -347,7 +354,7 @@ export default function UploadDokumenPage() {
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        videoRef.current.play().catch(() => {})
+        videoRef.current.play().catch(() => { })
       }
 
       stopQrLoopRef.current = startQrDetectionLoop({
@@ -430,8 +437,10 @@ export default function UploadDokumenPage() {
       }
       if (metadata.tanggalDokumen) {
         setTanggalDokumen(metadata.tanggalDokumen)
+        const [y, m, d] = metadata.tanggalDokumen.split('-')
+        if (y && m && d) setTanggalInputText(`${d}/${m}/${y}`)
         setTahunDokumenInput(metadata.tanggalDokumen.slice(0, 4))
-      } else if (metadata.tahun && !tahunDokumenInput) {
+      } else if (metadata.tahun) {
         setTahunDokumenInput(metadata.tahun)
       }
       if (metadata.kodePerusahaan) {
@@ -497,8 +506,11 @@ export default function UploadDokumenPage() {
     setAutoDetectStatus('idle')
     setKodePerusahaanBerkas('')
     setJumlahHalaman('')
-    setTanggalDokumen(new Date().toISOString().slice(0, 10))
-    setTahunDokumenInput('')
+    const todayIso = new Date().toISOString().slice(0, 10)
+    const [ty, tm, td] = todayIso.split('-')
+    setTanggalDokumen(todayIso)
+    setTanggalInputText(`${td}/${tm}/${ty}`)
+    setTahunDokumenInput(ty)
     setPenandatangan('')
     setDeskripsi('')
     setSelectedFile(null)
@@ -607,6 +619,8 @@ export default function UploadDokumenPage() {
     // Sinkronkan Tanggal Dokumen & Tahun Dokumen (agar tidak pernah bentrok/ambigu)
     if (extracted.tanggalDokumen) {
       setTanggalDokumen(extracted.tanggalDokumen)
+      const [y, m, d] = extracted.tanggalDokumen.split('-')
+      if (y && m && d) setTanggalInputText(`${d}/${m}/${y}`)
       setTahunDokumenInput(extracted.tanggalDokumen.slice(0, 4))
     } else if (extracted.tahun) {
       setTahunDokumenInput(extracted.tahun)
@@ -850,7 +864,7 @@ export default function UploadDokumenPage() {
   return (
     <AppLayout>
       <div className="space-y-6 max-w-4xl mx-auto pb-16">
-        
+
         {/* Navigasi Atas & Status Cap */}
         <div className="flex items-center justify-between border-b border-[#BAE6FD]/80 pb-3.5">
           <Link
@@ -907,18 +921,18 @@ export default function UploadDokumenPage() {
               style={
                 vvBox
                   ? {
-                      position: 'fixed',
-                      top: `${vvBox.top}px`,
-                      left: `${vvBox.left}px`,
-                      width: `${vvBox.width}px`,
-                      height: `${vvBox.height}px`,
-                    }
+                    position: 'fixed',
+                    top: `${vvBox.top}px`,
+                    left: `${vvBox.left}px`,
+                    width: `${vvBox.width}px`,
+                    height: `${vvBox.height}px`,
+                  }
                   : {
-                      position: 'fixed',
-                      inset: 0,
-                      width: '100vw',
-                      height: '100dvh',
-                    }
+                    position: 'fixed',
+                    inset: 0,
+                    width: '100vw',
+                    height: '100dvh',
+                  }
               }
               className="z-[9999] flex flex-col bg-black text-white touch-none overscroll-none select-none overflow-hidden"
             >
@@ -927,11 +941,10 @@ export default function UploadDokumenPage() {
                   <button
                     type="button"
                     onClick={() => switchCameraMode('foto')}
-                    className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${
-                      cameraMode === 'foto'
+                    className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${cameraMode === 'foto'
                         ? 'bg-white text-[#0284C7] shadow-xs'
                         : 'text-white/80 hover:text-white'
-                    }`}
+                      }`}
                   >
                     <Camera className="h-4 w-4 text-[#38BDF8] shrink-0" />
                     <span className="whitespace-nowrap">
@@ -941,11 +954,10 @@ export default function UploadDokumenPage() {
                   <button
                     type="button"
                     onClick={() => switchCameraMode('qr')}
-                    className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${
-                      cameraMode === 'qr'
+                    className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${cameraMode === 'qr'
                         ? 'bg-white text-[#1E3A5F] shadow-xs'
                         : 'text-white/80 hover:text-white'
-                    }`}
+                      }`}
                   >
                     <QrCode className="h-4 w-4 text-[#38BDF8] shrink-0" />
                     <span className="whitespace-nowrap">Scan QR</span>
@@ -1001,114 +1013,114 @@ export default function UploadDokumenPage() {
 
         {/* Hanya kartu preview kode yang menempel di bawah topbar saat di-scroll (layar md ke atas) */}
         <div className="md:sticky md:top-16 z-10 bg-[#F7F8FC] md:-my-3 md:py-3">
-        {/* KARTU PREVIEW KODE ARSIP OTOMATIS (SIG) - BIRU LANGIT & PUTIH */}
-        <div className="border border-[#BAE6FD] bg-linear-to-b from-[#F0F9FF] to-[#E0F2FE]/50 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#BAE6FD] pb-3">
-            <div className="flex items-center gap-2">
-              <span className="flex items-center justify-center w-6 h-6 rounded-md bg-[#0284C7] text-white">
-                <QrCode className="w-3.5 h-3.5" />
-              </span>
-              <span className="font-mono text-xs font-bold text-[#0369A1] tracking-wider uppercase">
-                SUSUNAN KODE PERUSAHAAN OTOMATIS (STANDAR SIG)
-              </span>
-              <span className="text-[10px] font-mono px-2.5 py-0.5 border border-[#86EFAC] bg-[#F0FDF4] text-[#15803D] font-bold rounded-full">
-                SISTEM SIG
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-[#0369A1] font-mono bg-white/90 border border-[#BAE6FD] px-2.5 py-1 rounded-lg">
-              <Building2 className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
-              <span className="shrink-0">Unit:</span>
-              {unitList.length > 0 ? (
-                <select
-                  value={unitInfo.id}
-                  onChange={(e) => {
-                    const chosen = unitList.find((u) => u.id === e.target.value)
-                    if (chosen) setUnitInfo(chosen)
-                  }}
-                  aria-label="Pilih Unit Organisasi"
-                  className="bg-transparent font-bold text-[#0369A1] focus:outline-none cursor-pointer pr-1"
-                >
-                  {unitList.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nama}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <strong className="text-[#0369A1]">{unitInfo.nama}</strong>
-              )}
-            </div>
-          </div>
-
-          {/* Kotak Kode Arsip Monospace Besar */}
-          <div className="p-4 bg-white border border-[#BAE6FD] rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
-                KODE ARSIP LENGKAP (PREVIEW HASIL GENERATE):
+          {/* KARTU PREVIEW KODE ARSIP OTOMATIS (SIG) - BIRU LANGIT & PUTIH */}
+          <div className="border border-[#BAE6FD] bg-linear-to-b from-[#F0F9FF] to-[#E0F2FE]/50 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#BAE6FD] pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex items-center justify-center w-6 h-6 rounded-md bg-[#0284C7] text-white">
+                  <QrCode className="w-3.5 h-3.5" />
+                </span>
+                <span className="font-mono text-xs font-bold text-[#0369A1] tracking-wider uppercase">
+                  SUSUNAN KODE ARSIP OTOMATIS (STANDAR SIG)
+                </span>
+                <span className="text-[10px] font-mono px-2.5 py-0.5 border border-[#86EFAC] bg-[#F0FDF4] text-[#15803D] font-bold rounded-full">
+                  SISTEM SIG
+                </span>
               </div>
-              <div className="font-mono font-bold text-base sm:text-xl text-[#0F172A] tracking-wider">
-                {isNonPayment ? (
-                  nomorDokumenNonPayment ? (
-                    <span className="text-[#0284C7]">{nomorDokumenNonPayment}</span>
-                  ) : (
-                    <span className="text-[#94A3B8] italic font-normal">[Nomor Dokumen Kontrak/Sertifikat]</span>
-                  )
+              <div className="flex items-center gap-1.5 text-xs text-[#0369A1] font-mono bg-white/90 border border-[#BAE6FD] px-2.5 py-1 rounded-lg">
+                <Building2 className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                <span className="shrink-0">Unit:</span>
+                {unitList.length > 0 ? (
+                  <select
+                    value={unitInfo.id}
+                    onChange={(e) => {
+                      const chosen = unitList.find((u) => u.id === e.target.value)
+                      if (chosen) setUnitInfo(chosen)
+                    }}
+                    aria-label="Pilih Unit Organisasi"
+                    className="bg-transparent font-bold text-[#0369A1] focus:outline-none cursor-pointer pr-1"
+                  >
+                    {unitList.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.nama}
+                      </option>
+                    ))}
+                  </select>
                 ) : (
-                  <>
-                    <span className={tahunDokumen ? 'text-[#0284C7]' : 'text-[#E11D48] font-bold'}>{displayTahun}</span>
-                    <span className="text-[#94A3B8]">_</span>
-                    <span className="text-[#0369A1]">{kodePerusahaan}</span>
-                    <span className="text-[#94A3B8]">_</span>
-                    <span className={nomorPpl.trim() ? 'text-[#0284C7] underline decoration-[#38BDF8] decoration-2' : 'text-[#E11D48] font-bold'}>
-                      {displayPayment}
-                    </span>
-                    <span className="text-[#94A3B8]">_</span>
-                    <span className={docVoucherInput.trim() ? 'text-[#0369A1] underline decoration-[#38BDF8] decoration-2' : 'text-[#E11D48] font-bold'}>
-                      {displayDocVoucher}
-                    </span>
-                  </>
+                  <strong className="text-[#0369A1]">{unitInfo.nama}</strong>
                 )}
               </div>
             </div>
 
-            <div className="sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-[#F1F5F9]">
-              <span className="text-[10px] font-mono text-[#64748B] block">Format Pola SIG:</span>
-              <span className="text-[11px] font-mono font-semibold text-[#0369A1] bg-[#F0F9FF] border border-[#BAE6FD] px-2 py-0.5 rounded">
-                TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER
-              </span>
-            </div>
-          </div>
+            {/* Kotak Kode Arsip Monospace Besar */}
+            <div className="p-4 bg-white border border-[#BAE6FD] rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
+                  KODE ARSIP LENGKAP (PREVIEW HASIL GENERATE):
+                </div>
+                <div className="font-mono font-bold text-base sm:text-xl text-[#0F172A] tracking-wider">
+                  {isNonPayment ? (
+                    nomorDokumenNonPayment ? (
+                      <span className="text-[#0284C7]">{nomorDokumenNonPayment}</span>
+                    ) : (
+                      <span className="text-[#94A3B8] italic font-normal">[Nomor Dokumen Kontrak/Sertifikat]</span>
+                    )
+                  ) : (
+                    <>
+                      <span className={tahunDokumen ? 'text-[#0284C7]' : 'text-[#E11D48] font-bold'}>{displayTahun}</span>
+                      <span className="text-[#94A3B8]">_</span>
+                      <span className="text-[#0369A1]">{kodePerusahaan}</span>
+                      <span className="text-[#94A3B8]">_</span>
+                      <span className={nomorPpl.trim() ? 'text-[#0284C7] underline decoration-[#38BDF8] decoration-2' : 'text-[#E11D48] font-bold'}>
+                        {displayPayment}
+                      </span>
+                      <span className="text-[#94A3B8]">_</span>
+                      <span className={docVoucherInput.trim() ? 'text-[#0369A1] underline decoration-[#38BDF8] decoration-2' : 'text-[#E11D48] font-bold'}>
+                        {displayDocVoucher}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
 
-          {/* Breakdown Komponen Token */}
-          {!isNonPayment && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-[11px] font-mono">
-              <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
-                <span className="text-[#64748B] block text-[10px]">1. Tahun Dokumen</span>
-                <span className="font-bold text-[#0284C7] text-xs">{tahunDokumen || '(Wajib diisi)'}</span>
-                <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input Manual)</span>
-              </div>
-              <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
-                <span className="text-[#64748B] block text-[10px]">2. Kode Perusahaan</span>
-                <span className="font-bold text-[#0369A1] text-xs">{kodePerusahaan}</span>
-                <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Master: {unitInfo.nama})</span>
-              </div>
-              <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
-                <span className="text-[#64748B] block text-[10px]">3. No. Payment (PPL)</span>
-                <span className="font-bold text-[#0284C7] text-xs truncate block">
-                  {nomorPpl.trim() || '(Wajib diisi)'}
+              <div className="sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-[#F1F5F9]">
+                <span className="text-[10px] font-mono text-[#64748B] block">Format Pola SIG:</span>
+                <span className="text-[11px] font-mono font-semibold text-[#0369A1] bg-[#F0F9FF] border border-[#BAE6FD] px-2 py-0.5 rounded">
+                  TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER
                 </span>
-                <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input PIC Aktif)</span>
-              </div>
-              <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
-                <span className="text-[#64748B] block text-[10px]">4. Doc Voucher</span>
-                <span className="font-bold text-[#0369A1] text-xs truncate block">
-                  {docVoucherInput.trim() || '(Wajib diisi)'}
-                </span>
-                <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input Manual)</span>
               </div>
             </div>
-          )}
-        </div>
+
+            {/* Breakdown Komponen Token */}
+            {!isNonPayment && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-[11px] font-mono">
+                <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
+                  <span className="text-[#64748B] block text-[10px]">1. Tahun Dokumen</span>
+                  <span className="font-bold text-[#0284C7] text-xs">{tahunDokumen || '(Wajib diisi)'}</span>
+                  <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input Manual)</span>
+                </div>
+                <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
+                  <span className="text-[#64748B] block text-[10px]">2. Kode Perusahaan</span>
+                  <span className="font-bold text-[#0369A1] text-xs">{kodePerusahaan}</span>
+                  <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Master: {unitInfo.nama})</span>
+                </div>
+                <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
+                  <span className="text-[#64748B] block text-[10px]">3. No. Payment (PPL)</span>
+                  <span className="font-bold text-[#0284C7] text-xs truncate block">
+                    {nomorPpl.trim() || '(Wajib diisi)'}
+                  </span>
+                  <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input PIC Aktif)</span>
+                </div>
+                <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
+                  <span className="text-[#64748B] block text-[10px]">4. Doc Voucher</span>
+                  <span className="font-bold text-[#0369A1] text-xs truncate block">
+                    {docVoucherInput.trim() || '(Wajib diisi)'}
+                  </span>
+                  <span className="text-[9px] text-[#94A3B8] block mt-0.5">(Input Manual)</span>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* FORMULIR PENDAFTARAN DOKUMEN - BERSIH PUTIH & BIRU LANGIT */}
@@ -1161,11 +1173,10 @@ export default function UploadDokumenPage() {
                 <button
                   type="button"
                   onClick={() => setJenisDokumen('hardcopy')}
-                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
-                    jenisDokumen === 'hardcopy'
+                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${jenisDokumen === 'hardcopy'
                       ? 'border-[#D97706] bg-[#FFFBEB] ring-2 ring-[#D97706]/20 shadow-xs'
                       : 'border-[#CBD7E3] bg-white hover:border-[#FCD34D]'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-xs text-[#0F172A]">Hardcopy (Ada Fisik)</span>
@@ -1181,11 +1192,10 @@ export default function UploadDokumenPage() {
                 <button
                   type="button"
                   onClick={() => setJenisDokumen('digital')}
-                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
-                    jenisDokumen === 'digital'
+                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${jenisDokumen === 'digital'
                       ? 'border-[#0284C7] bg-[#F0F9FF] ring-2 ring-[#0284C7]/20 shadow-xs'
                       : 'border-[#CBD7E3] bg-white hover:border-[#7DD3FC]'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-xs text-[#0F172A]">Dokumen Digital</span>
@@ -1221,11 +1231,10 @@ export default function UploadDokumenPage() {
                         Tanda Tangan Elektronik (TTE) Terdeteksi
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          tteResult.terdaftarKominfo
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${tteResult.terdaftarKominfo
                             ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                             : 'bg-sky-100 text-sky-800 border-sky-300'
-                        }`}
+                          }`}
                       >
                         {tteResult.terdaftarKominfo ? 'PSrE Teregister Kominfo' : 'Sertifikat Elektronik'}
                       </span>
@@ -1391,14 +1400,14 @@ export default function UploadDokumenPage() {
               </div>
             )}
 
-            {/* FIELD UTAMA: NOMOR PAYMENT / PPL & DOC VOUCHER (INPUT MANUAL PIC AKTIF) */}
+            {/* FIELD UTAMA: NOMOR PAYMENT / PPL & DOC VOUCHER (RESPONSIVE SEJAJAR DI MOBILE) */}
             {!isNonPayment ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 {/* 1. NOMOR PAYMENT */}
-                <div className="space-y-2 border-l-3 border-[#0284C7] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
+                <div className="space-y-1.5 border-l-3 border-[#0284C7] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <label className="block font-bold text-[#0F172A]">
-                      NOMOR PAYMENT / PPL (10 DIGIT) <span className="text-red-500">*</span>
+                    <label className="block text-[10px] sm:text-xs font-bold text-[#0F172A] truncate">
+                      NO. PAYMENT / PPL <span className="text-red-500">*</span>
                     </label>
                   </div>
 
@@ -1432,10 +1441,10 @@ export default function UploadDokumenPage() {
                 </div>
 
                 {/* 2. NOMOR DOC VOUCHER */}
-                <div className="space-y-2 border-l-3 border-[#0369A1] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
+                <div className="space-y-1.5 border-l-3 border-[#0369A1] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <label className="block font-bold text-[#0F172A]">
-                      NOMOR DOC VOUCHER (10 DIGIT) <span className="text-red-500">*</span>
+                    <label className="block text-[10px] sm:text-xs font-bold text-[#0F172A] truncate">
+                      NO. DOC VOUCHER <span className="text-red-500">*</span>
                     </label>
                   </div>
 
@@ -1487,11 +1496,97 @@ export default function UploadDokumenPage() {
               </div>
             )}
 
-            {/* FIELD WAJIB M3: JUMLAH HALAMAN (LEMBAR FISIK) & TANGGAL DOKUMEN (TAHUN OTOMATIS SINKRON) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2 border-l-3 border-[#38BDF8] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
-                <label className="block font-bold text-[#0F172A]">
-                  JUMLAH HALAMAN FISIK (LEMBAR) <span className="text-red-500">*</span>
+            {/* FIELD WAJIB M3: TAHUN DOKUMEN, TANGGAL DOKUMEN (DD/MM/YYYY), & JUMLAH HALAMAN */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+              {/* 1. TAHUN DOKUMEN (4 DIGIT UNTUK KODE ARSIP) */}
+              <div className="space-y-1.5 border-l-3 border-[#0284C7] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
+                <label className="block text-[10px] sm:text-xs font-bold text-[#0F172A]">
+                  TAHUN DOKUMEN <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={tahunDokumenInput}
+                  onChange={(e) => setTahunDokumenInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  required
+                  placeholder="2026"
+                  className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg px-2.5 sm:px-3 text-xs font-mono font-bold text-[#0284C7] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
+                />
+                <p className="text-[10px] text-[#64748B] font-sans leading-tight">
+                  Tahun dari isi berkas (muncul di depan kode {kodePerusahaan}).
+                </p>
+              </div>
+
+              {/* 2. TANGGAL DOKUMEN (SELALU FORMAT DD/MM/YYYY DI MOBILE & DESKTOP) */}
+              <div className="space-y-1.5 border-l-3 border-[#0369A1] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
+                <label className="block text-[10px] sm:text-xs font-bold text-[#0F172A]">
+                  TANGGAL DOKUMEN <span className="text-red-500">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={tanggalInputText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 8)
+                      let formatted = digits
+                      if (digits.length > 2 && digits.length <= 4) {
+                        formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`
+                      } else if (digits.length > 4) {
+                        formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+                      }
+                      setTanggalInputText(formatted)
+                      if (digits.length === 8) {
+                        const dd = digits.slice(0, 2)
+                        const mm = digits.slice(2, 4)
+                        const yyyy = digits.slice(4, 8)
+                        const iso = `${yyyy}-${mm}-${dd}`
+                        const parsed = new Date(iso)
+                        if (!Number.isNaN(parsed.getTime())) {
+                          setTanggalDokumen(iso)
+                          setTahunDokumenInput(yyyy)
+                        }
+                      }
+                    }}
+                    placeholder="15/12/2026"
+                    required
+                    className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg pl-2.5 sm:pl-3 pr-9 text-xs font-mono font-bold text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => datePickerRef.current?.showPicker?.()}
+                    title="Pilih dari kalender"
+                    className="absolute right-2 text-[#0284C7] hover:text-[#0369A1] p-1 cursor-pointer"
+                  >
+                    <Calendar className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={datePickerRef}
+                    type="date"
+                    value={tanggalDokumen}
+                    onChange={(e) => {
+                      const iso = e.target.value
+                      if (!iso) return
+                      setTanggalDokumen(iso)
+                      const [y, m, d] = iso.split('-')
+                      if (y && m && d) setTanggalInputText(`${d}/${m}/${y}`)
+                      setTahunDokumenInput(iso.slice(0, 4))
+                    }}
+                    aria-label="Pilih Tanggal Dokumen dari kalender"
+                    className="sr-only"
+                  />
+                </div>
+                <p className="text-[10px] text-[#64748B] font-sans leading-tight">
+                  Tanggal pada isi berkas (format <strong className="font-mono">DD/MM/YYYY</strong>).
+                </p>
+              </div>
+
+              {/* 3. JUMLAH HALAMAN FISIK */}
+              <div className="col-span-2 sm:col-span-1 space-y-1.5 border-l-3 border-[#38BDF8] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
+                <label className="block text-[10px] sm:text-xs font-bold text-[#0F172A]">
+                  JUMLAH HALAMAN <span className="text-red-500">*</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -1502,36 +1597,12 @@ export default function UploadDokumenPage() {
                     onChange={(e) => setJumlahHalaman(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
                     required
                     placeholder="Contoh: 15"
-                    className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg px-3 text-xs font-mono font-bold text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
+                    className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg px-2.5 sm:px-3 text-xs font-mono font-bold text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
                   />
                   <span className="text-xs font-mono text-[#64748B] shrink-0 font-medium">lembar</span>
                 </div>
-                <p className="text-[10px] text-[#64748B] font-sans">
-                  Terisi dari jumlah halaman PDF. Sesuaikan bila lembar fisiknya berbeda.
-                </p>
-              </div>
-
-              {/* TANGGAL DOKUMEN (TAHUN KODE ARSIP OTOMATIS MENGIKUTI TANGGAL INI) */}
-              <div className="space-y-2 border-l-3 border-[#0369A1] pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl">
-                <label className="block font-bold text-[#0F172A]">
-                  TANGGAL DOKUMEN <span className="text-red-500">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
-                    value={tanggalDokumen}
-                    onChange={(e) => {
-                      setTanggalDokumen(e.target.value)
-                      if (e.target.value) {
-                        setTahunDokumenInput(e.target.value.slice(0, 4))
-                      }
-                    }}
-                    required
-                    className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg px-3 text-xs font-mono font-bold text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
-                  />
-                </div>
-                <p className="text-[10px] text-[#64748B] font-sans">
-                  Tanggal penerbitan berkas resmi (tahun <strong className="font-mono text-[#0284C7]">{tahunDokumen}</strong> otomatis dipakai di segmen pertama kode arsip SIG).
+                <p className="text-[10px] text-[#64748B] font-sans leading-tight">
+                  Terisi dari PDF; sesuaikan bila fisik berbeda.
                 </p>
               </div>
             </div>
@@ -1721,11 +1792,10 @@ export default function UploadDokumenPage() {
                         }
                         if (files[0]) processMainFile(files[0])
                       }}
-                      className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center transition-colors duration-200 ${
-                        isDraggingMain
+                      className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center transition-colors duration-200 ${isDraggingMain
                           ? 'border-[#0284C7] bg-[#F0F9FF]'
                           : 'border-[#CBD7E3] bg-[#FAFBFD] hover:border-[#3BA4E8]/70 hover:bg-[#F0F9FF]/40'
-                      }`}
+                        }`}
                     >
                       <input
                         type="file"
