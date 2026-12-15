@@ -42,6 +42,8 @@ interface VerificationDoc {
   jumlah_halaman: number | null
   unit_id: string | null
   unit_nama: string | null
+  boks_id: string | null
+  fisik_tersimpan: boolean
 }
 
 function VerifikasiContent() {
@@ -115,9 +117,11 @@ function VerifikasiContent() {
           ukuran_file,
           jumlah_halaman,
           unit_id,
+          boks_id,
           kategori_dokumen:kategori_id(nama),
           unit:unit_id(id, nama),
-          pengaju:pemilik_id(nama_lengkap, email)
+          pengaju:pemilik_id(nama_lengkap, email),
+          serah_terima(id, keterangan)
         `)
         .eq('status', 'menunggu_persetujuan')
         .order('created_at', { ascending: false })
@@ -147,6 +151,14 @@ function VerifikasiContent() {
         jumlah_halaman: d.jumlah_halaman || 1,
         unit_id: d.unit_id,
         unit_nama: d.unit?.nama || 'Unit Kerja',
+        boks_id: d.boks_id || null,
+        fisik_tersimpan:
+          Boolean(d.boks_id) &&
+          d.lokasi_saat_ini !== 'Menunggu Penyimpanan Fisik' &&
+          Array.isArray(d.serah_terima) &&
+          d.serah_terima.some((st: { keterangan?: string | null }) =>
+            String(st.keterangan || '').includes('PENYIMPANAN_HARDCOPY')
+          ),
       }))
 
       setItems(mapped)
@@ -497,7 +509,7 @@ function VerifikasiContent() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <KodeArsip kode={item.kode_arsip} className="text-xs" />
                     <span className="px-2.5 py-0.5 rounded-full border border-[#FEEFC3] bg-[#FEF7E0] text-[#B06000] font-bold text-[10px]">
-                      MENUNGGU PERSETUJUAN
+                      {item.fisik_tersimpan ? 'MENUNGGU PERSETUJUAN' : 'DRAFT • MENUNGGU HARDCOPY'}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full border border-[#BAE6FD] bg-[#E0F2FE] text-[#0369A1] text-[10px] font-semibold">
                       {item.kategori_nama}
@@ -555,11 +567,21 @@ function VerifikasiContent() {
 
                         <button
                           type="button"
+                          disabled={!item.fisik_tersimpan}
+                          title={
+                            item.fisik_tersimpan
+                              ? 'Sahkan dokumen menjadi Aktif'
+                              : 'Menunggu PIC Arsip Aktif mengonfirmasi penyimpanan fisik di menu Penyimpanan Dokumen'
+                          }
                           onClick={() => setModalAction({ item, type: 'approve' })}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#0369A1] transition-all"
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition-all ${
+                            item.fisik_tersimpan
+                              ? 'bg-[#0284C7] text-white hover:bg-[#0369A1] cursor-pointer'
+                              : 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
+                          }`}
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>Setujui (Aktif 3 Thn)</span>
+                          <span>{item.fisik_tersimpan ? 'Setujui (Aktif 3 Thn)' : 'Menunggu Simpan Fisik'}</span>
                         </button>
                       </>
                     )}
