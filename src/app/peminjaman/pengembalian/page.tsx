@@ -280,7 +280,7 @@ export default function PengembalianArsipPage() {
           i + 1,
           item.dokumen?.kode_arsip || '-',
           item.dokumen?.judul || 'Dokumen Arsip',
-          item.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Softcopy',
+          item.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital',
           item.dokumen?.lokasi_saat_ini || '-',
           item.peminjam?.nama_lengkap || item.peminjam?.email || 'Pegawai',
           item.peminjam?.email || '-',
@@ -527,7 +527,7 @@ export default function PengembalianArsipPage() {
                                   : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
                               }`}
                             >
-                              {item.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                              {item.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
                             </span>
                           </div>
                         </td>
