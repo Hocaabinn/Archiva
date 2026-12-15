@@ -106,7 +106,18 @@ export default function PenyimpananDokumenPage() {
 
   const [selectedTargetLokasi, setSelectedTargetLokasi] = useState<LokasiCascadeValue | null>(null)
   const [selectedTargetBoks, setSelectedTargetBoks] = useState<PilihanBoksValue | null>(null)
+  const [preselectedRakId, setPreselectedRakId] = useState<string>('')
   const [isEditingTargetLokasi, setIsEditingTargetLokasi] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const rakId = params.get('rak_id')
+    if (rakId) {
+      setPreselectedRakId(rakId)
+      setIsEditingTargetLokasi(true)
+    }
+  }, [])
   const [keterangan, setKeterangan] = useState('')
   const [isSavingHardcopy, setIsSavingHardcopy] = useState(false)
 
@@ -569,7 +580,8 @@ export default function PenyimpananDokumenPage() {
 
   return (
     <AppLayout>
-      <div className="mx-auto max-w-7xl space-y-6">
+      <div className="mx-auto max-w-7xl flex flex-col gap-4 h-[calc(100vh-7.5rem)]">
+        <div className="shrink-0 space-y-4">
         {/* Toast Notifikasi */}
         {toast && (
           <div
@@ -607,22 +619,22 @@ export default function PenyimpananDokumenPage() {
               Mengambil langsung dari register <strong>Daftar Dokumen</strong> untuk menyimpan berkas fisik yang berstatus <strong>Draft &bull; Menunggu Hardcopy</strong> ke Rak &amp; Box.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             {currentUserRole === 'pic_aktif' && (
               <Link
                 href="/dokumen/upload"
-                className="flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors"
               >
-                <UploadCloud className="h-3.5 w-3.5" />
+                <UploadCloud className="h-3.5 w-3.5 shrink-0" />
                 <span>Input di Daftar Dokumen</span>
               </Link>
             )}
             <button
               type="button"
               onClick={() => loadDocuments()}
-              className="flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-xs font-medium text-[#1E3A5F] shadow-2xs hover:bg-[#F8FAFC] cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-xs font-medium text-[#1E3A5F] shadow-2xs hover:bg-[#F8FAFC] cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isLoadingList ? 'animate-spin' : ''}`} />
               <span>Segarkan Data</span>
             </button>
           </div>
@@ -733,7 +745,10 @@ export default function PenyimpananDokumenPage() {
             <span>Pindai QR &amp; Atur Lokasi Box</span>
           </button>
         </div>
+        </div>
 
+        {/* Konten Tab yang Bisa Di-scroll Independen */}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-4">
         {/* ======================================================== */}
         {/* TAB 1: BROWSE PENYIMPANAN DOKUMEN (SUMBER DATA TUNGGAL)  */}
         {/* ======================================================== */}
@@ -1268,13 +1283,13 @@ export default function PenyimpananDokumenPage() {
 
                         <LokasiCascadeSelect
                           excludeInaktif
-                          valueRakId={selectedTargetLokasi?.rakId || scannedDoc.rak_id || ''}
+                          valueRakId={selectedTargetLokasi?.rakId || preselectedRakId || scannedDoc.rak_id || ''}
                           onChange={(val) => {
                             setSelectedTargetLokasi(val)
                             if (!val) setSelectedTargetBoks(null)
                           }}
                           required
-                          label="LOKASI RAK PENYIMPANAN HARDCOPY (MASTER LOKASI)"
+                          label="LOKASI RAK PENYIMPANAN HARDCOPY (GEDUNG > RUANGAN > RAK)"
                         />
 
                         <RekomendasiBoksPicker
@@ -1357,6 +1372,7 @@ export default function PenyimpananDokumenPage() {
             </div>
           </div>
         )}
+        </div>
       </div>
     </AppLayout>
   )
