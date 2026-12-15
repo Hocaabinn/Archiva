@@ -122,13 +122,11 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // 3. ATURAN KERAS BLUEPRINT 3.5 & 8.3:
-    // "Hanya dokumen Aktif yang dapat diserahterimakan. Melarang serah terima dokumen Inaktif sebagai dokumen aktif sampai diaktivasi ulang."
-    if (doc.status !== 'aktif') {
+    // 3. Izinkan dokumen 'menunggu_persetujuan' (Draft • Menunggu Hardcopy) dan 'aktif'
+    // untuk diproses di Penyimpanan Dokumen; tolak inaktif, ditolak, dan dibatalkan.
+    if (doc.status !== 'aktif' && doc.status !== 'menunggu_persetujuan') {
       const statusIndo =
-        doc.status === 'menunggu_persetujuan'
-          ? 'Menunggu Persetujuan'
-          : doc.status === 'inaktif'
+        doc.status === 'inaktif'
           ? 'Inaktif'
           : doc.status === 'ditolak'
           ? 'Ditolak'
@@ -138,7 +136,7 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json(
         {
-          error: `Serah terima ditolak: dokumen "${doc.kode_arsip}" masih berstatus ${statusIndo}. Hanya dokumen berstatus Aktif yang dapat diserahterimakan.`,
+          error: `Tidak dapat diproses: dokumen "${doc.kode_arsip}" berstatus ${statusIndo}. Hanya dokumen Draft (Menunggu Hardcopy) atau Aktif yang dapat disimpan ke Rak/Box.`,
           found: true,
           status: doc.status,
           canTransfer: false,

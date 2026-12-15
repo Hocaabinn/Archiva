@@ -52,7 +52,7 @@ export async function POST(
 
     const { data: doc, error: docErr } = await admin
       .from('dokumen')
-      .select('id, kode_arsip, judul, status, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id')
+      .select('id, kode_arsip, judul, status, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa')
       .eq('id', id)
       .single()
 
@@ -113,17 +113,21 @@ export async function POST(
       }
     }
 
-    const nowISO = new Date().toISOString()
-    const sudahAktif = doc.status === 'aktif'
+    const now = new Date()
+    const nowISO = now.toISOString()
+    const expDate = new Date(now)
+    expDate.setFullYear(expDate.getFullYear() + 3)
+    const expDateISO = expDate.toISOString().slice(0, 10)
 
     const { error: upErr } = await admin
       .from('dokumen')
       .update({
-        status: sudahAktif ? 'aktif' : 'menunggu_persetujuan',
+        status: 'aktif',
         boks_id: allocatedBoksId,
         lokasi_saat_ini: targetLokasiLabel,
-        disetujui_oleh: sudahAktif ? user.id : null,
-        tanggal_disetujui: sudahAktif ? nowISO : null,
+        disetujui_oleh: user.id,
+        tanggal_disetujui: nowISO,
+        tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
         pemegang_saat_ini: user.id,
         updated_at: nowISO,
       })
@@ -140,37 +144,24 @@ export async function POST(
       dokumen_id: doc.id,
       dari_user_id: user.id,
       ke_user_id: user.id,
-      dari_lokasi: doc.lokasi_saat_ini || 'Softcopy (Belum Masuk Box)',
+      dari_lokasi: doc.lokasi_saat_ini || 'Menunggu Penyimpanan Fisik',
       ke_lokasi: keLokasiLengkap,
       status_serah: 'Diterima',
       tanggal_serah: nowISO,
       tanggal_terima: nowISO,
-      keterangan: `PENYIMPANAN_HARDCOPY | ${catatan || 'Konfirmasi penyimpanan fisik ke Box'}`,
+      keterangan: `PENYIMPANAN_HARDCOPY | ${catatan || 'Konfirmasi penyimpanan fisik ke Rak/Box'}`,
     })
 
     await catatLogAktivitas({
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'serah_terima',
-      keterangan: sudahAktif
-        ? `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status tetap Aktif dengan label HARDCOPY.`
-        : `Penyimpanan fisik (Hardcopy) dipindai oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status: Draft / Menunggu Persetujuan Atasan.`,
+      keterangan: `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Aktif • Hardcopy.`,
     })
-
-    if (!sudahAktif) {
-      await kirimNotifikasiKePeran({
-        roles: ['atasan_aktif'],
-        judul: 'Persetujuan Penyimpanan Hardcopy Dokumen',
-        isi: `${picNama} telah memindai & menyimpan berkas fisik "${doc.judul}" (${doc.kode_arsip}) di ${targetLokasiLabel}${allocatedNomorBoks ? ` Box ${allocatedNomorBoks}` : ''}. Menunggu persetujuan Atasan untuk menjadi Aktif (Hardcopy).`,
-        dokumenId: doc.id,
-      })
-    }
 
     return NextResponse.json({
       success: true,
-      message: sudahAktif
-        ? `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status tetap Aktif dengan label HARDCOPY.`
-        : `Berkas fisik ${doc.kode_arsip} berhasil dicatat${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Draft (Menunggu Persetujuan Atasan).`,
+      message: `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Aktif • Hardcopy.`,
       boksNomor: allocatedNomorBoks || null,
       lokasi: targetLokasiLabel,
     })

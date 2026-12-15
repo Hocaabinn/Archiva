@@ -36,7 +36,6 @@ import {
   FileStack,
   AlarmClock,
   ArrowRight,
-  Camera,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -75,7 +74,7 @@ const blueprintKategori: Kategori[] = [
 
 const statusPill: Record<DokumenStatus, { label: string; className: string }> = {
   aktif: { label: 'Aktif', className: 'bg-[#E7F6EC] text-[#2F9E5B]' },
-  menunggu_persetujuan: { label: 'Draft (Menunggu Atasan)', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
+  menunggu_persetujuan: { label: 'Draft • Menunggu Hardcopy', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
   inaktif: { label: 'Inaktif', className: 'bg-[#EEF0F4] text-[#6B7185]' },
   ditolak: { label: 'Ditolak', className: 'bg-[#FDECEC] text-[#D64545]' },
   dibatalkan: { label: 'Dibatalkan', className: 'bg-[#FDECEC] text-[#800000]' },
@@ -916,7 +915,7 @@ function DaftarDokumenContent() {
           d.pemegang_nama || d.pemilik_nama || 'PIC Unit',
           [d.lokasi_saat_ini, d.boks_nomor && `Box ${d.boks_nomor}`].filter(Boolean).join('\n'),
           formatWaktuUpload(d.created_at).lengkap,
-          `${statusPill[d.status].label}${d.status === 'aktif' ? (d.isHardcopy ? ' (Hardcopy)' : ' (Softcopy)') : ''}`,
+          `${statusPill[d.status].label}${d.status === 'aktif' ? (d.isHardcopy ? ' • Hardcopy' : ' • Dokumen Digital') : ''}`,
         ].map((value, c) => {
           const gaya = {
             ...garis,
@@ -1169,22 +1168,13 @@ function DaftarDokumenContent() {
               </button>
             )}
             {canUpload && (
-              <>
-                <Link
-                  href="/dokumen/upload?mode=foto"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3.5 text-xs font-semibold text-[#0369A1] shadow-2xs transition-all hover:bg-[#F0F9FF] active:scale-[0.98]"
-                >
-                  <Camera className="h-3.5 w-3.5 text-[#0284C7]" />
-                  <span>Scan / Foto Dokumen</span>
-                </Link>
-                <Link
-                  href="/dokumen/upload"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
-                >
-                  <UploadCloud className="h-3.5 w-3.5" />
-                  <span>Upload Dokumen</span>
-                </Link>
-              </>
+              <Link
+                href="/dokumen/upload"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
+              >
+                <UploadCloud className="h-3.5 w-3.5" />
+                <span>Upload Dokumen</span>
+              </Link>
             )}
           </div>
         </div>
@@ -1277,7 +1267,7 @@ function DaftarDokumenContent() {
                   <option value="semua">Semua Status</option>
                   <option value="aktif_dan_draft">Aktif &amp; Draft</option>
                   {(isAtasanAktif || counts.menunggu_persetujuan > 0) && (
-                    <option value="menunggu_persetujuan">{isAtasanAktif ? 'Perlu Persetujuan' : 'Draft · Menunggu Atasan'}</option>
+                    <option value="menunggu_persetujuan">Draft • Menunggu Hardcopy</option>
                   )}
                   <option value="aktif">Arsip Aktif</option>
                   <option value="akan_kadaluarsa">Akan Kadaluarsa (&lt; 90 Hari)</option>
@@ -1593,7 +1583,7 @@ function DaftarDokumenContent() {
                           ['semua', 'Semua Status'],
                           ['aktif_dan_draft', 'Aktif & Draft'],
                           ...((isAtasanAktif || counts.menunggu_persetujuan > 0)
-                            ? [['menunggu_persetujuan', isAtasanAktif ? 'Perlu Persetujuan' : 'Draft · Menunggu Atasan'] as [string, string]]
+                            ? [['menunggu_persetujuan', 'Draft • Menunggu Hardcopy'] as [string, string]]
                             : []),
                           ['aktif', 'Arsip Aktif'],
                           ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
@@ -1713,9 +1703,13 @@ function DaftarDokumenContent() {
                                     ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
                                     : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
                                 }`}
-                                title={doc.isHardcopy ? 'Berkas fisik (Hardcopy) sudah dipindai & disetujui Atasan' : 'Softcopy terunggah; pindai di Penyimpanan Dokumen untuk pengesahan Hardcopy'}
+                                title={
+                                  doc.isHardcopy
+                                    ? 'Aktif • Hardcopy: hasil scan ada dan berkas fisik sudah tersimpan di rak/boks'
+                                    : 'Aktif • Dokumen Digital: murni digital/tersertifikasi (tidak ada wujud fisik)'
+                                }
                               >
-                                {doc.isHardcopy ? 'Hardcopy' : 'Softcopy'}
+                                {doc.isHardcopy ? 'Hardcopy' : 'Dokumen Digital'}
                               </span>
                             )}
                           </div>

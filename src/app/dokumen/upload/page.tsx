@@ -96,6 +96,9 @@ export default function UploadDokumenPage() {
   const [kodePerusahaanBerkas, setKodePerusahaanBerkas] = useState('')
   const [nomorDokumenNonPayment, setNomorDokumenNonPayment] = useState('')
 
+  // Jenis Dokumen Wajib Dipilih (Dokumen Digital vs Hardcopy)
+  const [jenisDokumen, setJenisDokumen] = useState<'digital' | 'hardcopy' | ''>('')
+
   // Field Form Opsional
   const [penandatangan, setPenandatangan] = useState('')
   const [deskripsi, setDeskripsi] = useState('')
@@ -363,6 +366,7 @@ export default function UploadDokumenPage() {
     const mode = new URLSearchParams(window.location.search).get('mode')
     if (mode === 'foto') {
       autoOpenedFotoRef.current = true
+      setJenisDokumen('hardcopy')
       startCamera('foto')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -378,6 +382,7 @@ export default function UploadDokumenPage() {
   }) => {
     setSelectedFile(null)
     utamaPathRef.current = null
+    setJenisDokumen('hardcopy')
     setErrorMsg(null)
     setPeringatanBerkas('')
     setCapturedPhotos((prev) => {
@@ -476,6 +481,7 @@ export default function UploadDokumenPage() {
     setIsOcrReading(false)
     setLampiranFiles([])
     setSelectedLokasi(null)
+    setJenisDokumen('')
     setErrorMsg(null)
     setPeringatanBerkas('')
     setPeringatanLampiran('')
@@ -617,6 +623,10 @@ export default function UploadDokumenPage() {
     e.preventDefault()
 
     // Validasi Form Wajib
+    if (!jenisDokumen) {
+      setErrorMsg('Pilih jenis dokumen terlebih dahulu: Dokumen Digital (tanpa fisik) atau Hardcopy (ada berkas fisik).')
+      return
+    }
     if (!judul.trim()) {
       setErrorMsg('Judul dokumen arsip wajib diisi.')
       return
@@ -645,10 +655,6 @@ export default function UploadDokumenPage() {
     }
     if (isNonPayment && !nomorDokumenNonPayment.trim()) {
       setErrorMsg('Nomor kontrak / sertifikat wajib diisi untuk dokumen non-payment.')
-      return
-    }
-    if (!selectedLokasi || !selectedLokasi.rakId) {
-      setErrorMsg('Lokasi fisik wajib dipilih lengkap dari Master Lokasi bertingkat (Gedung > Ruangan > Rak).')
       return
     }
 
@@ -681,6 +687,7 @@ export default function UploadDokumenPage() {
 
       const formData = new FormData()
       formData.append('utama_path', finalUtamaPath)
+      formData.append('jenis_dokumen', jenisDokumen)
       formData.append('judul', judul.trim())
       formData.append('kategori_id', kategoriId)
       formData.append('tanggal_dokumen', tanggalDokumen)
@@ -723,7 +730,7 @@ export default function UploadDokumenPage() {
       // Bunyikan suara notifikasi saat upload berhasil
       playNotifSound()
 
-      setSuccessMsg(`Dokumen "${data.dokumen?.kode_arsip}" berhasil diunggah dengan status AKTIF. Mengalihkan...`)
+      setSuccessMsg(data.message || `Dokumen "${data.dokumen?.kode_arsip}" berhasil didaftarkan. Mengalihkan...`)
       setTimeout(() => {
         router.push(`/dokumen/${data.dokumen.id}`)
       }, 500)
@@ -792,9 +799,19 @@ export default function UploadDokumenPage() {
             <span className="font-semibold tracking-wide">KEMBALI KE KATALOG DOKUMEN</span>
           </Link>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono px-3 py-1 border border-[#A7F3D0] bg-[#E7F6EC] text-[#2F9E5B] font-semibold tracking-wider rounded-full shadow-2xs">
-              STATUS AWAL: LANGSUNG AKTIF
-            </span>
+            {jenisDokumen === 'digital' ? (
+              <span className="text-[11px] font-mono px-3 py-1 border border-[#A7F3D0] bg-[#E7F6EC] text-[#2F9E5B] font-semibold tracking-wider rounded-full shadow-2xs">
+                STATUS AWAL: AKTIF &bull; DOKUMEN DIGITAL
+              </span>
+            ) : jenisDokumen === 'hardcopy' ? (
+              <span className="text-[11px] font-mono px-3 py-1 border border-[#FCD34D] bg-[#FFF4DE] text-[#B45309] font-semibold tracking-wider rounded-full shadow-2xs">
+                STATUS AWAL: DRAFT &bull; MENUNGGU HARDCOPY
+              </span>
+            ) : (
+              <span className="text-[11px] font-mono px-3 py-1 border border-[#CBD7E3] bg-[#F8FAFC] text-[#475569] font-semibold tracking-wider rounded-full shadow-2xs">
+                PILIH JENIS DOKUMEN: DIGITAL / HARDCOPY
+              </span>
+            )}
           </div>
         </div>
 
@@ -1030,17 +1047,8 @@ export default function UploadDokumenPage() {
                 </h1>
               </div>
 
-              {/* Tombol Scan/Foto & Scan QR di sebelah judul formulir */}
+              {/* Tombol Scan QR & Kosongkan di sebelah judul formulir */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => startCamera('foto')}
-                  title="Pindai / foto berkas fisik langsung dengan kamera (CamScanner + OCR)"
-                  className="inline-flex items-center gap-1.5 border border-[#0284C7] bg-[#0284C7] hover:bg-[#0369A1] px-3.5 h-9 rounded-lg text-xs font-semibold text-white transition-colors shadow-2xs cursor-pointer"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>Scan / Foto Dokumen</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => startCamera('qr')}
@@ -1062,11 +1070,64 @@ export default function UploadDokumenPage() {
               </div>
             </div>
             <p className="text-[11px] text-[#64748B] font-sans leading-relaxed">
-              Dokumen akan otomatis diverifikasi polanya dan langsung berstatus Aktif untuk unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong>.
+              Semua dokumen (baik upload PDF maupun scan/foto) masuk ke <strong>Daftar Dokumen</strong> unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong> terlebih dahulu.
             </p>
           </div>
 
           <div className="space-y-5">
+            {/* PILIHAN WAJIB: DOKUMEN DIGITAL VS HARDCOPY (ADA FISIK) */}
+            <div className="space-y-2.5 rounded-xl border border-[#BAE6FD] bg-[#F8FBFE] p-4">
+              <div>
+                <span className="block font-bold text-[#0F172A]">
+                  JENIS DOKUMEN (WAJIB DIPILIH) <span className="text-red-500">*</span>
+                </span>
+                <p className="text-[11px] text-[#64748B] font-sans mt-0.5">
+                  Tentukan apakah dokumen ini murni digital (tidak ada wujud fisik) atau memiliki berkas fisik (hardcopy) yang wajib disimpan ke rak/boks arsip.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setJenisDokumen('digital')}
+                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
+                    jenisDokumen === 'digital'
+                      ? 'border-[#0284C7] bg-[#F0F9FF] ring-2 ring-[#0284C7]/20 shadow-xs'
+                      : 'border-[#CBD7E3] bg-white hover:border-[#7DD3FC]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs text-[#0F172A]">Dokumen Digital</span>
+                    <span className="rounded-full bg-[#E7F6EC] border border-[#A7F3D0] px-2 py-0.5 text-[10px] font-bold text-[#1E6B3E]">
+                      Aktif &bull; Digital
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
+                    Murni digital / tersertifikasi (tidak ada wujud fisik). Langsung berstatus <strong>Aktif &bull; Dokumen Digital</strong> tanpa perlu masuk antrean Penyimpanan Dokumen.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setJenisDokumen('hardcopy')}
+                  className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
+                    jenisDokumen === 'hardcopy'
+                      ? 'border-[#D97706] bg-[#FFFBEB] ring-2 ring-[#D97706]/20 shadow-xs'
+                      : 'border-[#CBD7E3] bg-white hover:border-[#FCD34D]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs text-[#0F172A]">Hardcopy (Ada Fisik)</span>
+                    <span className="rounded-full bg-[#FFF4DE] border border-[#FCD34D] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
+                      Draft &bull; Menunggu Hardcopy
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
+                    Dokumen fisik yang di-scan/foto ke PDF. Masuk sebagai <strong>Draft &bull; Menunggu Hardcopy</strong> hingga fisiknya disimpan ke Rak/Box di menu Penyimpanan Dokumen.
+                  </p>
+                </button>
+              </div>
+            </div>
+
             {/* Opsi Dokumen Non-Payment Toggle */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-[#BAE6FD] bg-[#F0F9FF]/70 rounded-xl p-3.5">
               <div>
@@ -1294,17 +1355,16 @@ export default function UploadDokumenPage() {
               </div>
             </div>
 
-            {/* LOKASI AWAL DARI MASTER */}
-            <div className="space-y-4 pt-1">
-              <div className="space-y-2 border-l-3 border-[#0284C7] pl-3.5 py-2.5 bg-[#F0F9FF]/60 rounded-r-xl border-y border-r border-[#BAE6FD]">
-                <LokasiCascadeSelect
-                  onChange={(val) => setSelectedLokasi(val)}
-                  required
-                  excludeInaktif={true}
-                  label="LOKASI PENYIMPANAN FISIK AWAL (GEDUNG > RUANGAN > RAK)"
-                />
+            {/* INFO PENYIMPANAN FISIK BERDASARKAN JENIS DOKUMEN */}
+            {jenisDokumen === 'digital' ? (
+              <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/70 px-4 py-3 text-[11px] font-sans text-[#0369A1]">
+                <strong>Arsip Digital (Tanpa Fisik):</strong> Dokumen Digital tidak memerlukan lokasi rak/boks fisik dan langsung aktif di Daftar Dokumen.
               </div>
-            </div>
+            ) : jenisDokumen === 'hardcopy' ? (
+              <div className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-4 py-3 text-[11px] font-sans text-[#92400E]">
+                <strong>Menunggu Penyimpanan Fisik:</strong> Setelah didaftarkan, dokumen ini otomatis masuk antrean menu <strong>Penyimpanan Dokumen</strong> untuk penempatan ke <strong>Gedung &gt; Ruangan &gt; Rak &amp; Box</strong> hingga berstatus <strong>Aktif &bull; Hardcopy</strong>.
+              </div>
+            ) : null}
 
             {/* UNGGAH BERKAS UTAMA (PDF) ATAU HASIL SCAN / FOTO KAMERA */}
             <div className="space-y-2.5 pt-2 border-t border-[#E0F2FE]">

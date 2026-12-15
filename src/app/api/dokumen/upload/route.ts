@@ -94,8 +94,12 @@ export async function POST(request: NextRequest) {
     const deskripsi = (formData.get('deskripsi') as string || '').trim()
     const rakIdInput = (formData.get('rak_id') as string || '').trim()
     const lokasiFisikRaw = (formData.get('lokasi_saat_ini') as string || '').trim()
-    const modeSimpan = (formData.get('mode_simpan') as string || 'softcopy').trim()
-    const isHardcopyKamera = modeSimpan === 'hardcopy_kamera'
+    const modeSimpan = (formData.get('mode_simpan') as string || '').trim()
+    const jenisDokumenRaw = (formData.get('jenis_dokumen') as string || '').trim().toLowerCase()
+    const isHardcopy =
+      jenisDokumenRaw === 'hardcopy' ||
+      (!jenisDokumenRaw && modeSimpan === 'hardcopy_kamera')
+    const isDigital = !isHardcopy
 
     const lampiranPaths = formData.getAll('lampiran_path')
 
@@ -118,57 +122,54 @@ export async function POST(request: NextRequest) {
     const lampiranList = lampiranPaths as string[]
     const semuaSementara = [utamaPath, ...lampiranList]
 
-    // ATURAN KERAS BLUEPRINT 3.5 & R.03 M5:
-    // Lokasi di form entri wajib dipilih dari Master Lokasi bertingkat (Gedung > Ruangan > Rak) - bukan free text.
-    // Tolak simpan bila lokasi belum terdaftar di Master (HTTP 400).
-    if (!rakIdInput) {
-      return NextResponse.json(
-        { error: 'Lokasi fisik tidak valid: Wajib dipilih dari Master Lokasi bertingkat (Gedung > Ruangan > Rak), bukan teks bebas.' },
-        { status: 400 }
-      )
-    }
-
     const adminClient = createAdminClient()
 
-    // Validasi rak_id terdaftar di tabel lokasi dengan tingkat 'Rak'
-    const { data: rakLokasi, error: rakErr } = await adminClient
-      .from('lokasi')
-      .select('id, nama, tingkat, parent_id')
-      .eq('id', rakIdInput)
-      .eq('tingkat', 'Rak')
-      .maybeSingle()
+    // Lokasi & Rak fisik:
+    // - Dokumen Digital: tidak memiliki berkas fisik, lokasi otomatis "Arsip Digital (Tanpa Fisik)".
+    // - Hardcopy: masuk sebagai Draft • Menunggu Hardcopy; lokasi & alokasi Box ditentukan saat
+    //   penyimpanan fisik di menu Penyimpanan Dokumen (rak_id opsional saat entri awal).
+    let lokasiFisikFinal = isDigital ? 'Arsip Digital (Tanpa Fisik)' : 'Menunggu Penyimpanan Fisik'
 
-    if (rakErr || !rakLokasi) {
-      return NextResponse.json(
-        { error: 'Lokasi fisik tidak valid: Rak tidak ditemukan dalam Master Lokasi.' },
-        { status: 400 }
-      )
-    }
-
-    // Susun hierarki nama lokasi resmi: Gedung > Ruangan > Rak
-    let lokasiFisikFinal = rakLokasi.nama
-    if (rakLokasi.parent_id) {
-      const { data: ruanganLokasi } = await adminClient
+    if (rakIdInput && !isDigital) {
+      const { data: rakLokasi, error: rakErr } = await adminClient
         .from('lokasi')
-        .select('id, nama, parent_id')
-        .eq('id', rakLokasi.parent_id)
+        .select('id, nama, tingkat, parent_id')
+        .eq('id', rakIdInput)
+        .eq('tingkat', 'Rak')
         .maybeSingle()
 
-      if (ruanganLokasi) {
-        if (ruanganLokasi.parent_id) {
-          const { data: gedungLokasi } = await adminClient
-            .from('lokasi')
-            .select('id, nama')
-            .eq('id', ruanganLokasi.parent_id)
-            .maybeSingle()
+      if (rakErr || !rakLokasi) {
+        return NextResponse.json(
+          { error: 'Lokasi fisik tidak valid: Rak tidak ditemukan dalam Master Lokasi.' },
+          { status: 400 }
+        )
+      }
 
-          lokasiFisikFinal = gedungLokasi
-            ? `${gedungLokasi.nama} > ${ruanganLokasi.nama} > ${rakLokasi.nama}`
-            : `${ruanganLokasi.nama} > ${rakLokasi.nama}`
-        } else {
-          lokasiFisikFinal = `${ruanganLokasi.nama} > ${rakLokasi.nama}`
+      let namaRakHierarki = rakLokasi.nama
+      if (rakLokasi.parent_id) {
+        const { data: ruanganLokasi } = await adminClient
+          .from('lokasi')
+          .select('id, nama, parent_id')
+          .eq('id', rakLokasi.parent_id)
+          .maybeSingle()
+
+        if (ruanganLokasi) {
+          if (ruanganLokasi.parent_id) {
+            const { data: gedungLokasi } = await adminClient
+              .from('lokasi')
+              .select('id, nama')
+              .eq('id', ruanganLokasi.parent_id)
+              .maybeSingle()
+
+            namaRakHierarki = gedungLokasi
+              ? `${gedungLokasi.nama} > ${ruanganLokasi.nama} > ${rakLokasi.nama}`
+              : `${ruanganLokasi.nama} > ${rakLokasi.nama}`
+          } else {
+            namaRakHierarki = `${ruanganLokasi.nama} > ${rakLokasi.nama}`
+          }
         }
       }
+      lokasiFisikFinal = lokasiFisikRaw || namaRakHierarki
     }
 
     // Validasi Tanggal Dokumen
@@ -320,17 +321,10 @@ export async function POST(request: NextRequest) {
       console.warn('Peringatan: Gagal membuat/mengunggah gambar QR ke bucket barcode:', qrErr)
     }
 
-    // 8.5 Alokasi Box Otomatis (Blueprint 3.5 & pseudo-code-kapasitas-box.md)
-    let allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>>
-    try {
-      allocatedBoks = await alokasiBoks(jumlahHalaman, rakLokasi.id)
-    } catch (boksErr: any) {
-      console.error('Error alokasi boks:', boksErr)
-      return NextResponse.json(
-        { error: `Gagal mengalokasikan box arsip: ${boksErr?.message || 'Kesalahan kapasitas box'}` },
-        { status: 500 }
-      )
-    }
+    // 8.5 Alokasi Box Otomatis:
+    // - Dokumen Digital: tidak memakai boks fisik (boks_id = null).
+    // - Hardcopy: menunggu penyimpanan fisik di menu Penyimpanan Dokumen (alokasi Box terjadi saat Simpan Fisik).
+    const allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>> | null = null
 
     // 9. Simpan Dokumen via Authenticated Client (memvalidasi policy RLS dokumen_insert)
     const now = new Date()
@@ -349,11 +343,12 @@ export async function POST(request: NextRequest) {
         penandatangan: penandatangan || null,
         kategori_id: kategoriId,
         unit_id: unitId,
-        boks_id: allocatedBoks.id,
+        boks_id: null,
         jumlah_halaman: jumlahHalaman,
-        status: isHardcopyKamera ? 'menunggu_persetujuan' : 'aktif',
-        tanggal_disetujui: isHardcopyKamera ? null : nowISO,
-        tanggal_kadaluarsa: isHardcopyKamera ? null : expDateISO,
+        status: isHardcopy ? 'menunggu_persetujuan' : 'aktif',
+        disetujui_oleh: null,
+        tanggal_disetujui: isHardcopy ? null : nowISO,
+        tanggal_kadaluarsa: isHardcopy ? null : expDateISO,
         bucket: 'arsip-aktif',
         file_path: filePath,
         file_tipe: 'application/pdf',
@@ -381,30 +376,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 9.1 & 10. Simpan Relasi Multi-Box dan Lampiran secara paralel agar upload lebih cepat
+    // 9.1 & 10. Simpan Lampiran secara paralel agar upload lebih cepat
     const postInsertTasks: Promise<unknown>[] = []
-
-    if (allocatedBoks.detailAlokasi && allocatedBoks.detailAlokasi.length > 0) {
-      postInsertTasks.push(simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi))
-    }
-
-    if (isHardcopyKamera) {
-      postInsertTasks.push(
-        Promise.resolve(
-          adminClient.from('serah_terima').insert({
-            dokumen_id: newDoc.id,
-            dari_user_id: user.id,
-            ke_user_id: user.id,
-            dari_lokasi: 'Kamera Dokumen (Hardcopy Baru)',
-            ke_lokasi: `${lokasiFisikFinal} (Box ${allocatedBoks.nomor_boks})`,
-            status_serah: 'Diterima',
-            tanggal_serah: nowISO,
-            tanggal_terima: nowISO,
-            keterangan: 'PENYIMPANAN_HARDCOPY | Foto kamera berkas fisik baru -> Draft Menunggu Atasan',
-          })
-        )
-      )
-    }
 
     for (const lamp of lampiranInfo) {
       postInsertTasks.push(
@@ -447,16 +420,16 @@ export async function POST(request: NextRequest) {
         dokumen_id: newDoc.id,
         user_id: user.id,
         aksi: 'entri',
-        keterangan: isHardcopyKamera
-          ? `Entri hardcopy via kamera scan di Penyimpanan Dokumen (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama} ke Box ${allocatedBoks.nomor_boks}. Status: Draft / Menunggu Persetujuan Atasan.`
-          : `Entri dokumen arsip baru ${newDoc.kode_arsip} (${newDoc.judul}) oleh PIC Arsip Aktif ${pengunggahNama}`,
+        keterangan: isHardcopy
+          ? `Entri dokumen hardcopy (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Draft • Menunggu Hardcopy (belum ditempatkan ke Rak/Box).`
+          : `Entri Dokumen Digital (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Aktif • Dokumen Digital.`,
       }),
       kirimNotifikasiKePeran({
         roles: ['atasan_aktif'],
-        judul: isHardcopyKamera ? 'Persetujuan Penyimpanan Hardcopy Dokumen' : 'Dokumen Baru Aktif',
-        isi: isHardcopyKamera
-          ? `${pengunggahNama} memindai berkas fisik baru "${newDoc.judul}" (${newDoc.kode_arsip}) ke Box ${allocatedBoks.nomor_boks}. Menunggu persetujuan Atasan untuk menjadi Aktif (Hardcopy).`
-          : `Dokumen baru "${newDoc.judul}" (${newDoc.kode_arsip}) telah diunggah oleh PIC Arsip Aktif dengan status Aktif.`,
+        judul: isHardcopy ? 'Dokumen Baru Menunggu Penyimpanan Hardcopy' : 'Dokumen Digital Baru Aktif',
+        isi: isHardcopy
+          ? `${pengunggahNama} mengunggah dokumen "${newDoc.judul}" (${newDoc.kode_arsip}) dengan status Draft • Menunggu Hardcopy.`
+          : `Dokumen Digital "${newDoc.judul}" (${newDoc.kode_arsip}) telah didaftarkan oleh ${pengunggahNama} dengan status Aktif • Dokumen Digital.`,
         dokumenId: newDoc.id,
       }),
     ]).catch((bgErr) => {
@@ -465,9 +438,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: isHardcopyKamera
-        ? `Berkas fisik ${newDoc.kode_arsip} berhasil dipindai & disimpan di Box ${allocatedBoks.nomor_boks} dengan status Draft (Menunggu Persetujuan Atasan).`
-        : `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif dan dialokasikan ke Box ${allocatedBoks.nomor_boks}.`,
+      message: isHardcopy
+        ? `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy. Silakan simpan berkas fisiknya ke Rak/Box melalui menu Penyimpanan Dokumen.`
+        : `Dokumen Digital ${newDoc.kode_arsip} berhasil didaftarkan dengan status Aktif • Dokumen Digital.`,
       dokumen: newDoc,
       boks: allocatedBoks,
     })

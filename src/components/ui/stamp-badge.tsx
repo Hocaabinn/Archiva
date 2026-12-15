@@ -18,7 +18,7 @@ export function StampBadge({ status, className = '' }: StampProps) {
       break
     case 'menunggu_persetujuan':
       badgeClass = 'stamp-badge-amber'
-      label = 'DRAFT · MENUNGGU ATASAN'
+      label = 'DRAFT · MENUNGGU HARDCOPY'
       break
     case 'menunggu_verifikasi':
       badgeClass = 'stamp-badge-amber'

@@ -16,7 +16,7 @@ import {
   getOptimalCameraConstraints,
 } from '@/lib/camscanner'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
-import type { UserRole } from '@/types'
+import type { DokumenStatus, UserRole } from '@/types'
 import {
   Scan,
   Camera,
@@ -82,10 +82,11 @@ export default function PenyimpananDokumenPage() {
   const [isLoadingList, setIsLoadingList] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  // Filter Browse Penyimpanan Dokumen
+  // Filter Browse Penyimpanan Dokumen (default: antrean Draft • Menunggu Hardcopy)
   const [searchQuery, setSearchQuery] = useState('')
-  const [filterFisik, setFilterFisik] = useState<'semua' | 'hardcopy' | 'softcopy'>('semua')
-  const [filterStatus, setFilterStatus] = useState<string>('semua')
+  const [filterAntrean, setFilterAntrean] = useState<
+    'menunggu_hardcopy' | 'hardcopy_tersimpan' | 'semua_fisik' | 'semua_register'
+  >('menunggu_hardcopy')
   const [filterKategori, setFilterKategori] = useState<string>('semua')
 
   // Scanner QR & Penempatan Fisik (Rak & Box) untuk dokumen yang sudah ada
@@ -470,32 +471,37 @@ export default function PenyimpananDokumenPage() {
   }, [visibleDocuments])
 
   const counts = useMemo(() => {
-    const total = visibleDocuments.length
-    const hardcopy = visibleDocuments.filter((d) => d.isHardcopy).length
-    const softcopy = visibleDocuments.filter((d) => !d.isHardcopy).length
-    return { total, hardcopy, softcopy }
+    const menungguHardcopy = visibleDocuments.filter((d) => d.status === 'menunggu_persetujuan').length
+    const hardcopyTersimpan = visibleDocuments.filter((d) => d.status === 'aktif' && d.isHardcopy).length
+    const dokumenDigital = visibleDocuments.filter((d) => d.status === 'aktif' && !d.isHardcopy).length
+    return { menungguHardcopy, hardcopyTersimpan, dokumenDigital }
   }, [visibleDocuments])
 
   const filteredDocuments = useMemo(() => {
     const q = searchQuery.trim()
-    return visibleDocuments
-      .filter((doc) => {
-        if (filterFisik === 'hardcopy' && !doc.isHardcopy) return false
-        if (filterFisik === 'softcopy' && doc.isHardcopy) return false
-        if (filterStatus !== 'semua' && doc.status !== filterStatus) return false
-        if (filterKategori !== 'semua' && doc.kategori !== filterKategori) return false
-        if (q) {
-          const skor = skorPencarian(q, doc)
-          const qLower = q.toLowerCase()
-          const cocokLokasiAtauBox =
-            doc.lokasi_saat_ini.toLowerCase().includes(qLower) ||
-            (doc.boks_nomor ? `box-${doc.boks_nomor}`.toLowerCase().includes(qLower) : false) ||
-            doc.kategori.toLowerCase().includes(qLower)
-          if (skor === SKOR.TIDAK_COCOK && !cocokLokasiAtauBox) return false
-        }
-        return true
-      })
-  }, [visibleDocuments, searchQuery, filterFisik, filterStatus, filterKategori])
+    return visibleDocuments.filter((doc) => {
+      if (filterAntrean === 'menunggu_hardcopy' && doc.status !== 'menunggu_persetujuan') return false
+      if (filterAntrean === 'hardcopy_tersimpan' && !(doc.status === 'aktif' && doc.isHardcopy)) return false
+      if (
+        filterAntrean === 'semua_fisik' &&
+        doc.status !== 'menunggu_persetujuan' &&
+        !(doc.status === 'aktif' && doc.isHardcopy)
+      ) {
+        return false
+      }
+      if (filterKategori !== 'semua' && doc.kategori !== filterKategori) return false
+      if (q) {
+        const skor = skorPencarian(q, doc)
+        const qLower = q.toLowerCase()
+        const cocokLokasiAtauBox =
+          doc.lokasi_saat_ini.toLowerCase().includes(qLower) ||
+          (doc.boks_nomor ? `box-${doc.boks_nomor}`.toLowerCase().includes(qLower) : false) ||
+          doc.kategori.toLowerCase().includes(qLower)
+        if (skor === SKOR.TIDAK_COCOK && !cocokLokasiAtauBox) return false
+      }
+      return true
+    })
+  }, [visibleDocuments, searchQuery, filterAntrean, filterKategori])
 
   const canPlacePhysical = ['pic_aktif', 'pic_inaktif', 'superadmin'].includes(currentUserRole)
 
@@ -536,7 +542,7 @@ export default function PenyimpananDokumenPage() {
               Penyimpanan Dokumen
             </h1>
             <p className="mt-1 text-sm text-[#4B5E76]">
-              Menelusuri penyimpanan fisik (Rak &amp; Box) dari register <strong>Daftar Dokumen</strong> yang sama. Untuk input dokumen baru (upload atau scan/foto), gunakan menu Daftar Dokumen.
+              Mengambil langsung dari register <strong>Daftar Dokumen</strong> untuk menyimpan berkas fisik yang berstatus <strong>Draft &bull; Menunggu Hardcopy</strong> ke Rak &amp; Box.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -560,35 +566,73 @@ export default function PenyimpananDokumenPage() {
           </div>
         </div>
 
-        {/* Kartu Ringkasan Register Penyimpanan */}
+        {/* Kartu Ringkasan 3 Kondisi Dokumen (Klik untuk filter cepat) */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-[#CBD7E3] bg-white p-4 shadow-2xs flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              setFilterAntrean('menunggu_hardcopy')
+              setActiveTab('browse')
+            }}
+            className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${
+              filterAntrean === 'menunggu_hardcopy'
+                ? 'border-[#D97706] bg-[#FFFBEB] ring-1 ring-[#D97706]/30'
+                : 'border-[#CBD7E3] bg-white hover:bg-[#FFFBEB]/40'
+            }`}
+          >
             <div>
-              <p className="text-xs font-medium text-[#64748B]">Total Register Dokumen</p>
-              <p className="mt-1 text-2xl font-bold text-[#111827]">{counts.total}</p>
+              <p className="text-xs font-medium text-[#92400E]">Draft &bull; Menunggu Hardcopy</p>
+              <p className="text-[11px] text-[#B45309]/80">Antrean fisik belum masuk Rak/Box</p>
+              <p className="mt-1 text-2xl font-bold text-[#B45309]">{counts.menungguHardcopy}</p>
             </div>
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEF7FD] text-[#1E3A5F]">
-              <FolderArchive className="h-5 w-5" />
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF4DE] text-[#D97706]">
+              <Box className="h-5 w-5" />
             </span>
-          </div>
-          <div className="rounded-xl border border-[#CBD7E3] bg-white p-4 shadow-2xs flex items-center justify-between">
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterAntrean('hardcopy_tersimpan')
+              setActiveTab('browse')
+            }}
+            className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${
+              filterAntrean === 'hardcopy_tersimpan'
+                ? 'border-[#2F9E5B] bg-[#ECFDF5] ring-1 ring-[#2F9E5B]/30'
+                : 'border-[#CBD7E3] bg-white hover:bg-[#ECFDF5]/40'
+            }`}
+          >
             <div>
-              <p className="text-xs font-medium text-[#64748B]">Tersimpan Fisik (Hardcopy)</p>
-              <p className="mt-1 text-2xl font-bold text-[#1E6B3E]">{counts.hardcopy}</p>
+              <p className="text-xs font-medium text-[#065F46]">Aktif &bull; Hardcopy</p>
+              <p className="text-[11px] text-[#1E6B3E]/80">Fisik sudah tersimpan di Rak/Box</p>
+              <p className="mt-1 text-2xl font-bold text-[#1E6B3E]">{counts.hardcopyTersimpan}</p>
             </div>
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E7F6EC] text-[#2F9E5B]">
               <FileCheck2 className="h-5 w-5" />
             </span>
-          </div>
-          <div className="rounded-xl border border-[#CBD7E3] bg-white p-4 shadow-2xs flex items-center justify-between">
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterAntrean('semua_register')
+              setActiveTab('browse')
+            }}
+            className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${
+              filterAntrean === 'semua_register'
+                ? 'border-[#0284C7] bg-[#F0F9FF] ring-1 ring-[#0284C7]/30'
+                : 'border-[#CBD7E3] bg-white hover:bg-[#F0F9FF]/40'
+            }`}
+          >
             <div>
-              <p className="text-xs font-medium text-[#64748B]">Softcopy (Belum Konfirmasi Fisik)</p>
-              <p className="mt-1 text-2xl font-bold text-[#0369A1]">{counts.softcopy}</p>
+              <p className="text-xs font-medium text-[#0369A1]">Aktif &bull; Dokumen Digital</p>
+              <p className="text-[11px] text-[#0284C7]/80">Murni digital (tidak ada wujud fisik)</p>
+              <p className="mt-1 text-2xl font-bold text-[#0369A1]">{counts.dokumenDigital}</p>
             </div>
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F0F9FF] text-[#0284C7]">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
               <FileText className="h-5 w-5" />
             </span>
-          </div>
+          </button>
         </div>
 
         {/* Tab Navigasi */}
@@ -604,9 +648,14 @@ export default function PenyimpananDokumenPage() {
           >
             <FolderArchive className="h-4 w-4" />
             <span>Browse Penyimpanan Dokumen</span>
-            <span className="rounded-full bg-[#EEF2F6] px-2 py-0.5 text-[10px] font-bold text-[#1E3A5F]">
-              {visibleDocuments.length}
-            </span>
+            {counts.menungguHardcopy > 0 && (
+              <span
+                className="rounded-full bg-[#D97706] px-2 py-0.5 text-[10px] font-bold text-white"
+                title="Antrean Draft • Menunggu Hardcopy"
+              >
+                {counts.menungguHardcopy}
+              </span>
+            )}
           </button>
 
           <button
@@ -653,26 +702,22 @@ export default function PenyimpananDokumenPage() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <select
-                    value={filterFisik}
-                    onChange={(e) => setFilterFisik(e.target.value as 'semua' | 'hardcopy' | 'softcopy')}
+                    value={filterAntrean}
+                    onChange={(e) =>
+                      setFilterAntrean(
+                        e.target.value as
+                          | 'menunggu_hardcopy'
+                          | 'hardcopy_tersimpan'
+                          | 'semua_fisik'
+                          | 'semua_register'
+                      )
+                    }
                     className="h-10 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs font-medium text-[#1E3A5F] focus:border-[#1E3A5F] focus:outline-none cursor-pointer"
                   >
-                    <option value="semua">Semua Format Fisik</option>
-                    <option value="hardcopy">Hardcopy (Sudah di Box)</option>
-                    <option value="softcopy">Softcopy (Belum Konfirmasi Fisik)</option>
-                  </select>
-
-                  <select
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className="h-10 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs font-medium text-[#1E3A5F] focus:border-[#1E3A5F] focus:outline-none cursor-pointer"
-                  >
-                    <option value="semua">Semua Status</option>
-                    <option value="aktif">Aktif</option>
-                    <option value="menunggu_persetujuan">Draft (Menunggu Atasan)</option>
-                    {bolehLihatInaktif && <option value="inaktif">Inaktif</option>}
-                    <option value="ditolak">Ditolak</option>
-                    <option value="dibatalkan">Dibatalkan</option>
+                    <option value="menunggu_hardcopy">Antrean: Draft • Menunggu Hardcopy ({counts.menungguHardcopy})</option>
+                    <option value="hardcopy_tersimpan">Sudah Tersimpan: Aktif • Hardcopy ({counts.hardcopyTersimpan})</option>
+                    <option value="semua_fisik">Semua Dokumen Fisik ({counts.menungguHardcopy + counts.hardcopyTersimpan})</option>
+                    <option value="semua_register">Semua Register (Termasuk Dokumen Digital)</option>
                   </select>
 
                   <select
@@ -706,13 +751,17 @@ export default function PenyimpananDokumenPage() {
             ) : filteredDocuments.length === 0 ? (
               <div className="p-12 text-center text-xs text-[#64748B] space-y-2">
                 <FolderArchive className="mx-auto h-10 w-10 text-[#94A3B8] stroke-1" />
-                <p className="font-semibold text-[#111827]">Tidak ada dokumen yang cocok dengan filter.</p>
+                <p className="font-semibold text-[#111827]">
+                  {filterAntrean === 'menunggu_hardcopy'
+                    ? 'Tidak ada dokumen yang menunggu penyimpanan fisik.'
+                    : 'Tidak ada dokumen yang cocok dengan filter.'}
+                </p>
                 <p>
-                  Semua dokumen yang di-input di{' '}
+                  Dokumen berjenis <strong>Hardcopy</strong> yang di-input di{' '}
                   <Link href="/dokumen" className="font-semibold text-[#0284C7] hover:underline">
                     Daftar Dokumen
                   </Link>{' '}
-                  otomatis tampil di sini.
+                  akan otomatis masuk ke antrean ini.
                 </p>
               </div>
             ) : (
@@ -724,8 +773,7 @@ export default function PenyimpananDokumenPage() {
                       <th className="py-3 px-3">Kode Arsip &amp; Judul</th>
                       <th className="py-3 px-3">Kategori</th>
                       <th className="py-3 px-3">Lokasi Rak &amp; Box</th>
-                      <th className="py-3 px-3">Format Fisik</th>
-                      <th className="py-3 px-3">Status</th>
+                      <th className="py-3 px-3">Status &amp; Kondisi Fisik</th>
                       <th className="py-3 px-3 text-right">Aksi</th>
                     </tr>
                   </thead>
@@ -765,30 +813,47 @@ export default function PenyimpananDokumenPage() {
                           )}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          {doc.isHardcopy ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#E7F6EC] border border-[#A7F3D0] px-2.5 py-0.5 text-[10px] font-bold text-[#1E6B3E]">
-                              HARDCOPY
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F0F9FF] border border-[#BAE6FD] px-2.5 py-0.5 text-[10px] font-semibold text-[#0369A1]">
-                              SOFTCOPY
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <StampBadge status={doc.status} />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StampBadge status={doc.status} />
+                            {doc.status === 'aktif' && (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                                  doc.isHardcopy
+                                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                    : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+                                }`}
+                              >
+                                {doc.isHardcopy ? 'Hardcopy' : 'Dokumen Digital'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
-                            {canPlacePhysical && doc.status === 'aktif' && (
+                            {canPlacePhysical && doc.status === 'menunggu_persetujuan' && (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectDocForStorage(doc)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#D97706] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#B45309] cursor-pointer shadow-2xs"
+                              >
+                                <Box className="h-3 w-3" />
+                                <span>Simpan ke Rak/Box</span>
+                              </button>
+                            )}
+                            {canPlacePhysical && doc.status === 'aktif' && doc.isHardcopy && (
                               <button
                                 type="button"
                                 onClick={() => handleSelectDocForStorage(doc)}
                                 className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#162A45] cursor-pointer"
                               >
                                 <Box className="h-3 w-3" />
-                                <span>{doc.isHardcopy ? 'Ubah Box' : 'Simpan Fisik'}</span>
+                                <span>Ubah Box</span>
                               </button>
+                            )}
+                            {doc.status === 'aktif' && !doc.isHardcopy && (
+                              <span className="text-[11px] text-[#64748B] italic px-1.5">
+                                Tanpa Fisik
+                              </span>
                             )}
                             <Link
                               href={`/dokumen/${doc.id}`}
@@ -998,13 +1063,15 @@ export default function PenyimpananDokumenPage() {
                   <div className="flex items-center justify-between border-b border-[#CBD7E3] pb-4">
                     <div>
                       <span className="text-[11px] uppercase tracking-wider text-[#64748B] font-semibold">
-                        Dokumen Terdaftar &amp; Aktif
+                        {scannedDoc.status === 'menunggu_persetujuan'
+                          ? 'Antrean Penyimpanan Fisik'
+                          : 'Dokumen Terdaftar & Aktif'}
                       </span>
                       <h3 className="text-base font-serif font-bold text-[#111827] mt-0.5">
                         {scannedDoc.judul}
                       </h3>
                     </div>
-                    <StampBadge status="aktif" />
+                    <StampBadge status={(scannedDoc.status as DokumenStatus) || 'menunggu_persetujuan'} />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 rounded-lg bg-[#F8FAFC] p-3.5 border border-[#E2E8F0] text-xs">
@@ -1033,8 +1100,8 @@ export default function PenyimpananDokumenPage() {
                     <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
                       <p className="font-semibold">Konfirmasi Penempatan Fisik (Hardcopy) ke Rak &amp; Box:</p>
                       <p>
-                        Lokasi penyimpanan fisik pada register <strong>Daftar Dokumen</strong> akan langsung diperbarui dan dokumen ditandai sebagai{' '}
-                        <strong>HARDCOPY</strong>.
+                        Setelah disimpan, berkas fisik akan mendapatkan alokasi <strong>Box</strong> di Rak tujuan dan status pada register <strong>Daftar Dokumen</strong> langsung berubah menjadi{' '}
+                        <strong>Aktif &bull; Hardcopy</strong>.
                       </p>
                     </div>
 
@@ -1083,7 +1150,7 @@ export default function PenyimpananDokumenPage() {
                           </>
                         ) : (
                           <>
-                            <span>Simpan ke Box (Konfirmasi Hardcopy)</span>
+                            <span>Simpan ke Box (Aktif &bull; Hardcopy)</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </>
                         )}
