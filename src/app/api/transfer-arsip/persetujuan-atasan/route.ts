@@ -121,23 +121,7 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // AKSI SETUJUI: perbarui keterangan & regenerate Berita Acara PDF dengan nama Atasan
-    for (const r of pendingAtasan) {
-      const nextKet = (r.keterangan || '').replace('MENUNGGU_ATASAN', `DISETUJUI_ATASAN:${namaAtasan}`)
-      await admin
-        .from('serah_terima')
-        .update({ keterangan: nextKet })
-        .eq('id', r.id)
-
-      await catatLogAktivitas({
-        dokumen_id: r.dokumen_id,
-        user_id: user.id,
-        aksi: 'serah_terima',
-        keterangan: `Pengajuan transfer (${nomorBa}) disetujui oleh Atasan (${namaAtasan}). Diteruskan ke antrean verifikasi scan PIC Arsip Inaktif.`,
-      })
-    }
-
-    // Regenerate Berita Acara PDF agar mencantumkan status & nama persetujuan Atasan
+    // AKSI SETUJUI: terbitkan PDF Berita Acara resmi & perbarui keterangan + bukti_pdf_path
     const baPdfPath = firstRow.bukti_pdf_path || `berita-acara/${nomorBa.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`
     try {
       const now = new Date()
@@ -197,7 +181,22 @@ export async function POST(request: NextRequest) {
         upsert: true,
       })
     } catch (pdfErr) {
-      console.warn('Gagal memperbarui PDF BA setelah persetujuan atasan:', pdfErr)
+      console.warn('Gagal menerbitkan PDF BA setelah persetujuan atasan:', pdfErr)
+    }
+
+    for (const r of pendingAtasan) {
+      const nextKet = (r.keterangan || '').replace('MENUNGGU_ATASAN', `DISETUJUI_ATASAN:${namaAtasan}`)
+      await admin
+        .from('serah_terima')
+        .update({ keterangan: nextKet, bukti_pdf_path: baPdfPath })
+        .eq('id', r.id)
+
+      await catatLogAktivitas({
+        dokumen_id: r.dokumen_id,
+        user_id: user.id,
+        aksi: 'serah_terima',
+        keterangan: `Pengajuan transfer (${nomorBa}) disetujui oleh Atasan (${namaAtasan}). Status menjadi Menunggu Penerima dan Berita Acara (PDF) resmi diterbitkan.`,
+      })
     }
 
     // Kirim notifikasi ke PIC Arsip Inaktif & Pengirim
