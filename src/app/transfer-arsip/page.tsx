@@ -1,8 +1,7 @@
 'use client'
 
-import { useState, useMemo, useEffect, useCallback, Suspense } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
 import { UserRole } from '@/types'
 import {
@@ -13,19 +12,27 @@ import {
   Clock,
   Calendar,
   CheckCircle2,
+  XCircle,
   FileCheck2,
   Download,
   Loader2,
   Layers,
-  ArrowRight,
-  ArrowDown,
-  ArrowUp,
-  ShieldAlert,
-  Archive,
+  Eye,
+  Plus,
+  X,
+  Scan,
+  Camera,
+  Lock,
+  ShieldCheck,
+  Check,
+  RefreshCw,
+  Inbox,
+  User,
+  PackageCheck,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
-import { FilterKolom } from '@/components/documents/filter-kolom'
+import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
 
 function formatTglSlash(iso: string | null | undefined): string {
   if (!iso) return '-'
@@ -36,13 +43,26 @@ function formatTglSlash(iso: string | null | undefined): string {
   return `${dd}/${mm}/${d.getFullYear()}`
 }
 
-interface TransferDoc {
+function formatTglWaktu(iso: string | null | undefined): string {
+  if (!iso) return '-'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+interface HardcopyDoc {
   id: string
   kode_arsip: string
   nomor_dokumen: string | null
   judul: string
   kategori_nama: string
-  jumlah_halaman: number | null
+  jumlah_halaman: number
   tanggal_dokumen: string
   tanggal_kadaluarsa: string | null
   created_at: string
@@ -52,49 +72,139 @@ interface TransferDoc {
   isPendingTransfer: boolean
 }
 
-interface RecentTransferItem {
+interface TransferQueueItem {
   id: string
   nomor_ba: string
   status_serah: string
-  tahap_label: string
-  tanggal_serah: string
+  tahap: 'menunggu_atasan' | 'siap_verifikasi_inaktif' | 'diterima' | 'ditolak'
+  disetujui_atasan_oleh: string | null
+  catatan: string
   bukti_pdf_path: string | null
-  kode_arsip: string
-  judul: string
+  dari_lokasi: string
+  ke_lokasi: string
+  tanggal_pengajuan: string
+  tanggal_terima: string | null
+  penyerah: {
+    id: string
+    nama_lengkap: string
+    email: string
+    jabatan: string
+  }
+  dokumen: {
+    id: string
+    kode_arsip: string
+    nomor_dokumen: string | null
+    nomor_ppl: string | null
+    judul: string
+    jumlah_halaman: number
+    tanggal_dokumen: string
+    tanggal_kadaluarsa: string | null
+    lokasi_saat_ini: string
+    kategori_nama: string
+  }
+}
+
+type BatchStatusKey = 'menunggu_persetujuan' | 'menunggu_penerima' | 'diterima' | 'ditolak'
+
+interface TransferBatch {
+  nomor_ba: string
+  status: BatchStatusKey
+  diterima_count: number
+  ditolak_count: number
+  pending_penerima_count: number
+  total_lembar: number
+  disetujui_atasan_oleh: string | null
+  bukti_pdf_path: string | null
+  tanggal_pengajuan: string
+  catatan: string
+  penyerah: TransferQueueItem['penyerah']
+  items: TransferQueueItem[]
+}
+
+function deriveBatchStatus(items: TransferQueueItem[]): BatchStatusKey {
+  if (items.some((i) => i.tahap === 'menunggu_atasan')) return 'menunggu_persetujuan'
+  if (items.some((i) => i.tahap === 'siap_verifikasi_inaktif')) return 'menunggu_penerima'
+  if (items.some((i) => i.tahap === 'diterima')) return 'diterima'
+  return 'ditolak'
 }
 
 function TransferArsipContent() {
-  const router = useRouter()
+  const searchParams = useSearchParams()
+  const initialMode = searchParams.get('tab') === 'terima' ? 'terima' : 'ba'
+
   const [userRole, setUserRole] = useState<UserRole>('staff')
   const [userName, setUserName] = useState<string>('')
-  const [docs, setDocs] = useState<TransferDoc[]>([])
-  const [recentTransfers, setRecentTransfers] = useState<RecentTransferItem[]>([])
+  const [activeTab, setActiveTab] = useState<'ba' | 'terima'>(initialMode)
+
+  // Data Berita Acara (semua batch transfer)
+  const [queueItems, setQueueItems] = useState<TransferQueueItem[]>([])
+  // Data Dokumen Aktif Hardcopy untuk Modal Proses Transfer
+  const [hardcopyDocs, setHardcopyDocs] = useState<HardcopyDoc[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
+
+  // Filter & Search Daftar BA
+  const [baSearch, setBaSearch] = useState('')
+  const [baStatusFilter, setBaStatusFilter] = useState<'semua' | BatchStatusKey>('semua')
+
+  // Modal Detail / View BA
+  const [viewBatchNo, setViewBatchNo] = useState<string | null>(null)
+
+  // Modal Proses Transfer (Keranjang Pilih Dokumen Hardcopy)
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
+  const [docSearch, setDocSearch] = useState('')
+  const [docTab, setDocTab] = useState<'semua' | 'retensi'>('semua')
+  const [docKategoriFilter, setDocKategoriFilter] = useState('semua')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [filterTab, setFilterTab] = useState<'retensi' | 'semua'>('semua')
-
-  // Filter per kolom gaya Excel
-  const [filterKategori, setFilterKategori] = useState('semua')
-  const [filterRetensi, setFilterRetensi] = useState('semua')
-  const [filterStatusTransfer, setFilterStatusTransfer] = useState('semua')
-  const [filterTglDari, setFilterTglDari] = useState('')
-  const [filterTglSampai, setFilterTglSampai] = useState('')
-  const [sortBy, setSortBy] = useState<'retensi' | 'lembar_banyak' | 'lembar_sedikit' | 'terbaru'>('retensi')
-  const [isExportingExcel, setIsExportingExcel] = useState(false)
-
-  // Modal Kirim Transfer
-  const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
   const [catatanTransfer, setCatatanTransfer] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [successResult, setSuccessResult] = useState<{
+
+  // Persetujuan / Penolakan Batch (Atasan Aktif)
+  const [approvingBa, setApprovingBa] = useState<string | null>(null)
+  const [rejectBatchBa, setRejectBatchBa] = useState<string | null>(null)
+  const [alasanTolakBatch, setAlasanTolakBatch] = useState('')
+  const [isRejectingBatch, setIsRejectingBatch] = useState(false)
+
+  // Terima Dokumen (PIC Inaktif) — Scan & Konfirmasi
+  const [scanInput, setScanInput] = useState('')
+  const [verifiedScans, setVerifiedScans] = useState<Set<string>>(new Set())
+  const [isCameraActive, setIsCameraActive] = useState(false)
+  const [cameraError, setCameraError] = useState<string | null>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const stopQrLoopRef = useRef<(() => void) | null>(null)
+
+  const [acceptItem, setAcceptItem] = useState<TransferQueueItem | null>(null)
+  const [tandaTanganNama, setTandaTanganNama] = useState('')
+  const [isAccepting, setIsAccepting] = useState(false)
+
+  const [rejectItem, setRejectItem] = useState<TransferQueueItem | null>(null)
+  const [alasanTolak, setAlasanTolak] = useState('')
+  const [isRejecting, setIsRejecting] = useState(false)
+
+  // Feedback & Toast
+  const [successBanner, setSuccessBanner] = useState<{
     nomorBa: string
     totalDokumen: number
-    baPdfPath: string
   } | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ type: 'success' | 'reject'; text: string; detail?: string } | null>(null)
 
-  const fetchExpiringDocs = useCallback(async () => {
+  const showToast = (type: 'success' | 'reject', text: string, detail?: string) => {
+    setToast({ type, text, detail })
+    setTimeout(() => setToast(null), 5500)
+  }
+
+  const isPicAktif = userRole === 'pic_aktif'
+  const isAtasanAktif = userRole === 'atasan_aktif'
+  const isPicInaktif = userRole === 'pic_inaktif'
+  const isAtasanInaktif = userRole === 'atasan_inaktif'
+  const isSuperadmin = userRole === 'superadmin'
+
+  const canCreateTransfer = isPicAktif || isSuperadmin
+  const canApproveAtasan = isAtasanAktif || isSuperadmin
+  const canReceiveTransfer = isPicInaktif || isAtasanInaktif || isSuperadmin
+
+  const fetchAllData = useCallback(async () => {
     try {
       setLoading(true)
       const supabase = createClient()
@@ -103,7 +213,7 @@ function TransferArsipContent() {
       } = await supabase.auth.getUser()
 
       if (!user) {
-        setErrorMessage('Silakan masuk untuk mengakses fitur transfer dokumen.')
+        setErrorMessage('Silakan masuk untuk mengakses fitur Transfer Dokumen.')
         setLoading(false)
         return
       }
@@ -115,287 +225,219 @@ function TransferArsipContent() {
         .single()
 
       const role = (profile?.role as UserRole) || 'staff'
+      const displayName = profile?.nama_lengkap || profile?.email || 'Petugas'
       setUserRole(role)
-      setUserName(profile?.nama_lengkap || profile?.email || 'PIC Arsip Aktif')
+      setUserName(displayName)
+      setTandaTanganNama(displayName)
 
-      // Query dokumen aktif
-      const { data: rawDocs, error: docError } = await supabase
-        .from('dokumen')
-        .select(`
-          id,
-          kode_arsip,
-          nomor_dokumen,
-          judul,
-          jumlah_halaman,
-          tanggal_dokumen,
-          tanggal_kadaluarsa,
-          created_at,
-          lokasi_saat_ini,
-          kategori_dokumen:kategori_id(nama)
-        `)
-        .eq('status', 'aktif')
-        .order('tanggal_kadaluarsa', { ascending: true, nullsFirst: false })
+      // 1. Ambil seluruh daftar antrean / BA transfer dari API
+      const antreanRes = await fetch('/api/transfer-arsip/antrean')
+      const antreanJson = await antreanRes.json()
+      if (!antreanRes.ok) {
+        throw new Error(antreanJson.error || 'Gagal memuat daftar Berita Acara transfer.')
+      }
+      const loadedQueue: TransferQueueItem[] = antreanJson.antrean || antreanJson.data || []
+      setQueueItems(loadedQueue)
 
-      if (docError) throw docError
+      // 2. Ambil daftar dokumen Aktif berstatus HARDCOPY (disetujui_oleh NOT NULL)
+      if (role === 'pic_aktif' || role === 'superadmin') {
+        const { data: rawDocs, error: docError } = await supabase
+          .from('dokumen')
+          .select(`
+            id,
+            kode_arsip,
+            nomor_dokumen,
+            judul,
+            jumlah_halaman,
+            tanggal_dokumen,
+            tanggal_kadaluarsa,
+            created_at,
+            lokasi_saat_ini,
+            disetujui_oleh,
+            kategori_dokumen:kategori_id(nama)
+          `)
+          .eq('status', 'aktif')
+          .not('disetujui_oleh', 'is', null)
+          .order('tanggal_kadaluarsa', { ascending: true, nullsFirst: false })
 
-      // Query serah_terima pending transfer inaktif
-      const { data: pendingTransfers } = await supabase
-        .from('serah_terima')
-        .select('dokumen_id')
-        .ilike('keterangan', '%TRANSFER_INAKTIF%')
-        .eq('status_serah', 'Menunggu konfirmasi')
+        if (docError) throw docError
 
-      const pendingSet = new Set((pendingTransfers || []).map((t) => t.dokumen_id))
+        const pendingSet = new Set(
+          loadedQueue
+            .filter((it) => it.status_serah === 'Menunggu konfirmasi')
+            .map((it) => it.dokumen.id)
+        )
 
-      // Query riwayat pengajuan transfer terakhir
-      const { data: recentSt } = await supabase
-        .from('serah_terima')
-        .select(`
-          id,
-          keterangan,
-          status_serah,
-          tanggal_serah,
-          bukti_pdf_path,
-          dokumen:dokumen_id(kode_arsip, judul)
-        `)
-        .ilike('keterangan', '%TRANSFER_INAKTIF%')
-        .order('created_at', { ascending: false })
-        .limit(10)
-
-      if (recentSt) {
-        const parsedRecent: RecentTransferItem[] = recentSt.map((st: any) => {
-          let nomorBa = 'BAST-TRANSFER'
-          const ket = String(st.keterangan || '')
-          const parts = ket.split('|')
-          if (parts.length >= 2) {
-            nomorBa = parts[1].trim()
+        const now = Date.now()
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const mapped: HardcopyDoc[] = (rawDocs || []).map((d: any) => {
+          let sisaHari = 9999
+          if (d.tanggal_kadaluarsa) {
+            const expTime = new Date(d.tanggal_kadaluarsa).getTime()
+            sisaHari = Math.ceil((expTime - now) / (1000 * 3600 * 24))
           }
-          let tahapLabel = st.status_serah
-          if (st.status_serah === 'Menunggu konfirmasi') {
-            tahapLabel = ket.includes('MENUNGGU_ATASAN')
-              ? 'Menunggu Persetujuan Atasan'
-              : 'Menunggu Scan PIC Inaktif'
-          }
+
+          let kategoriRetensi: HardcopyDoc['kategori_retensi'] = 'Aman'
+          if (sisaHari <= 0) kategoriRetensi = 'Lewat Retensi'
+          else if (sisaHari <= 7) kategoriRetensi = 'H-7'
+          else if (sisaHari <= 30) kategoriRetensi = 'H-30'
+          else if (sisaHari <= 90) kategoriRetensi = 'H-90'
+
           return {
-            id: st.id,
-            nomor_ba: nomorBa,
-            status_serah: st.status_serah,
-            tahap_label: tahapLabel,
-            tanggal_serah: st.tanggal_serah,
-            bukti_pdf_path: st.bukti_pdf_path,
-            kode_arsip: st.dokumen?.kode_arsip || '-',
-            judul: st.dokumen?.judul || '-',
+            id: d.id,
+            kode_arsip: d.kode_arsip,
+            nomor_dokumen: d.nomor_dokumen || '-',
+            judul: d.judul,
+            kategori_nama: d.kategori_dokumen?.nama || 'Umum',
+            jumlah_halaman: d.jumlah_halaman || 1,
+            tanggal_dokumen: d.tanggal_dokumen,
+            tanggal_kadaluarsa: d.tanggal_kadaluarsa,
+            created_at: d.created_at || '',
+            lokasi_saat_ini: d.lokasi_saat_ini || 'Unit Pengolah',
+            sisa_hari: sisaHari,
+            kategori_retensi: kategoriRetensi,
+            isPendingTransfer: pendingSet.has(d.id),
           }
         })
-        setRecentTransfers(parsedRecent)
+
+        setHardcopyDocs(mapped)
       }
 
-      const now = Date.now()
-      const mapped: TransferDoc[] = (rawDocs || []).map((d: any) => {
-        let sisaHari = 9999
-        if (d.tanggal_kadaluarsa) {
-          const expTime = new Date(d.tanggal_kadaluarsa).getTime()
-          sisaHari = Math.ceil((expTime - now) / (1000 * 3600 * 24))
-        }
-
-        let kategoriRetensi: 'H-7' | 'H-30' | 'H-90' | 'Lewat Retensi' | 'Aman' = 'Aman'
-        if (sisaHari <= 0) {
-          kategoriRetensi = 'Lewat Retensi'
-        } else if (sisaHari <= 7) {
-          kategoriRetensi = 'H-7'
-        } else if (sisaHari <= 30) {
-          kategoriRetensi = 'H-30'
-        } else if (sisaHari <= 90) {
-          kategoriRetensi = 'H-90'
-        }
-
-        return {
-          id: d.id,
-          kode_arsip: d.kode_arsip,
-          nomor_dokumen: d.nomor_dokumen || '-',
-          judul: d.judul,
-          kategori_nama: d.kategori_dokumen?.nama || 'Umum',
-          jumlah_halaman: d.jumlah_halaman || 1,
-          tanggal_dokumen: d.tanggal_dokumen,
-          tanggal_kadaluarsa: d.tanggal_kadaluarsa,
-          created_at: d.created_at || '',
-          lokasi_saat_ini: d.lokasi_saat_ini || 'Unit Pengolah',
-          sisa_hari: sisaHari,
-          kategori_retensi: kategoriRetensi,
-          isPendingTransfer: pendingSet.has(d.id),
-        }
-      })
-
-      setDocs(mapped)
       setErrorMessage(null)
-    } catch (err: any) {
-      console.error('Gagal mengambil daftar dokumen transfer:', err)
-      setErrorMessage(err.message || 'Terjadi kesalahan sistem saat memuat dokumen.')
+    } catch (err: unknown) {
+      console.error('Gagal memuat data transfer dokumen:', err)
+      setErrorMessage(err instanceof Error ? err.message : 'Terjadi kesalahan saat memuat data.')
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    fetchExpiringDocs()
-  }, [fetchExpiringDocs])
+    fetchAllData()
+  }, [fetchAllData])
 
-  const uniqueKategori = useMemo(() => {
+  // Kelompokkan seluruh item menjadi Daftar Berita Acara (per Nomor BA)
+  const allBatches = useMemo<TransferBatch[]>(() => {
+    const map = new Map<string, TransferQueueItem[]>()
+    for (const it of queueItems) {
+      const list = map.get(it.nomor_ba)
+      if (!list) map.set(it.nomor_ba, [it])
+      else list.push(it)
+    }
+
+    const result: TransferBatch[] = []
+    for (const [nomor_ba, items] of map.entries()) {
+      const first = items[0]
+      const status = deriveBatchStatus(items)
+      const diterima_count = items.filter((i) => i.tahap === 'diterima').length
+      const ditolak_count = items.filter((i) => i.tahap === 'ditolak').length
+      const pending_penerima_count = items.filter((i) => i.tahap === 'siap_verifikasi_inaktif').length
+      const total_lembar = items.reduce((sum, i) => sum + (i.dokumen.jumlah_halaman || 1), 0)
+      // PDF hanya tersedia jika sudah disetujui Atasan (bukan menunggu_persetujuan)
+      const pdfPath =
+        status === 'menunggu_persetujuan'
+          ? null
+          : items.find((i) => i.bukti_pdf_path)?.bukti_pdf_path || null
+
+      result.push({
+        nomor_ba,
+        status,
+        diterima_count,
+        ditolak_count,
+        pending_penerima_count,
+        total_lembar,
+        disetujui_atasan_oleh: items.find((i) => i.disetujui_atasan_oleh)?.disetujui_atasan_oleh || null,
+        bukti_pdf_path: pdfPath,
+        tanggal_pengajuan: first.tanggal_pengajuan,
+        catatan: first.catatan || '',
+        penyerah: first.penyerah,
+        items,
+      })
+    }
+
+    return result.sort((a, b) => (b.tanggal_pengajuan || '').localeCompare(a.tanggal_pengajuan || ''))
+  }, [queueItems])
+
+  // Filter daftar BA untuk tabel utama
+  const filteredBatches = useMemo(() => {
+    let list = allBatches
+    if (baStatusFilter !== 'semua') {
+      list = list.filter((b) => b.status === baStatusFilter)
+    }
+    if (baSearch.trim()) {
+      const q = baSearch.trim().toLowerCase()
+      list = list.filter(
+        (b) =>
+          b.nomor_ba.toLowerCase().includes(q) ||
+          b.penyerah.nama_lengkap.toLowerCase().includes(q) ||
+          b.items.some(
+            (it) =>
+              it.dokumen.kode_arsip.toLowerCase().includes(q) ||
+              it.dokumen.judul.toLowerCase().includes(q) ||
+              (it.dokumen.nomor_dokumen || '').toLowerCase().includes(q)
+          )
+      )
+    }
+    return list
+  }, [allBatches, baStatusFilter, baSearch])
+
+  // Daftar BA yang siap diterima oleh PIC Inaktif (status = menunggu_penerima)
+  const pendingReceiveBatches = useMemo(
+    () => allBatches.filter((b) => b.status === 'menunggu_penerima'),
+    [allBatches]
+  )
+
+  const pendingAtasanCount = useMemo(
+    () => allBatches.filter((b) => b.status === 'menunggu_persetujuan').length,
+    [allBatches]
+  )
+
+  // Batch yang sedang dibuka di Modal Detail BA
+  const viewedBatch = useMemo(
+    () => (viewBatchNo ? allBatches.find((b) => b.nomor_ba === viewBatchNo) || null : null),
+    [allBatches, viewBatchNo]
+  )
+
+  // Kategori unik untuk filter di Modal Proses Transfer
+  const uniqueDocKategori = useMemo(() => {
     const s = new Set<string>()
-    docs.forEach((d) => {
+    hardcopyDocs.forEach((d) => {
       if (d.kategori_nama) s.add(d.kategori_nama)
     })
     return Array.from(s).sort()
-  }, [docs])
+  }, [hardcopyDocs])
 
-  const adaFilterKolom = Boolean(
-    filterKategori !== 'semua' ||
-      filterRetensi !== 'semua' ||
-      filterStatusTransfer !== 'semua' ||
-      filterTglDari ||
-      filterTglSampai ||
-      sortBy !== 'retensi'
-  )
-
-  const resetFilterKolom = () => {
-    setFilterKategori('semua')
-    setFilterRetensi('semua')
-    setFilterStatusTransfer('semua')
-    setFilterTglDari('')
-    setFilterTglSampai('')
-    setSortBy('retensi')
-  }
-
-  // Filter pencarian, tab, dan filter kolom
-  const filteredDocs = useMemo(() => {
-    let result = docs
-    if (filterTab === 'retensi') {
+  // Dokumen Hardcopy yang bisa dipilih di Modal Proses Transfer
+  const filteredHardcopyDocs = useMemo(() => {
+    let result = hardcopyDocs
+    if (docTab === 'retensi') {
       result = result.filter((d) => d.sisa_hari <= 90)
     }
-
-    if (filterKategori !== 'semua') {
-      result = result.filter((d) => d.kategori_nama === filterKategori)
+    if (docKategoriFilter !== 'semua') {
+      result = result.filter((d) => d.kategori_nama === docKategoriFilter)
     }
-
-    if (filterRetensi !== 'semua') {
-      result = result.filter((d) => d.kategori_retensi === filterRetensi)
-    }
-
-    if (filterStatusTransfer === 'siap') {
-      result = result.filter((d) => !d.isPendingTransfer)
-    } else if (filterStatusTransfer === 'pending') {
-      result = result.filter((d) => d.isPendingTransfer)
-    }
-
-    if (filterTglDari) {
-      result = result.filter((d) => d.tanggal_dokumen && d.tanggal_dokumen >= filterTglDari)
-    }
-    if (filterTglSampai) {
-      result = result.filter((d) => d.tanggal_dokumen && d.tanggal_dokumen <= filterTglSampai)
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase()
+    if (docSearch.trim()) {
+      const q = docSearch.trim().toLowerCase()
       result = result.filter(
         (d) =>
           d.kode_arsip.toLowerCase().includes(q) ||
           d.judul.toLowerCase().includes(q) ||
-          d.nomor_dokumen?.toLowerCase().includes(q) ||
+          (d.nomor_dokumen || '').toLowerCase().includes(q) ||
           d.kategori_nama.toLowerCase().includes(q)
       )
     }
+    return result
+  }, [hardcopyDocs, docTab, docKategoriFilter, docSearch])
 
-    return [...result].sort((a, b) => {
-      if (sortBy === 'lembar_banyak') return (b.jumlah_halaman || 1) - (a.jumlah_halaman || 1)
-      if (sortBy === 'lembar_sedikit') return (a.jumlah_halaman || 1) - (b.jumlah_halaman || 1)
-      if (sortBy === 'terbaru') return (b.created_at || b.tanggal_dokumen || '').localeCompare(a.created_at || a.tanggal_dokumen || '')
-      if (filterTab === 'semua') return (b.created_at || '').localeCompare(a.created_at || '')
-      return a.sisa_hari - b.sisa_hari
-    })
-  }, [
-    docs,
-    filterTab,
-    filterKategori,
-    filterRetensi,
-    filterStatusTransfer,
-    filterTglDari,
-    filterTglSampai,
-    searchQuery,
-    sortBy,
-  ])
+  const selectableHardcopyDocs = useMemo(
+    () => filteredHardcopyDocs.filter((d) => !d.isPendingTransfer),
+    [filteredHardcopyDocs]
+  )
 
-  // Export tabel ke Excel (.xlsx) rapi & siap cetak
-  const exportExcelTransfer = async () => {
-    if (filteredDocs.length === 0) return
-    setIsExportingExcel(true)
-    try {
-      const { default: writeXlsxFile } = await import('write-excel-file/browser')
-      const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
-        { judul: 'No.', lebar: 6, tengah: true },
-        { judul: 'Judul Arsip Dokumen', lebar: 54 },
-        { judul: 'Kategori & Lembar', lebar: 20, tengah: true },
-        { judul: 'Tanggal Dokumen', lebar: 24, tengah: true },
-        { judul: 'Sisa Retensi', lebar: 20, tengah: true },
-        { judul: 'Status Dokumen', lebar: 16, tengah: true },
-        { judul: 'Status Transfer', lebar: 22, tengah: true },
-      ]
-      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
-      const kepala = kolom.map((k) => ({
-        ...garis,
-        type: String,
-        value: k.judul,
-        fontWeight: 'bold' as const,
-        backgroundColor: '#DBEAFE',
-        align: 'center' as const,
-        alignVertical: 'center' as const,
-      }))
-      const baris = filteredDocs.map((d, idx) =>
-        [
-          idx + 1,
-          [
-            d.kode_arsip,
-            d.judul,
-            d.nomor_dokumen && d.nomor_dokumen !== '-' ? `No. Dok: ${d.nomor_dokumen}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          `${d.kategori_nama}\n${d.jumlah_halaman || 1} lembar`,
-          [
-            formatTglSlash(d.tanggal_dokumen),
-            d.tanggal_kadaluarsa ? `Kedaluwarsa: ${formatTglSlash(d.tanggal_kadaluarsa)}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          d.sisa_hari <= 0 ? 'Kedaluwarsa' : `${d.sisa_hari} hari (${d.kategori_retensi})`,
-          'Aktif',
-          d.isPendingTransfer ? 'Menunggu Verifikasi' : 'Siap Ditransfer',
-        ].map((value, c) => {
-          const gaya = {
-            ...garis,
-            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
-            alignVertical: 'top' as const,
-          }
-          return typeof value === 'number'
-            ? { ...gaya, type: Number, value }
-            : { ...gaya, type: String, value }
-        })
-      )
-      const today = new Date().toISOString().slice(0, 10)
-      await writeXlsxFile([kepala, ...baris], {
-        columns: kolom.map((k) => ({ width: k.lebar })),
-        sheet: 'Transfer Dokumen',
-        stickyRowsCount: 1,
-        orientation: 'landscape',
-      }).toFile(`transfer-dokumen-${today}.xlsx`)
-    } catch (err) {
-      console.error('Gagal export Excel transfer:', err)
-      setErrorMessage('Gagal membuat berkas Excel.')
-    } finally {
-      setIsExportingExcel(false)
-    }
-  }
+  const isAllSelectableChecked =
+    selectableHardcopyDocs.length > 0 &&
+    selectableHardcopyDocs.every((d) => selectedIds.has(d.id))
 
-  // Checkbox handlers
   const handleToggleSelect = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev)
@@ -406,15 +448,22 @@ function TransferArsipContent() {
   }
 
   const handleSelectAll = () => {
-    const selectableDocs = filteredDocs.filter((d) => !d.isPendingTransfer)
-    if (selectedIds.size === selectableDocs.length) {
-      setSelectedIds(new Set())
+    if (isAllSelectableChecked) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        selectableHardcopyDocs.forEach((d) => next.delete(d.id))
+        return next
+      })
     } else {
-      setSelectedIds(new Set(selectableDocs.map((d) => d.id)))
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        selectableHardcopyDocs.forEach((d) => next.add(d.id))
+        return next
+      })
     }
   }
 
-  // Submit transfer
+  // Submit Proses Transfer (buat BA baru -> status Menunggu Persetujuan)
   const handleSubmitTransfer = async () => {
     if (selectedIds.size === 0) return
     setIsSubmitting(true)
@@ -432,568 +481,1405 @@ function TransferArsipContent() {
 
       const data = await res.json()
       if (!res.ok) {
-        setErrorMessage(data.error || 'Gagal mengajukan transfer dokumen.')
-        setIsSubmitModalOpen(false)
+        showToast('reject', 'Gagal Mengajukan Transfer', data.error || 'Terjadi kesalahan.')
         return
       }
 
-      setSuccessResult({
+      setSuccessBanner({
         nomorBa: data.nomorBa || data.nomor_ba || '-',
         totalDokumen: data.totalDokumen ?? data.total_dokumen ?? selectedIds.size,
-        baPdfPath: data.baPdfPath || data.ba_pdf_path || '',
       })
-      setIsSubmitModalOpen(false)
+      setIsTransferModalOpen(false)
       setSelectedIds(new Set())
       setCatatanTransfer('')
-      await fetchExpiringDocs()
-    } catch (err: any) {
-      console.error('Error pengajuan transfer:', err)
-      setErrorMessage(err.message || 'Gagal mengirim berkas ke Inaktif.')
+      setDocSearch('')
+      await fetchAllData()
+    } catch (err: unknown) {
+      showToast('reject', 'Gagal Mengajukan Transfer', err instanceof Error ? err.message : 'Kesalahan jaringan.')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const isAllSelected =
-    filteredDocs.filter((d) => !d.isPendingTransfer).length > 0 &&
-    selectedIds.size === filteredDocs.filter((d) => !d.isPendingTransfer).length
+  // Persetujuan Batch oleh Atasan Aktif
+  const handleApproveBatchAtasan = async (nomorBa: string) => {
+    setApprovingBa(nomorBa)
+    try {
+      const res = await fetch('/api/transfer-arsip/persetujuan-atasan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nomorBa, aksi: 'setujui' }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gagal menyetujui Berita Acara.')
+      showToast(
+        'success',
+        `Berita Acara ${nomorBa} Disetujui`,
+        'Status menjadi Menunggu Penerima dan PDF Berita Acara kini dapat diunduh.'
+      )
+      await fetchAllData()
+    } catch (err: unknown) {
+      showToast('reject', err instanceof Error ? err.message : 'Gagal menyetujui Berita Acara.')
+    } finally {
+      setApprovingBa(null)
+    }
+  }
+
+  // Penolakan Batch oleh Atasan Aktif
+  const handleRejectBatchAtasan = async () => {
+    if (!rejectBatchBa || !alasanTolakBatch.trim()) {
+      showToast('reject', 'Alasan penolakan wajib diisi.')
+      return
+    }
+    setIsRejectingBatch(true)
+    try {
+      const res = await fetch('/api/transfer-arsip/persetujuan-atasan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nomorBa: rejectBatchBa,
+          aksi: 'tolak',
+          alasan: alasanTolakBatch.trim(),
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Gagal menolak Berita Acara.')
+      showToast('reject', `Berita Acara ${rejectBatchBa} Ditolak`, json.message)
+      setRejectBatchBa(null)
+      setAlasanTolakBatch('')
+      await fetchAllData()
+    } catch (err: unknown) {
+      showToast('reject', err instanceof Error ? err.message : 'Gagal menolak Berita Acara.')
+    } finally {
+      setIsRejectingBatch(false)
+    }
+  }
+
+  // Scanner QR / Input Manual untuk Terima Dokumen (PIC Inaktif)
+  const handleProcessScan = useCallback(
+    (rawCode: string) => {
+      const code = rawCode.trim()
+      if (!code) return
+      const match = queueItems.find(
+        (it) =>
+          it.tahap === 'siap_verifikasi_inaktif' &&
+          it.dokumen.kode_arsip.toUpperCase() === code.toUpperCase()
+      )
+      if (match) {
+        setVerifiedScans((prev) => {
+          const next = new Set(prev)
+          next.add(match.dokumen.kode_arsip.toUpperCase())
+          return next
+        })
+        showToast(
+          'success',
+          `Scan Cocok: ${match.dokumen.kode_arsip}`,
+          `Berkas "${match.dokumen.judul}" (${match.nomor_ba}) terverifikasi. Klik "Terima Fisik" untuk menyelesaikan penerimaan.`
+        )
+        setScanInput('')
+      } else {
+        const waitingAtasan = queueItems.find(
+          (it) =>
+            it.tahap === 'menunggu_atasan' &&
+            it.dokumen.kode_arsip.toUpperCase() === code.toUpperCase()
+        )
+        if (waitingAtasan) {
+          showToast(
+            'reject',
+            'Belum Disetujui Atasan',
+            `Berkas ${code} masih berstatus Menunggu Persetujuan Atasan.`
+          )
+        } else {
+          showToast(
+            'reject',
+            'Kode Tidak Ditemukan di Antrean Terima',
+            `Kode "${code}" tidak cocok dengan berkas berstatus Menunggu Penerima.`
+          )
+        }
+      }
+    },
+    [queueItems]
+  )
+
+  const stopCamera = () => {
+    stopQrLoopRef.current?.()
+    stopQrLoopRef.current = null
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+    }
+    setIsCameraActive(false)
+  }
+
+  useEffect(() => {
+    return () => {
+      stopQrLoopRef.current?.()
+      stopQrLoopRef.current = null
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop())
+        streamRef.current = null
+      }
+    }
+  }, [])
+
+  const startCamera = async () => {
+    stopCamera()
+    setIsCameraActive(true)
+    setCameraError(null)
+    try {
+      const stream = await openCameraStream([
+        { audio: false, video: { facingMode: { ideal: 'environment' } } },
+      ])
+      streamRef.current = stream
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        videoRef.current.play().catch(() => {})
+      }
+
+      stopQrLoopRef.current = startQrDetectionLoop({
+        videoRef,
+        streamRef,
+        onDetected: (value) => {
+          stopCamera()
+          handleProcessScan(value)
+        },
+      })
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Kamera tidak dapat diakses atau diblokir oleh izin peramban.'
+      stopCamera()
+      setCameraError(msg)
+    }
+  }
+
+  // Konfirmasi Terima Fisik (PIC Inaktif)
+  const handleConfirmTerima = async () => {
+    if (!acceptItem) return
+    setIsAccepting(true)
+    try {
+      const res = await fetch(`/api/transfer-arsip/${acceptItem.id}/verifikasi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aksi: 'terima',
+          tandaTanganNama: tandaTanganNama.trim() || userName,
+          scanned_kode_arsip: acceptItem.dokumen.kode_arsip,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Gagal menerima berkas.')
+      showToast(
+        'success',
+        `Berkas ${acceptItem.dokumen.kode_arsip} Diterima`,
+        `Status berubah menjadi Inaktif dan ditempatkan di ${data.alokasiBoks?.nomorBoks || 'Box Inaktif'}.`
+      )
+      setAcceptItem(null)
+      await fetchAllData()
+    } catch (err: unknown) {
+      showToast('reject', err instanceof Error ? err.message : 'Gagal menerima berkas.')
+    } finally {
+      setIsAccepting(false)
+    }
+  }
+
+  // Tolak Fisik (PIC Inaktif)
+  const handleConfirmTolak = async () => {
+    if (!rejectItem || !alasanTolak.trim()) {
+      showToast('reject', 'Alasan penolakan fisik wajib diisi.')
+      return
+    }
+    setIsRejecting(true)
+    try {
+      const res = await fetch(`/api/transfer-arsip/${rejectItem.id}/verifikasi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aksi: 'tolak',
+          alasan_penolakan: alasanTolak.trim(),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Gagal menolak berkas.')
+      showToast('reject', `Berkas ${rejectItem.dokumen.kode_arsip} Ditolak`, data.message)
+      setRejectItem(null)
+      setAlasanTolak('')
+      await fetchAllData()
+    } catch (err: unknown) {
+      showToast('reject', err instanceof Error ? err.message : 'Gagal menolak berkas.')
+    } finally {
+      setIsRejecting(false)
+    }
+  }
+
+  const renderBatchStatusBadge = (batch: TransferBatch) => {
+    if (batch.status === 'menunggu_persetujuan') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#FEEFC3] bg-[#FEF7E0] px-2.5 py-0.5 text-[11px] font-semibold text-[#B06000] whitespace-nowrap">
+          <Clock className="h-3 w-3" />
+          Menunggu Persetujuan
+        </span>
+      )
+    }
+    if (batch.status === 'menunggu_penerima') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E86C8] whitespace-nowrap">
+          <PackageCheck className="h-3 w-3" />
+          {batch.diterima_count > 0
+            ? `Menunggu Penerima (${batch.diterima_count}/${batch.items.length} diterima)`
+            : 'Menunggu Penerima'}
+        </span>
+      )
+    }
+    if (batch.status === 'diterima') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#CEEAD6] bg-[#E6F4EA] px-2.5 py-0.5 text-[11px] font-semibold text-[#137333] whitespace-nowrap">
+          <CheckCircle2 className="h-3 w-3" />
+          Diterima (Inaktif)
+        </span>
+      )
+    }
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#FAD2CF] bg-[#FDECEC] px-2.5 py-0.5 text-[11px] font-semibold text-[#D64545] whitespace-nowrap">
+        <XCircle className="h-3 w-3" />
+        Ditolak
+      </span>
+    )
+  }
 
   return (
     <div className="max-w-7xl mx-auto space-y-4">
-      {/* Header Banner + Filter & Search Bar (Freeze / Sticky saat scroll) */}
-      <div className="sticky top-0 md:top-16 z-20 -mx-2 px-2 pt-1 pb-2 bg-[#F8FAFC]/95 backdrop-blur-sm space-y-3">
-        <div className="rounded-2xl border border-[#BCE1F9] bg-gradient-to-r from-[#F0F8FF] to-[#E6F3FD] p-4 sm:p-5 shadow-xs">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#3BA4E8]/30 bg-white/80 px-3 py-1 text-xs font-semibold text-[#1E86C8]">
-                <Layers className="h-3.5 w-3.5" />
-                Siklus Hidup Arsip Perusahaan
-              </div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2333]">
-                Transfer Dokumen
-              </h1>
-              <p className="text-xs sm:text-sm text-[#4B5163]">
-                Memilih dokumen Aktif yang mendekati atau melewati masa retensi 3 tahun untuk dipindahkan ke Arsip Inaktif beserta Berita Acara resmi.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {recentTransfers.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => document.getElementById('riwayat-bast')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  title="Lompat ke Riwayat Pengajuan & Berita Acara (BAST)"
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#CBD7E3] bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#1E3A5F] shadow-xs hover:bg-[#F8FAFC] cursor-pointer"
-                >
-                  <FileText className="h-4 w-4 text-[#3BA4E8] shrink-0" />
-                  <span>Riwayat BAST ({recentTransfers.length})</span>
-                  <ArrowDown className="h-3.5 w-3.5 text-[#64748B] shrink-0" />
-                </button>
-              )}
-              {filteredDocs.length > 0 && (
-                <button
-                  type="button"
-                  disabled={isExportingExcel}
-                  onClick={exportExcelTransfer}
-                  title="Unduh tabel sesuai filter sebagai Excel (.xlsx)"
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BAE6FD] bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#0284C7] shadow-xs hover:bg-[#F0F9FF] disabled:opacity-50 cursor-pointer"
-                >
-                  {isExportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4 shrink-0" />}
-                  Export Excel
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={selectedIds.size === 0}
-                onClick={() => setIsSubmitModalOpen(true)}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#2A93D7] disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-              >
-                <Send className="h-4 w-4 shrink-0" />
-                Kirim ke Inaktif ({selectedIds.size})
-              </button>
-            </div>
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed bottom-6 right-6 z-[60] flex items-start gap-3 rounded-xl border p-4 shadow-xl max-w-md ${
+            toast.type === 'success'
+              ? 'border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]'
+              : 'border-[#FAD2CF] bg-[#FDECEC] text-[#D64545]'
+          }`}
+        >
+          {toast.type === 'success' ? (
+            <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" />
+          ) : (
+            <XCircle className="h-5 w-5 shrink-0 mt-0.5" />
+          )}
+          <div className="flex-1 space-y-0.5">
+            <p className="font-bold text-sm">{toast.text}</p>
+            {toast.detail && <p className="text-xs opacity-90">{toast.detail}</p>}
           </div>
+          <button type="button" onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
+            &times;
+          </button>
         </div>
+      )}
 
-        {/* Filter and Stats Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-[#ECEEF5] shadow-xs">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
-            {/* Tab Filter Mode */}
-            <div className="inline-flex rounded-lg bg-[#F0F2F7] p-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setFilterTab('semua')}
-                className={`rounded-md px-3 py-1.5 transition-all cursor-pointer ${
-                  filterTab === 'semua'
-                    ? 'bg-white text-[#1F2333] shadow-xs'
-                    : 'text-[#6B7185] hover:text-[#1F2333]'
-                }`}
-              >
-                Semua Dokumen Aktif
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterTab('retensi')}
-                className={`rounded-md px-3 py-1.5 transition-all cursor-pointer ${
-                  filterTab === 'retensi'
-                    ? 'bg-white text-[#1F2333] shadow-xs'
-                    : 'text-[#6B7185] hover:text-[#1F2333]'
-                }`}
-              >
-                Mendekati Retensi (&le; 90 Hari)
-              </button>
+      {/* Header */}
+      <div className="rounded-2xl border border-[#BCE1F9] bg-gradient-to-r from-[#F0F8FF] to-[#E6F3FD] p-4 sm:p-5 shadow-xs">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#3BA4E8]/30 bg-white/80 px-3 py-1 text-xs font-semibold text-[#1E86C8]">
+              <Layers className="h-3.5 w-3.5" />
+              Siklus Hidup Arsip — Kirim &amp; Terima Dokumen
             </div>
-
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A90A2]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari kode arsip, nomor, atau judul..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#D5D9E2] rounded-lg focus:outline-none focus:border-[#3BA4E8] focus:ring-2 focus:ring-[#3BA4E8]/20"
-              />
-            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2333]">
+              Transfer Dokumen
+            </h1>
+            <p className="text-xs sm:text-sm text-[#4B5163]">
+              Daftar Berita Acara Serah Terima (BST/BA) transfer arsip Hardcopy dari Aktif ke Gudang Inaktif, beserta proses kirim dan terima dokumen.
+            </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-medium text-[#4B5163]">
-            {adaFilterKolom && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={fetchAllData}
+              title="Segarkan data"
+              className="inline-flex items-center justify-center rounded-xl border border-[#CBD7E3] bg-white p-2.5 text-[#4B5163] hover:bg-[#F8FAFC] cursor-pointer"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+
+            {canCreateTransfer && (
               <button
                 type="button"
-                onClick={resetFilterKolom}
-                className="rounded-md border border-[#E3E6F0] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#0284C7] hover:bg-[#EEF7FD] cursor-pointer"
+                onClick={() => {
+                  setIsTransferModalOpen(true)
+                  setSelectedIds(new Set())
+                  setCatatanTransfer('')
+                  setDocSearch('')
+                  setDocTab('semua')
+                  setDocKategoriFilter('semua')
+                }}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#2A93D7] transition-all cursor-pointer"
               >
-                Reset Filter
+                <Plus className="h-4 w-4 shrink-0" />
+                Proses Transfer
               </button>
             )}
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#D64545]" />
-              H-7
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#E37400]" />
-              H-30
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#F29900]" />
-              H-90
-            </span>
-            <span className="text-[#8A90A2]">|</span>
-            <span className="font-semibold text-[#1F2333]">
-              {filteredDocs.length} berkas
-            </span>
           </div>
         </div>
+
+        {/* Mode Switcher: Daftar Berita Acara vs Terima Dokumen */}
+        {canReceiveTransfer && (
+          <div className="mt-4 pt-3 border-t border-[#BCE1F9]/70 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('ba')}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'ba'
+                  ? 'bg-[#1E3A5F] text-white shadow-xs'
+                  : 'bg-white/80 text-[#1E3A5F] hover:bg-white border border-[#BCE1F9]'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Daftar Berita Acara ({allBatches.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('terima')}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'terima'
+                  ? 'bg-[#2F9E5B] text-white shadow-xs'
+                  : 'bg-white/80 text-[#137333] hover:bg-white border border-[#A7F3D0]'
+              }`}
+            >
+              <PackageCheck className="h-3.5 w-3.5" />
+              Terima Dokumen
+              {pendingReceiveBatches.length > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    activeTab === 'terima' ? 'bg-white/20 text-white' : 'bg-[#E6F4EA] text-[#137333]'
+                  }`}
+                >
+                  {pendingReceiveBatches.length} BA
+                </span>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Success Modal / Alert */}
-      {successResult && (
-        <div className="rounded-xl border border-[#CEEAD6] bg-[#E6F4EA] p-5 shadow-xs animate-in fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Banner Sukses Pengajuan Transfer (Tanpa tombol PDF karena masih Menunggu Persetujuan) */}
+      {successBanner && (
+        <div className="rounded-xl border border-[#FEEFC3] bg-[#FEF7E0] p-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <CheckCircle2 className="h-6 w-6 text-[#137333] shrink-0 mt-0.5" />
+              <Clock className="h-5 w-5 text-[#B06000] shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-base font-bold text-[#137333]">
-                  Transfer Berhasil Diajukan!
+                <h3 className="text-sm font-bold text-[#92400E]">
+                  Berita Acara {successBanner.nomorBa} Berhasil Dibuat — Menunggu Persetujuan
                 </h3>
-                <p className="text-sm text-[#274E13]">
-                  <strong>{successResult.totalDokumen}</strong> berkas berhasil diajukan dan menunggu persetujuan Atasan sebelum masuk antrean scan PIC Arsip Inaktif. Nomor Berita Acara: <span className="font-mono font-bold">{successResult.nomorBa}</span>
+                <p className="text-xs text-[#92400E]/90 mt-0.5">
+                  <strong>{successBanner.totalDokumen}</strong> berkas Hardcopy telah masuk ke daftar Berita Acara dengan status <strong>Menunggu Persetujuan</strong>. PDF Berita Acara akan tersedia untuk diunduh setelah disetujui oleh Atasan Arsip Aktif.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              {successResult.baPdfPath && (
-                <a
-                  href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(successResult.baPdfPath)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-lg border border-[#137333] bg-white px-4 py-2 text-xs font-semibold text-[#137333] hover:bg-[#F3F9F4] transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Unduh Berita Acara (PDF)
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setSuccessResult(null)}
-                className="rounded-lg px-3 py-2 text-xs font-medium text-[#274E13] hover:bg-black/5"
-              >
-                Tutup
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessBanner(null)}
+              className="self-end sm:self-center rounded-lg px-3 py-1.5 text-xs font-semibold text-[#92400E] hover:bg-black/5 cursor-pointer"
+            >
+              Tutup
+            </button>
           </div>
         </div>
       )}
 
       {errorMessage && (
-        <div className="rounded-xl border border-[#FDECEC] bg-[#FFF5F5] p-4 text-sm text-[#D64545] flex items-center gap-2">
+        <div className="rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] p-4 text-sm text-[#D64545] flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
         </div>
       )}
 
-      {/* Table Section */}
-      <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#6B7185]">
-            <Loader2 className="h-8 w-8 animate-spin text-[#3BA4E8]" />
-            <p className="text-sm font-medium">Memindai arsip aktif...</p>
-          </div>
-        ) : filteredDocs.length === 0 ? (
-          <div className="py-16 text-center text-[#6B7185] space-y-2">
-            <FileCheck2 className="h-10 w-10 mx-auto text-[#8A90A2] stroke-[1.5]" />
-            <p className="text-sm font-semibold text-[#1F2333]">
-              Tidak Ada Berkas yang Perlu Ditransfer
-            </p>
-            <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
-              {filterTab === 'retensi'
-                ? 'Seluruh dokumen aktif berada dalam masa retensi aman (> 90 hari). Anda dapat beralih ke tab "Semua Dokumen Aktif" untuk memilih dokumen.'
-                : 'Tidak ada dokumen aktif yang terdaftar di unit Anda.'}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto max-h-[56vh] overflow-y-auto">
-            <table className="w-full text-left text-sm border-collapse">
-              <thead className="sticky top-0 z-10 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5] text-xs font-semibold text-[#4B5163] uppercase tracking-wider">
-                <tr>
-                  <th className="bg-[#F7F8FC] py-3 px-4 w-12 text-center">
-                    <input
-                      type="checkbox"
-                      checked={isAllSelected}
-                      onChange={handleSelectAll}
-                      className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
-                    />
-                  </th>
-                  <th className="bg-[#F7F8FC] py-3 px-4">Judul Arsip Dokumen</th>
-                  <th className="bg-[#F7F8FC] py-3 px-4">
-                    <FilterKolom label="Kategori & Lembar" aktif={filterKategori !== 'semua' || sortBy === 'lembar_banyak' || sortBy === 'lembar_sedikit'}>
-                      <label className="block font-semibold">Kategori</label>
-                      <select
-                        value={filterKategori}
-                        onChange={(e) => setFilterKategori(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827] cursor-pointer"
-                      >
-                        <option value="semua">Semua Kategori</option>
-                        {uniqueKategori.map((k) => (
-                          <option key={k} value={k}>{k}</option>
-                        ))}
-                      </select>
-                      <label className="block font-semibold">Urutkan Lembar</label>
-                      <select
-                        value={sortBy}
-                        onChange={(e) => setSortBy(e.target.value as any)}
-                        className="w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827] cursor-pointer"
-                      >
-                        <option value="retensi">Default (Sisa Retensi)</option>
-                        <option value="lembar_banyak">Lembar Terbanyak</option>
-                        <option value="lembar_sedikit">Lembar Tersedikit</option>
-                      </select>
-                    </FilterKolom>
-                  </th>
-                  <th className="bg-[#F7F8FC] py-3 px-4">
-                    <FilterKolom label="Tanggal Dokumen" aktif={Boolean(filterTglDari || filterTglSampai || sortBy === 'terbaru')}>
-                      <label className="block font-semibold">Dari Tanggal</label>
-                      <input
-                        type="date"
-                        value={filterTglDari}
-                        onChange={(e) => setFilterTglDari(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827]"
-                      />
-                      <label className="block font-semibold">Sampai Tanggal</label>
-                      <input
-                        type="date"
-                        value={filterTglSampai}
-                        onChange={(e) => setFilterTglSampai(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827]"
-                      />
-                    </FilterKolom>
-                  </th>
-                  <th className="bg-[#F7F8FC] py-3 px-4">
-                    <FilterKolom label="Sisa Retensi" aktif={filterRetensi !== 'semua'}>
-                      <select
-                        value={filterRetensi}
-                        onChange={(e) => setFilterRetensi(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827] cursor-pointer"
-                      >
-                        <option value="semua">Semua Retensi</option>
-                        <option value="Lewat Retensi">Lewat Retensi</option>
-                        <option value="H-7">H-7 (&le; 7 Hari)</option>
-                        <option value="H-30">H-30 (8–30 Hari)</option>
-                        <option value="H-90">H-90 (31–90 Hari)</option>
-                        <option value="Aman">Aman (&gt; 90 Hari)</option>
-                      </select>
-                    </FilterKolom>
-                  </th>
-                  <th className="bg-[#F7F8FC] py-3 px-4 whitespace-nowrap">Status Dokumen</th>
-                  <th className="bg-[#F7F8FC] py-3 px-4">
-                    <FilterKolom label="Status Transfer" aktif={filterStatusTransfer !== 'semua'}>
-                      <select
-                        value={filterStatusTransfer}
-                        onChange={(e) => setFilterStatusTransfer(e.target.value)}
-                        className="w-full h-8 rounded-md border border-[#CBD7E3] bg-white px-2 text-xs text-[#111827] cursor-pointer"
-                      >
-                        <option value="semua">Semua Status</option>
-                        <option value="siap">Siap Ditransfer</option>
-                        <option value="pending">Menunggu Verifikasi</option>
-                      </select>
-                    </FilterKolom>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECEEF5]">
-                {filteredDocs.map((doc) => {
-                  const isChecked = selectedIds.has(doc.id)
-                  const isPending = doc.isPendingTransfer
+      {/* ===================================================================== */}
+      {/* TAB 1: DAFTAR BERITA ACARA (LIST NOMOR BA / BST)                       */}
+      {/* ===================================================================== */}
+      {activeTab === 'ba' && (
+        <div className="space-y-3">
+          {/* Bar Pencarian & Filter Status BA */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-[#ECEEF5] shadow-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+              {(
+                [
+                  { key: 'semua', label: `Semua (${allBatches.length})` },
+                  {
+                    key: 'menunggu_persetujuan',
+                    label: `Menunggu Persetujuan (${pendingAtasanCount})`,
+                  },
+                  {
+                    key: 'menunggu_penerima',
+                    label: `Menunggu Penerima (${pendingReceiveBatches.length})`,
+                  },
+                  {
+                    key: 'diterima',
+                    label: `Diterima (${allBatches.filter((b) => b.status === 'diterima').length})`,
+                  },
+                  {
+                    key: 'ditolak',
+                    label: `Ditolak (${allBatches.filter((b) => b.status === 'ditolak').length})`,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setBaStatusFilter(tab.key)}
+                  className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
+                    baStatusFilter === tab.key
+                      ? 'bg-[#EAF5FD] text-[#1E86C8] border border-[#BCE1F9]'
+                      : 'text-[#6B7185] hover:bg-[#F4F6FA] border border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
-                  // Styling badge retensi
-                  let badgeClass = 'bg-[#F0F2F7] text-[#4B5163] border-[#D5D9E2]'
-                  if (doc.kategori_retensi === 'Lewat Retensi' || doc.kategori_retensi === 'H-7') {
-                    badgeClass = 'bg-[#FDECEC] text-[#D64545] border-[#FAD2CF]'
-                  } else if (doc.kategori_retensi === 'H-30') {
-                    badgeClass = 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]'
-                  } else if (doc.kategori_retensi === 'H-90') {
-                    badgeClass = 'bg-[#FFF4DE] text-[#C98A1B] border-[#FEEFC3]'
-                  }
+            <div className="relative w-full lg:w-80">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A90A2]" />
+              <input
+                type="text"
+                value={baSearch}
+                onChange={(e) => setBaSearch(e.target.value)}
+                placeholder="Cari nomor BST/BA, penyerah, atau kode arsip..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#D5D9E2] rounded-lg focus:outline-none focus:border-[#3BA4E8] focus:ring-2 focus:ring-[#3BA4E8]/20"
+              />
+            </div>
+          </div>
 
-                  return (
-                    <tr
-                      key={doc.id}
-                      className={`hover:bg-[#F7F8FC] transition-colors ${
-                        isChecked ? 'bg-[#EEF7FD]/40' : ''
-                      } ${isPending ? 'opacity-60 bg-gray-50' : ''}`}
-                    >
-                      <td className="py-3.5 px-4 text-center">
-                        <input
-                          type="checkbox"
-                          disabled={isPending}
-                          checked={isChecked}
-                          onChange={() => handleToggleSelect(doc.id)}
-                          className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] disabled:cursor-not-allowed"
-                        />
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="space-y-1">
-                          <KodeArsip kode={doc.kode_arsip} className="text-xs" />
-                          <p className="font-semibold text-[#1F2333] line-clamp-1">
-                            {doc.judul}
-                          </p>
-                          <p className="text-xs text-[#6B7185]">
-                            No. Dok: <span className="font-mono">{doc.nomor_dokumen}</span>
-                          </p>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="space-y-1">
-                          <span className="inline-block rounded-md bg-[#EEF0F4] px-2 py-0.5 text-xs font-medium text-[#4B5163]">
-                            {doc.kategori_nama}
-                          </span>
-                          <p className="text-xs text-[#8A90A2]">
-                            {doc.jumlah_halaman} lembar
-                          </p>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-[#4B5163]">
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-[#8A90A2]" />
-                          <span>{formatTglSlash(doc.tanggal_dokumen)}</span>
-                        </div>
-                        {doc.tanggal_kadaluarsa && (
-                          <p className="text-[11px] text-[#8A90A2] mt-0.5">
-                            Kedaluwarsa: {formatTglSlash(doc.tanggal_kadaluarsa)}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider ${badgeClass}`}>
-                          <Clock className="h-3 w-3 shrink-0" />
-                          <span>
-                            {doc.sisa_hari <= 0
-                              ? 'Kedaluwarsa'
-                              : `${doc.sisa_hari} hari (${doc.kategori_retensi})`}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
-                          Aktif
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        {isPending ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#FFF4DE] px-2.5 py-1 text-xs font-medium text-[#C98A1B]">
-                            <Clock className="h-3 w-3 animate-pulse" />
-                            Menunggu Verifikasi Inaktif
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#E7F6EC] px-2.5 py-1 text-xs font-medium text-[#2F9E5B]">
-                            Siap Ditransfer
-                          </span>
-                        )}
-                      </td>
+          {/* Tabel Daftar BA */}
+          <div className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs overflow-hidden">
+            {loading ? (
+              <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#6B7185]">
+                <Loader2 className="h-8 w-8 animate-spin text-[#3BA4E8]" />
+                <p className="text-sm font-medium">Memuat daftar Berita Acara...</p>
+              </div>
+            ) : filteredBatches.length === 0 ? (
+              <div className="py-16 text-center text-[#6B7185] space-y-2">
+                <FileCheck2 className="h-10 w-10 mx-auto text-[#8A90A2] stroke-[1.5]" />
+                <p className="text-sm font-semibold text-[#1F2333]">
+                  Belum Ada Berita Acara Transfer
+                </p>
+                <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
+                  {canCreateTransfer
+                    ? 'Klik tombol "Proses Transfer" di kanan atas untuk memilih dokumen Hardcopy aktif dan membuat Berita Acara baru.'
+                    : 'Belum ada Berita Acara transfer dokumen yang sesuai dengan filter ini.'}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold uppercase tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Nomor BA / BST</th>
+                      <th className="py-3 px-4">Tanggal Pengajuan</th>
+                      <th className="py-3 px-4">Penyerah</th>
+                      <th className="py-3 px-4 text-center">Jumlah Dokumen</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Aksi</th>
                     </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECEEF5]">
+                    {filteredBatches.map((batch) => (
+                      <tr key={batch.nomor_ba} className="hover:bg-[#F9FBFE] transition-colors">
+                        <td className="py-3.5 px-4">
+                          <button
+                            type="button"
+                            onClick={() => setViewBatchNo(batch.nomor_ba)}
+                            className="font-mono font-bold text-[#1E86C8] hover:underline cursor-pointer text-left"
+                          >
+                            {batch.nomor_ba}
+                          </button>
+                          {batch.disetujui_atasan_oleh && (
+                            <p className="text-[11px] text-[#137333] mt-0.5">
+                              Disetujui: {batch.disetujui_atasan_oleh}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-[#4B5163] whitespace-nowrap">
+                          {formatTglWaktu(batch.tanggal_pengajuan)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <p className="font-semibold text-[#1F2333]">{batch.penyerah.nama_lengkap}</p>
+                          <p className="text-[11px] text-[#8A90A2]">{batch.penyerah.jabatan}</p>
+                        </td>
+                        <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                          <span className="inline-flex items-center rounded-md bg-[#EEF0F4] px-2.5 py-1 font-semibold text-[#1F2333]">
+                            {batch.items.length} berkas
+                          </span>
+                          <p className="text-[11px] text-[#8A90A2] mt-0.5">{batch.total_lembar} lembar</p>
+                        </td>
+                        <td className="py-3.5 px-4">{renderBatchStatusBadge(batch)}</td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setViewBatchNo(batch.nomor_ba)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 font-semibold text-[#1F2333] hover:bg-[#F7F8FC] cursor-pointer"
+                            >
+                              <Eye className="h-3.5 w-3.5 text-[#3BA4E8]" />
+                              Lihat
+                            </button>
 
-      {/* Riwayat Pengajuan & Unduh Berita Acara (BAST) */}
-      {recentTransfers.length > 0 && (
-        <div id="riwayat-bast" className="scroll-mt-44 bg-white rounded-xl border border-[#ECEEF5] p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] pb-3">
-            <div className="flex items-center gap-2">
-              <Archive className="h-4 w-4 text-[#3BA4E8]" />
-              <h2 className="text-sm font-bold text-[#1F2333]">
-                Riwayat Pengajuan &amp; Berita Acara (BAST)
-              </h2>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#E3E6F0] bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1E86C8] cursor-pointer"
-              >
-                <ArrowUp className="h-3 w-3" />
-                <span>Ke Atas</span>
-              </button>
-              <Link
-                href="/verifikasi-transfer"
-                className="text-xs font-semibold text-[#3BA4E8] hover:underline inline-flex items-center gap-1"
-              >
-                Ke Halaman Verifikasi PIC Inaktif &rarr;
-              </Link>
-            </div>
-          </div>
+                            {/* PDF BA hanya muncul setelah disetujui Atasan */}
+                            {batch.status !== 'menunggu_persetujuan' &&
+                              batch.status !== 'ditolak' &&
+                              batch.bukti_pdf_path && (
+                                <a
+                                  href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1.5 font-semibold text-[#0284C7] hover:bg-[#E0F2FE]"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  PDF BA
+                                </a>
+                              )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
-                <tr>
-                  <th className="py-2.5 px-3">Nomor BAST</th>
-                  <th className="py-2.5 px-3">Dokumen</th>
-                  <th className="py-2.5 px-3">Waktu Penyerahan</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Aksi Dokumen</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECEEF5]">
-                {recentTransfers.map((st) => (
-                  <tr key={st.id} className="hover:bg-[#F7F8FC]">
-                    <td className="py-2.5 px-3 font-mono font-bold text-[#1F2333]">
-                      {st.nomor_ba}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <p className="font-semibold text-[#1F2333] line-clamp-1">{st.judul}</p>
-                      <p className="text-[11px] text-[#8A90A2] font-mono">{st.kode_arsip}</p>
-                    </td>
-                    <td className="py-2.5 px-3 text-[#6B7185]">
-                      {new Date(st.tanggal_serah).toLocaleString('id-ID')}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
-                        st.status_serah === 'Diterima'
-                          ? 'bg-[#E7F6EC] text-[#2F9E5B]'
-                          : st.status_serah === 'Ditolak'
-                            ? 'bg-[#FDECEC] text-[#D64545]'
-                            : 'bg-[#FFF4DE] text-[#C98A1B]'
-                      }`}>
-                        {st.tahap_label}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      {st.bukti_pdf_path ? (
-                        <a
-                          href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(st.bukti_pdf_path)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#3BA4E8] text-[#3BA4E8] rounded-md hover:bg-[#F0F8FD] font-semibold"
-                        >
-                          <Download className="h-3 w-3" />
-                          Unduh BAST (PDF)
-                        </a>
-                      ) : (
-                        <span className="text-[#8A90A2] italic">Tidak ada berkas PDF</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                            {/* Aksi Atasan: Setujui / Tolak saat Menunggu Persetujuan */}
+                            {batch.status === 'menunggu_persetujuan' && canApproveAtasan && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRejectBatchBa(batch.nomor_ba)
+                                    setAlasanTolakBatch('')
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-1.5 font-semibold text-[#D64545] hover:bg-[#FDECEC] cursor-pointer"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Tolak
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={approvingBa === batch.nomor_ba}
+                                  onClick={() => handleApproveBatchAtasan(batch.nomor_ba)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-3 py-1.5 font-semibold text-white hover:bg-[#238148] disabled:opacity-50 cursor-pointer"
+                                >
+                                  {approvingBa === batch.nomor_ba ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Check className="h-3.5 w-3.5" />
+                                  )}
+                                  Setujui
+                                </button>
+                              </>
+                            )}
+
+                            {/* Aksi PIC Inaktif: Terima Dokumen saat Menunggu Penerima */}
+                            {batch.status === 'menunggu_penerima' && canReceiveTransfer && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('terima')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#2F9E5B] px-3 py-1.5 font-semibold text-white hover:bg-[#238148] cursor-pointer"
+                              >
+                                <Scan className="h-3.5 w-3.5" />
+                                Terima Dokumen
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Modal Konfirmasi Pengajuan Transfer */}
-      {isSubmitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-[#ECEEF5] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-3">
-              <div className="flex items-center gap-2">
-                <Send className="h-5 w-5 text-[#3BA4E8]" />
-                <h3 className="text-lg font-bold text-[#1F2333]">
-                  Konfirmasi Penyerahan Berkas
-                </h3>
-              </div>
+      {/* ===================================================================== */}
+      {/* TAB 2: TERIMA DOKUMEN (KHUSUS PIC INAKTIF / ATASAN INAKTIF)           */}
+      {/* ===================================================================== */}
+      {activeTab === 'terima' && canReceiveTransfer && (
+        <div className="space-y-4">
+          {/* Scanner Bar */}
+          <div className="bg-white rounded-xl border border-[#ECEEF5] p-4 shadow-xs space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  handleProcessScan(scanInput)
+                }}
+                className="flex flex-1 max-w-xl items-center gap-2"
+              >
+                <div className="relative flex-1">
+                  <Scan className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1E86C8]" />
+                  <input
+                    type="text"
+                    value={scanInput}
+                    onChange={(e) => setScanInput(e.target.value)}
+                    placeholder="Scan QR / ketik Kode Arsip berkas yang diterima lalu tekan Enter..."
+                    className="w-full h-9 pl-9 pr-3 text-xs border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#3BA4E8] font-mono bg-[#F8FCFF]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="h-9 px-3.5 rounded-lg bg-[#3BA4E8] text-white text-xs font-semibold hover:bg-[#2A92D6] cursor-pointer"
+                >
+                  Verifikasi Scan
+                </button>
+              </form>
+
               <button
                 type="button"
-                onClick={() => setIsSubmitModalOpen(false)}
-                className="text-[#8A90A2] hover:text-[#1F2333]"
+                onClick={isCameraActive ? stopCamera : startCamera}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer ${
+                  isCameraActive
+                    ? 'bg-[#D64545] text-white hover:bg-[#B91C1C]'
+                    : 'bg-white border border-[#3BA4E8] text-[#1E86C8] hover:bg-[#EEF7FD]'
+                }`}
               >
-                &times;
+                <Camera className="h-4 w-4" />
+                {isCameraActive ? 'Tutup Kamera' : 'Pindai Kamera QR'}
               </button>
             </div>
 
-            <div className="space-y-3 text-sm text-[#4B5163]">
-              <p>
-                Anda akan mengajukan penyerahan <strong className="text-[#1F2333]">{selectedIds.size} berkas arsip</strong> ke Gudang Arsip Inaktif.
+            {isCameraActive && (
+              <div className="rounded-xl border border-[#3BA4E8] bg-black p-4 text-white space-y-2">
+                <div className="flex items-center justify-between text-xs text-white/80">
+                  <span>Arahkan kamera ke label QR / Barcode pada fisik berkas yang diserahterimakan</span>
+                  <button type="button" onClick={stopCamera} className="text-white/70 hover:text-white">
+                    Tutup
+                  </button>
+                </div>
+                <div className="relative aspect-video max-h-64 w-full overflow-hidden rounded-lg bg-neutral-900 flex items-center justify-center">
+                  <video ref={videoRef} className="h-full w-full object-cover" autoPlay playsInline muted />
+                  <div className="absolute inset-0 border-2 border-dashed border-[#3BA4E8]/60 pointer-events-none rounded-lg m-6" />
+                </div>
+              </div>
+            )}
+
+            {cameraError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {cameraError}
+              </div>
+            )}
+          </div>
+
+          {/* Daftar BA Menunggu Penerima */}
+          {pendingReceiveBatches.length === 0 ? (
+            <div className="bg-white rounded-xl border border-[#ECEEF5] py-16 text-center text-[#6B7185] space-y-2">
+              <Inbox className="h-10 w-10 mx-auto text-[#8A90A2] stroke-[1.5]" />
+              <p className="text-sm font-semibold text-[#1F2333]">
+                Tidak Ada Dokumen Menunggu Penerimaan
               </p>
-              <div className="rounded-xl bg-[#F7F8FC] p-3 border border-[#ECEEF5] space-y-1 text-xs text-[#6B7185]">
-                <p>• Sistem otomatis menerbitkan <strong>Berita Acara Penyerahan Arsip (PDF)</strong> lengkap (tahun, kode perusahaan, total box, kategori, lokasi asal &amp; tujuan).</p>
-                <p>• Pengajuan terlebih dahulu menunggu <strong>persetujuan Atasan Arsip Aktif</strong>.</p>
-                <p>• Setelah disetujui Atasan, masuk ke antrean <strong>PIC Arsip Inaktif</strong> untuk wajib verifikasi scan QR satu per satu sebelum status berubah menjadi Inaktif.</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                  Catatan Tambahan Penyerahan (Opsional)
-                </label>
-                <textarea
-                  value={catatanTransfer}
-                  onChange={(e) => setCatatanTransfer(e.target.value)}
-                  placeholder="Contoh: Berkas asli dibundel rapi dalam map gantung, kondisi baik..."
-                  rows={3}
-                  className="w-full rounded-lg border border-[#D5D9E2] p-2.5 text-sm focus:outline-none focus:border-[#3BA4E8] focus:ring-2 focus:ring-[#3BA4E8]/20"
-                />
-              </div>
+              <p className="text-xs text-[#8A90A2]">
+                Semua Berita Acara yang telah disetujui Atasan sudah selesai diterima atau belum ada pengiriman baru.
+              </p>
             </div>
+          ) : (
+            <div className="space-y-4">
+              {pendingReceiveBatches.map((batch) => {
+                const pendingItems = batch.items.filter((it) => it.tahap === 'siap_verifikasi_inaktif')
+                const scannedCount = pendingItems.filter((it) =>
+                  verifiedScans.has(it.dokumen.kode_arsip.toUpperCase())
+                ).length
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#ECEEF5]">
+                return (
+                  <div
+                    key={batch.nomor_ba}
+                    className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs overflow-hidden"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#F8FAFC] border-b border-[#ECEEF5] px-5 py-3.5">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#1E86C8] bg-[#EEF7FD] px-2.5 py-0.5 rounded border border-[#BCE1F9]">
+                            {batch.nomor_ba}
+                          </span>
+                          <span className="text-xs font-semibold text-[#1F2333]">
+                            {pendingItems.length} berkas menunggu terima
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF5FD] border border-[#BCE1F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E86C8]">
+                            <Scan className="h-3 w-3" /> Ter-scan: {scannedCount} / {pendingItems.length}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#6B7185] flex flex-wrap items-center gap-x-3">
+                          <span className="inline-flex items-center gap-1">
+                            <User className="h-3 w-3" /> Penyerah:{' '}
+                            <strong className="text-[#1F2333]">{batch.penyerah.nama_lengkap}</strong>
+                          </span>
+                          <span>Tgl: {formatTglSlash(batch.tanggal_pengajuan)}</span>
+                          {batch.disetujui_atasan_oleh && (
+                            <span className="text-[#137333] font-medium">
+                              Disetujui Atasan: {batch.disetujui_atasan_oleh}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      {batch.bukti_pdf_path && (
+                        <a
+                          href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Unduh Berita Acara (PDF)
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#FCFDFF] border-b border-[#ECEEF5] text-[#64748B] font-semibold">
+                          <tr>
+                            <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
+                            <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
+                            <th className="py-2.5 px-4">Lokasi Asal</th>
+                            <th className="py-2.5 px-4 text-center">Status Scan</th>
+                            <th className="py-2.5 px-4 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F2F7]">
+                          {batch.items.map((item) => {
+                            const isScanned = verifiedScans.has(item.dokumen.kode_arsip.toUpperCase())
+                            return (
+                              <tr
+                                key={item.id}
+                                className={`transition-colors ${
+                                  item.tahap === 'diterima'
+                                    ? 'bg-[#F8FAFC] opacity-75'
+                                    : isScanned
+                                      ? 'bg-[#F0FDF4]'
+                                      : 'hover:bg-[#F9FBFE]'
+                                }`}
+                              >
+                                <td className="py-3 px-4">
+                                  <KodeArsip kode={item.dokumen.kode_arsip} className="text-xs" />
+                                  <p className="font-semibold text-[#1F2333] mt-0.5 line-clamp-1">
+                                    {item.dokumen.judul}
+                                  </p>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
+                                    {item.dokumen.kategori_nama}
+                                  </span>
+                                  <span className="ml-2 text-[#6B7185]">
+                                    {item.dokumen.jumlah_halaman} lbr
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-[#6B7185]">{item.dari_lokasi}</td>
+                                <td className="py-3 px-4 text-center">
+                                  {item.tahap === 'diterima' ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333]">
+                                      <CheckCircle2 className="h-3 w-3" /> Sudah Diterima
+                                    </span>
+                                  ) : item.tahap === 'ditolak' ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FDECEC] px-2.5 py-0.5 font-semibold text-[#D64545]">
+                                      <XCircle className="h-3 w-3" /> Ditolak
+                                    </span>
+                                  ) : isScanned ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#A7F3D0] px-2.5 py-0.5 font-semibold text-[#137333]">
+                                      <CheckCircle2 className="h-3 w-3" /> Ter-scan
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-medium text-[#64748B]">
+                                      <Lock className="h-3 w-3" /> Belum di-scan
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-right whitespace-nowrap">
+                                  {item.tahap === 'siap_verifikasi_inaktif' ? (
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setRejectItem(item)
+                                          setAlasanTolak('')
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-md border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-1 font-semibold text-[#D64545] hover:bg-[#FDECEC] cursor-pointer"
+                                      >
+                                        <XCircle className="h-3.5 w-3.5" /> Tolak
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!isScanned}
+                                        onClick={() => setAcceptItem(item)}
+                                        title={
+                                          isScanned
+                                            ? 'Konfirmasi penerimaan fisik'
+                                            : 'Scan kode arsip berkas ini terlebih dahulu'
+                                        }
+                                        className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors ${
+                                          isScanned
+                                            ? 'bg-[#2F9E5B] text-white hover:bg-[#238148] cursor-pointer'
+                                            : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+                                        }`}
+                                      >
+                                        {isScanned ? (
+                                          <CheckCircle2 className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <Lock className="h-3 w-3" />
+                                        )}
+                                        {isScanned ? 'Terima Fisik' : 'Wajib Scan Dulu'}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[#94A3B8]">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL PROSES TRANSFER (BROWSE & PILIH DOKUMEN AKTIF HARDCOPY)         */}
+      {/* ===================================================================== */}
+      {isTransferModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5">
+          <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden">
+            {/* Header Modal */}
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#ECEEF5] bg-[#F8FBFE]">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#1F2333] flex items-center gap-2">
+                  <Send className="h-5 w-5 text-[#3BA4E8]" />
+                  Proses Transfer Dokumen (Hardcopy Aktif)
+                </h2>
+                <p className="text-xs text-[#6B7185] mt-0.5">
+                  Pilih dokumen Aktif berstatus <strong>Hardcopy</strong> yang akan dimasukkan ke keranjang Berita Acara (BST/BA) transfer ke Inaktif.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setIsSubmitModalOpen(false)}
-                className="rounded-lg border border-[#D5D9E2] px-4 py-2 text-sm font-medium text-[#4B5163] hover:bg-[#F7F8FC]"
+                onClick={() => setIsTransferModalOpen(false)}
+                className="rounded-lg p-1.5 text-[#6B7185] hover:bg-[#EEF2F6] hover:text-[#1F2333] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Filter Bar di Modal */}
+            <div className="px-5 py-3 border-b border-[#ECEEF5] bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                <div className="inline-flex rounded-lg bg-[#F0F2F7] p-0.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setDocTab('semua')}
+                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
+                      docTab === 'semua'
+                        ? 'bg-white text-[#1F2333] shadow-xs'
+                        : 'text-[#6B7185] hover:text-[#1F2333]'
+                    }`}
+                  >
+                    Semua Hardcopy Aktif ({hardcopyDocs.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDocTab('retensi')}
+                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
+                      docTab === 'retensi'
+                        ? 'bg-white text-[#1F2333] shadow-xs'
+                        : 'text-[#6B7185] hover:text-[#1F2333]'
+                    }`}
+                  >
+                    Mendekati Retensi (&le; 90 Hari)
+                  </button>
+                </div>
+
+                <select
+                  value={docKategoriFilter}
+                  onChange={(e) => setDocKategoriFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-[#D5D9E2] bg-white px-2.5 text-xs text-[#1F2333] cursor-pointer"
+                >
+                  <option value="semua">Semua Kategori</option>
+                  {uniqueDocKategori.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A90A2]" />
+                  <input
+                    type="text"
+                    value={docSearch}
+                    onChange={(e) => setDocSearch(e.target.value)}
+                    placeholder="Cari kode arsip, nomor dokumen, atau judul..."
+                    className="w-full h-8 pl-8 pr-3 text-xs border border-[#D5D9E2] rounded-lg focus:outline-none focus:border-[#3BA4E8]"
+                  />
+                </div>
+              </div>
+
+              <span className="text-xs font-semibold text-[#1E86C8] whitespace-nowrap">
+                {selectedIds.size} dipilih dari {selectableHardcopyDocs.length} siap transfer
+              </span>
+            </div>
+
+            {/* Tabel Pilihan Dokumen Hardcopy */}
+            <div className="flex-1 overflow-y-auto">
+              {filteredHardcopyDocs.length === 0 ? (
+                <div className="py-14 text-center text-[#6B7185] space-y-1.5">
+                  <FileCheck2 className="h-9 w-9 mx-auto text-[#8A90A2] stroke-[1.5]" />
+                  <p className="text-sm font-semibold text-[#1F2333]">
+                    Tidak Ada Dokumen Hardcopy Aktif
+                  </p>
+                  <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
+                    Hanya dokumen berstatus <strong>Aktif • Hardcopy</strong> yang dapat ditransfer ke Gudang Inaktif (dokumen Digital dan Draft tidak termasuk).
+                  </p>
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 z-10 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5] text-[#4B5163] font-semibold uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-4 w-10 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isAllSelectableChecked}
+                          onChange={handleSelectAll}
+                          className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
+                        />
+                      </th>
+                      <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
+                      <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
+                      <th className="py-2.5 px-4">Tanggal &amp; Retensi</th>
+                      <th className="py-2.5 px-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECEEF5]">
+                    {filteredHardcopyDocs.map((doc) => {
+                      const isChecked = selectedIds.has(doc.id)
+                      const isPending = doc.isPendingTransfer
+                      return (
+                        <tr
+                          key={doc.id}
+                          onClick={() => {
+                            if (!isPending) handleToggleSelect(doc.id)
+                          }}
+                          className={`transition-colors ${
+                            isPending
+                              ? 'opacity-55 bg-gray-50 cursor-not-allowed'
+                              : isChecked
+                                ? 'bg-[#EEF7FD]/60 cursor-pointer'
+                                : 'hover:bg-[#F7F8FC] cursor-pointer'
+                          }`}
+                        >
+                          <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              disabled={isPending}
+                              checked={isChecked}
+                              onChange={() => handleToggleSelect(doc.id)}
+                              className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] disabled:cursor-not-allowed cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-3 px-4">
+                            <KodeArsip kode={doc.kode_arsip} className="text-xs" />
+                            <p className="font-semibold text-[#1F2333] line-clamp-1 mt-0.5">
+                              {doc.judul}
+                            </p>
+                            <p className="text-[11px] text-[#6B7185]">
+                              No. Dok: <span className="font-mono">{doc.nomor_dokumen}</span>
+                            </p>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
+                              {doc.kategori_nama}
+                            </span>
+                            <p className="text-[11px] text-[#8A90A2] mt-0.5">
+                              {doc.jumlah_halaman} lembar
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 text-[#4B5163]">
+                            <div className="flex items-center gap-1">
+                              <Calendar className="h-3 w-3 text-[#8A90A2]" />
+                              <span>{formatTglSlash(doc.tanggal_dokumen)}</span>
+                            </div>
+                            <p className="text-[11px] text-[#8A90A2] mt-0.5">
+                              {doc.sisa_hari <= 0
+                                ? 'Lewat Retensi'
+                                : doc.sisa_hari < 9999
+                                  ? `Sisa ${doc.sisa_hari} hari`
+                                  : 'Aktif'}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4">
+                            {isPending ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF7E0] border border-[#FEEFC3] px-2.5 py-0.5 text-[11px] font-semibold text-[#B06000]">
+                                <Clock className="h-3 w-3" /> Sedang Proses Transfer
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#CEEAD6] px-2.5 py-0.5 text-[11px] font-semibold text-[#137333]">
+                                Aktif • Hardcopy
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {/* Footer Modal Proses Transfer */}
+            <div className="px-5 py-3.5 border-t border-[#ECEEF5] bg-[#F8FAFC] space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#1F2333] mb-1">
+                  Catatan Berita Acara (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={catatanTransfer}
+                  onChange={(e) => setCatatanTransfer(e.target.value)}
+                  placeholder="Contoh: Berkas fisik sudah dibundel rapi dalam boks, siap dipindah ke Gudang Inaktif..."
+                  className="w-full rounded-lg border border-[#D5D9E2] bg-white px-3 py-2 text-xs focus:outline-none focus:border-[#3BA4E8]"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-[11px] text-[#6B7185]">
+                  Nomor BST/BA akan dibuat urut otomatis (<span className="font-mono">BST/YYYY/MM/XXXX</span>) dengan status awal <strong>Menunggu Persetujuan</strong>. PDF dapat diunduh setelah disetujui Atasan.
+                </p>
+                <div className="flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsTransferModalOpen(false)}
+                    className="rounded-lg border border-[#D5D9E2] bg-white px-4 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedIds.size === 0 || isSubmitting}
+                    onClick={handleSubmitTransfer}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A93D7] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Membuat Berita Acara...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-3.5 w-3.5" />
+                        Ajukan Transfer ({selectedIds.size} Berkas)
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL VIEW DETAIL BERITA ACARA (DAFTAR DOKUMEN DI DALAM BA)           */}
+      {/* ===================================================================== */}
+      {viewedBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5">
+          <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#ECEEF5] bg-[#F8FBFE]">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-sm font-bold text-[#1E86C8] bg-[#EEF7FD] px-2.5 py-0.5 rounded border border-[#BCE1F9]">
+                    {viewedBatch.nomor_ba}
+                  </span>
+                  {renderBatchStatusBadge(viewedBatch)}
+                </div>
+                <p className="text-xs text-[#6B7185]">
+                  Penyerah: <strong className="text-[#1F2333]">{viewedBatch.penyerah.nama_lengkap}</strong> &bull; Diajukan: {formatTglWaktu(viewedBatch.tanggal_pengajuan)} &bull; {viewedBatch.items.length} berkas ({viewedBatch.total_lembar} lembar)
+                </p>
+                {viewedBatch.disetujui_atasan_oleh && (
+                  <p className="text-xs text-[#137333] font-medium">
+                    Disetujui Atasan: {viewedBatch.disetujui_atasan_oleh}
+                  </p>
+                )}
+                {viewedBatch.catatan && (
+                  <p className="text-xs text-[#4B5163] italic">Catatan: {viewedBatch.catatan}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewBatchNo(null)}
+                className="rounded-lg p-1.5 text-[#6B7185] hover:bg-[#EEF2F6] cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="sticky top-0 bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-4 w-10 text-center">No.</th>
+                    <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
+                    <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
+                    <th className="py-2.5 px-4">Lokasi Asal</th>
+                    <th className="py-2.5 px-4 text-right">Status Berkas</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECEEF5]">
+                  {viewedBatch.items.map((item, idx) => (
+                    <tr key={item.id} className="hover:bg-[#F9FBFE]">
+                      <td className="py-3 px-4 text-center text-[#8A90A2]">{idx + 1}</td>
+                      <td className="py-3 px-4">
+                        <KodeArsip kode={item.dokumen.kode_arsip} className="text-xs" />
+                        <p className="font-semibold text-[#1F2333] mt-0.5">{item.dokumen.judul}</p>
+                        {item.dokumen.nomor_dokumen && (
+                          <p className="text-[11px] text-[#8A90A2]">
+                            No. Dok: <span className="font-mono">{item.dokumen.nomor_dokumen}</span>
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
+                          {item.dokumen.kategori_nama}
+                        </span>
+                        <p className="text-[11px] text-[#8A90A2] mt-0.5">
+                          {item.dokumen.jumlah_halaman} lembar
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 text-[#6B7185]">{item.dari_lokasi}</td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {item.tahap === 'menunggu_atasan' && (
+                          <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 font-semibold text-[#B06000]">
+                            Menunggu Persetujuan
+                          </span>
+                        )}
+                        {item.tahap === 'siap_verifikasi_inaktif' && (
+                          <span className="rounded-full bg-[#EAF5FD] px-2.5 py-0.5 font-semibold text-[#1E86C8]">
+                            Menunggu Penerima
+                          </span>
+                        )}
+                        {item.tahap === 'diterima' && (
+                          <span className="rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333]">
+                            Diterima (Inaktif)
+                          </span>
+                        )}
+                        {item.tahap === 'ditolak' && (
+                          <span className="rounded-full bg-[#FDECEC] px-2.5 py-0.5 font-semibold text-[#D64545]">
+                            Ditolak
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[#ECEEF5] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] text-[#6B7185]">
+                {viewedBatch.status === 'menunggu_persetujuan'
+                  ? 'PDF Berita Acara belum tersedia sebelum disetujui oleh Atasan Arsip Aktif.'
+                  : viewedBatch.status === 'menunggu_penerima'
+                    ? 'Berita Acara sudah disetujui. Bawa fisik berkas beserta BA ke PIC Arsip Inaktif untuk proses Terima Dokumen.'
+                    : 'Berita Acara telah selesai diproses.'}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {viewedBatch.status !== 'menunggu_persetujuan' &&
+                  viewedBatch.status !== 'ditolak' &&
+                  viewedBatch.bukti_pdf_path && (
+                    <a
+                      href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(viewedBatch.bukti_pdf_path)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Unduh Berita Acara (PDF)
+                    </a>
+                  )}
+
+                {viewedBatch.status === 'menunggu_persetujuan' && canApproveAtasan && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectBatchBa(viewedBatch.nomor_ba)
+                        setAlasanTolakBatch('')
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#FAD2CF] bg-[#FFF5F5] px-3 py-2 text-xs font-semibold text-[#D64545] hover:bg-[#FDECEC] cursor-pointer"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Tolak BA
+                    </button>
+                    <button
+                      type="button"
+                      disabled={approvingBa === viewedBatch.nomor_ba}
+                      onClick={() => handleApproveBatchAtasan(viewedBatch.nomor_ba)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2F9E5B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#238148] disabled:opacity-50 cursor-pointer"
+                    >
+                      {approvingBa === viewedBatch.nomor_ba ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                      Setujui BA
+                    </button>
+                  </>
+                )}
+
+                {viewedBatch.status === 'menunggu_penerima' && canReceiveTransfer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewBatchNo(null)
+                      setActiveTab('terima')
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2F9E5B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#238148] cursor-pointer"
+                  >
+                    <Scan className="h-3.5 w-3.5" />
+                    Proses Terima Dokumen
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setViewBatchNo(null)}
+                  className="rounded-lg border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tolak Batch oleh Atasan Aktif */}
+      {rejectBatchBa && (
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-[#ECEEF5] space-y-4">
+            <h3 className="text-base font-bold text-[#D64545]">Tolak Berita Acara Transfer</h3>
+            <p className="text-xs text-[#4B5163]">
+              Seluruh dokumen dalam Berita Acara <strong className="font-mono">{rejectBatchBa}</strong> akan tetap berstatus Aktif di unit pengolah.
+            </p>
+            <textarea
+              rows={3}
+              value={alasanTolakBatch}
+              onChange={(e) => setAlasanTolakBatch(e.target.value)}
+              placeholder="Tuliskan alasan penolakan (wajib)..."
+              className="w-full rounded-lg border border-[#D5D9E2] p-2.5 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectBatchBa(null)}
+                className="px-3.5 py-2 text-xs rounded-lg border border-[#D5D9E2] cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={handleSubmitTransfer}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-5 py-2 text-sm font-semibold text-white hover:bg-[#2A93D7] disabled:opacity-50"
+                disabled={isRejectingBatch || !alasanTolakBatch.trim()}
+                onClick={handleRejectBatchAtasan}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#D64545] text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
               >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Menerbitkan Berita Acara...
-                  </>
-                ) : (
-                  <>
-                    <Send className="h-4 w-4" />
-                    Kirim &amp; Terbitkan BA
-                  </>
-                )}
+                {isRejectingBatch && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Konfirmasi Tolak
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Terima Fisik (PIC Inaktif) */}
+      {acceptItem && (
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-[#ECEEF5] space-y-4">
+            <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-3">
+              <h3 className="text-base font-bold text-[#1F2333] flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#2F9E5B]" /> Konfirmasi Penerimaan Fisik
+              </h3>
+              <button type="button" onClick={() => setAcceptItem(null)}>
+                &times;
+              </button>
+            </div>
+            <div className="rounded-xl bg-[#F7F8FC] border border-[#ECEEF5] p-3 text-xs space-y-1">
+              <p>
+                <strong>Kode Arsip (Ter-scan):</strong>{' '}
+                <span className="font-mono text-[#137333] font-bold">{acceptItem.dokumen.kode_arsip}</span>
+              </p>
+              <p>
+                <strong>Judul:</strong> {acceptItem.dokumen.judul}
+              </p>
+              <p>
+                <strong>No. BA/BST:</strong> <span className="font-mono">{acceptItem.nomor_ba}</span>
+              </p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F2333] mb-1">
+                Nama Penerima (PIC Inaktif)
+              </label>
+              <input
+                type="text"
+                value={tandaTanganNama}
+                onChange={(e) => setTandaTanganNama(e.target.value)}
+                className="w-full rounded-lg border border-[#D5D9E2] px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#ECEEF5]">
+              <button
+                type="button"
+                onClick={() => setAcceptItem(null)}
+                className="px-3.5 py-2 text-xs rounded-lg border border-[#D5D9E2] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isAccepting}
+                onClick={handleConfirmTerima}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#2F9E5B] text-white hover:bg-[#238148] disabled:opacity-50 cursor-pointer"
+              >
+                {isAccepting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Terima &amp; Pindahkan ke Inaktif
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tolak Fisik (PIC Inaktif) */}
+      {rejectItem && (
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-[#ECEEF5] space-y-4">
+            <h3 className="text-base font-bold text-[#D64545]">Tolak Penerimaan Fisik</h3>
+            <p className="text-xs text-[#4B5163]">
+              Berkas <strong>{rejectItem.dokumen.kode_arsip}</strong> akan tetap berstatus Aktif di unit pengolah.
+            </p>
+            <textarea
+              rows={3}
+              value={alasanTolak}
+              onChange={(e) => setAlasanTolak(e.target.value)}
+              placeholder="Tuliskan alasan penolakan fisik (wajib)..."
+              className="w-full rounded-lg border border-[#D5D9E2] p-2.5 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectItem(null)}
+                className="px-3.5 py-2 text-xs rounded-lg border border-[#D5D9E2] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isRejecting || !alasanTolak.trim()}
+                onClick={handleConfirmTolak}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#D64545] text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
+              >
+                {isRejecting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Tolak Berkas
               </button>
             </div>
           </div>
