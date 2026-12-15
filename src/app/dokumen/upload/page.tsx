@@ -104,9 +104,21 @@ export default function UploadDokumenPage() {
   const [deskripsi, setDeskripsi] = useState('')
   const [selectedLokasi, setSelectedLokasi] = useState<LokasiCascadeValue | null>(null)
   const [selectedBoks, setSelectedBoks] = useState<PilihanBoksValue | null>(null)
+  const [preselectedRakId, setPreselectedRakId] = useState<string>('')
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const rakId = params.get('rak_id')
+    if (rakId) {
+      setPreselectedRakId(rakId)
+      setJenisDokumen('hardcopy')
+    }
+  }, [])
 
   // Berkas
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [isDraggingMain, setIsDraggingMain] = useState(false)
   const [capturedPhotos, setCapturedPhotos] = useState<string[]>([])
   const [isOcrReading, setIsOcrReading] = useState(false)
   const [lampiranFiles, setLampiranFiles] = useState<File[]>([])
@@ -1387,7 +1399,7 @@ export default function UploadDokumenPage() {
 
                 <LokasiCascadeSelect
                   excludeInaktif
-                  valueRakId={selectedLokasi?.rakId || ''}
+                  valueRakId={selectedLokasi?.rakId || preselectedRakId}
                   onChange={(val) => {
                     setSelectedLokasi(val)
                     if (!val) setSelectedBoks(null)
@@ -1483,46 +1495,94 @@ export default function UploadDokumenPage() {
                   </div>
                 </div>
               ) : (
-                <div
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    const files = e.dataTransfer.files
-                    if (files.length > 1) {
-                      setPeringatanBerkas(
-                        `Maksimal 1 berkas utama per dokumen. ${files.length} berkas yang Anda masukkan tidak diproses. Masukkan satu PDF saja; berkas pendukung diunggah di bagian Lampiran.`
-                      )
-                      return
-                    }
-                    if (files[0]) processMainFile(files[0])
-                  }}
-                  className="border-2 border-dashed border-[#BAE6FD] hover:border-[#0284C7] rounded-xl p-5 text-center bg-[#F0F9FF]/40 hover:bg-[#F0F9FF] transition-all"
-                >
-                  <input
-                    type="file"
-                    id="main-file"
-                    accept=".pdf,application/pdf"
-                    onChange={handleMainFileChange}
-                    className="hidden"
-                  />
-                  <label htmlFor="main-file" className="cursor-pointer block">
-                    <div className="w-12 h-12 mx-auto mb-2 rounded-xl bg-[#E0F2FE] text-[#0284C7] flex items-center justify-center shadow-2xs">
-                      <UploadCloud className="w-6 h-6" />
-                    </div>
-                    {selectedFile ? (
-                      <div className="text-xs font-mono">
-                        <span className="font-bold text-[#0369A1]">{selectedFile.name}</span>
-                        <span className="text-[#64748B] block mt-0.5">
-                          ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB) — Klik untuk mengganti berkas
+                <div className="rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden">
+                  <div className="p-4">
+                    <div
+                      onDragEnter={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setIsDraggingMain(true)
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setIsDraggingMain(false)
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setIsDraggingMain(false)
+                        const files = e.dataTransfer.files
+                        if (files.length > 1) {
+                          setPeringatanBerkas(
+                            `Maksimal 1 berkas utama per dokumen. ${files.length} berkas yang Anda masukkan tidak diproses. Masukkan satu PDF saja; berkas pendukung diunggah di bagian Lampiran.`
+                          )
+                          return
+                        }
+                        if (files[0]) processMainFile(files[0])
+                      }}
+                      className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center transition-colors duration-200 ${
+                        isDraggingMain
+                          ? 'border-[#0284C7] bg-[#F0F9FF]'
+                          : 'border-[#CBD7E3] bg-[#FAFBFD] hover:border-[#3BA4E8]/70 hover:bg-[#F0F9FF]/40'
+                      }`}
+                    >
+                      <input
+                        type="file"
+                        id="main-file"
+                        accept=".pdf,application/pdf"
+                        onChange={handleMainFileChange}
+                        className="hidden"
+                      />
+                      <label htmlFor="main-file" className="cursor-pointer flex flex-col items-center">
+                        <div className="w-12 h-12 mb-3 flex items-center justify-center rounded-full bg-[#EAF5FD] text-[#0284C7]">
+                          <UploadCloud className="w-6 h-6" />
+                        </div>
+                        <p className="text-sm font-semibold text-[#1F2333]">
+                          Pilih Berkas PDF atau seret file ke area ini
+                        </p>
+                        <p className="text-[11px] text-[#64748B] mt-1 max-w-md">
+                          Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Buka Kamera Scan Dokumen di kanan atas
+                        </p>
+                        <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-4 py-1.5 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F8FAFC]">
+                          {selectedFile ? 'Ganti Berkas PDF' : 'Pilih Berkas PDF'}
                         </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {selectedFile && (
+                    <div className="border-t border-[#ECEEF5] bg-[#F8FAFC]/80 px-4 py-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-[#E0F2FE] text-[11px] font-bold text-[#0284C7]">
+                          PDF
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#1F2333] truncate">{selectedFile.name}</p>
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#64748B] mt-0.5">
+                            <span className="font-mono">{(selectedFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+                            <span>&bull;</span>
+                            <span className="font-semibold text-[#137333]">Siap diunggah</span>
+                          </div>
+                        </div>
                       </div>
-                    ) : (
-                      <div className="text-xs font-mono text-[#64748B]">
-                        <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF</span> atau seret file ke area ini
-                        <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Buka Kamera Scan Dokumen di kanan atas</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFile(null)}
+                          title="Hapus berkas terpilih"
+                          className="rounded-full p-1.5 text-[#64748B] hover:bg-[#FDECEC] hover:text-[#D64545] transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                    )}
-                  </label>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
