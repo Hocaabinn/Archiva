@@ -36,43 +36,16 @@ import {
   FileStack,
   AlarmClock,
   ArrowRight,
+  Camera,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { skorPencarian, SKOR } from '@/lib/pencarian-kode-arsip'
+import { DOC_SELECT, mapDocRow, type DocRow, type LokasiNode } from '@/lib/dokumen-register'
 
 // ============================================================
 // TIPE & DATA
 // ============================================================
-interface DocRow {
-  id: string
-  kode_arsip: string
-  kode_sig: string
-  nomor_dokumen: string
-  nomor_ppl?: string
-  judul: string
-  kategori_id: string
-  kategori: string
-  deskripsi: string
-  status: DokumenStatus
-  lokasi_saat_ini: string
-  pemegang_saat_ini?: string
-  pemegang_nama?: string
-  pemilik_nama?: string
-  boks_nomor?: string
-  isHardcopy: boolean
-  tanggal_dokumen: string // yyyy-mm-dd
-  tanggal_kadaluarsa: string | null // yyyy-mm-dd
-  created_at: string // ISO timestamp waktu upload
-  file_size: number | null
-  file_path: string
-  bucket: string
-  pemilik_id: string
-  unit_id?: string
-  jumlah_halaman?: number
-  alasan_penolakan?: string
-}
-
 interface Kategori {
   id: string
   nama: string
@@ -148,18 +121,6 @@ const roleHeaderConfig: Record<
   },
 }
 
-const DOC_SELECT = `
-  id, kode_arsip, nomor_dokumen, nomor_ppl, judul, deskripsi, status, kategori_id,
-  file_path, bucket, ukuran_file, jumlah_halaman, lokasi_saat_ini, tanggal_dokumen,
-  tanggal_kadaluarsa, tanggal_masuk, created_at, disetujui_oleh, pemilik_id, pemegang_saat_ini, boks_id, unit_id, alasan_penolakan,
-  kategori_dokumen ( id, nama, kode ),
-  unit_organisasi:unit_id ( id, nama, kode_perusahaan ),
-  boks:boks_id ( id, nomor_boks, status, rak_id ),
-  dokumen_boks ( urutan, jumlah_lembar, boks:boks_id ( nomor_boks, rak_id ) ),
-  pemegang:profiles!dokumen_pemegang_saat_ini_fkey ( id, nama_lengkap, email ),
-  pemilik:profiles!dokumen_pemilik_id_fkey ( id, nama_lengkap, email )
-`
-
 // ============================================================
 // HELPER
 // ============================================================
@@ -199,82 +160,6 @@ function sisaHari(iso: string | null) {
   if (!iso) return null
   const diff = new Date(iso).getTime() - Date.now()
   return Math.max(0, Math.ceil(diff / 86_400_000))
-}
-
-type LokasiNode = {
-  id: string
-  nama: string
-  tingkat: string
-  parent_id: string | null
-  tingkatan_rak?: string | null
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapRow(d: any, lokasiMap?: Map<string, LokasiNode>): DocRow {
-  let boksDisplay: string | undefined = undefined
-  let resolvedLokasiId: string | undefined = undefined
-  if (Array.isArray(d.dokumen_boks) && d.dokumen_boks.length > 0) {
-    const sorted = [...d.dokumen_boks].sort((a, b) => (a.urutan || 1) - (b.urutan || 1))
-    const boksNomorList = sorted.map((item: any) => item.boks?.nomor_boks).filter(Boolean)
-    if (boksNomorList.length > 0) {
-      boksDisplay = boksNomorList.join(', ')
-    }
-    resolvedLokasiId = sorted.find((item: any) => item.boks?.rak_id)?.boks?.rak_id
-  }
-  if (!boksDisplay) {
-    boksDisplay = (d.boks as any)?.nomor_boks || undefined
-  }
-  if (!resolvedLokasiId) {
-    resolvedLokasiId = (d.boks as any)?.rak_id || undefined
-  }
-
-  let resolvedLokasiText = typeof d.lokasi_saat_ini === 'string' && d.lokasi_saat_ini.trim()
-    ? d.lokasi_saat_ini.replace(/\s*>\s*/g, ' → ')
-    : '-'
-
-  if (resolvedLokasiId && lokasiMap && lokasiMap.has(resolvedLokasiId)) {
-    const rak = lokasiMap.get(resolvedLokasiId)!
-    const ruangan = rak.parent_id ? lokasiMap.get(rak.parent_id) : undefined
-    const gedung = ruangan?.parent_id ? lokasiMap.get(ruangan.parent_id) : undefined
-    const rakLabel = rak.tingkatan_rak ? `${rak.nama} (${rak.tingkatan_rak})` : rak.nama
-    const parts = [gedung?.nama, ruangan?.nama, rakLabel].filter(Boolean)
-    if (parts.length > 0) {
-      resolvedLokasiText = parts.join(' → ')
-    }
-  }
-
-  const sigParts = typeof d.kode_arsip === 'string' ? d.kode_arsip.split('_') : []
-  const extractedSig = sigParts.length >= 2 && /^\d{4}$/.test(sigParts[1]) ? sigParts[1] : ''
-  const kodeSig = extractedSig || (d.unit_organisasi as any)?.kode_perusahaan || '2000'
-
-  return {
-    id: d.id,
-    kode_arsip: d.kode_arsip,
-    kode_sig: kodeSig,
-    nomor_dokumen: d.nomor_dokumen || '',
-    nomor_ppl: d.nomor_ppl || '',
-    judul: d.judul,
-    kategori_id: d.kategori_id || '',
-    kategori: d.kategori_dokumen?.nama || 'Umum',
-    deskripsi: d.deskripsi || '',
-    status: d.status,
-    lokasi_saat_ini: resolvedLokasiText,
-    pemegang_saat_ini: d.pemegang_saat_ini || d.pemilik_id,
-    pemegang_nama: (d.pemegang as any)?.nama_lengkap || (d.pemegang as any)?.email || (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Unit',
-    pemilik_nama: (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Arsip Aktif',
-    boks_nomor: boksDisplay,
-    isHardcopy: Boolean(d.disetujui_oleh),
-    tanggal_dokumen: d.tanggal_dokumen || '',
-    tanggal_kadaluarsa: d.tanggal_kadaluarsa || null,
-    created_at: d.created_at || d.tanggal_masuk || '',
-    file_size: d.ukuran_file ?? d.file_size ?? null,
-    file_path: d.file_path || '',
-    bucket: d.bucket || 'arsip-aktif',
-    pemilik_id: d.pemilik_id,
-    unit_id: d.unit_id || '',
-    jumlah_halaman: d.jumlah_halaman || 1,
-    alasan_penolakan: d.alasan_penolakan || '',
-  }
 }
 
 const emptyForm = (kategoriId = ''): FormState => ({
@@ -469,7 +354,7 @@ function DaftarDokumenContent() {
     rawLok.forEach((l) => {
       if (l?.id) lokasiMap.set(l.id, l)
     })
-    const rows = (data || []).map((row) => mapRow(row, lokasiMap))
+    const rows = (data || []).map((row) => mapDocRow(row, lokasiMap))
     setDocuments(rows)
 
     // Load persetujuan_hapus logs untuk audit & hak hapus Superadmin
@@ -1284,13 +1169,22 @@ function DaftarDokumenContent() {
               </button>
             )}
             {canUpload && (
-              <Link
-                href="/dokumen/upload"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
-              >
-                <UploadCloud className="h-3.5 w-3.5" />
-                <span>Upload Dokumen</span>
-              </Link>
+              <>
+                <Link
+                  href="/dokumen/upload?mode=foto"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3.5 text-xs font-semibold text-[#0369A1] shadow-2xs transition-all hover:bg-[#F0F9FF] active:scale-[0.98]"
+                >
+                  <Camera className="h-3.5 w-3.5 text-[#0284C7]" />
+                  <span>Scan / Foto Dokumen</span>
+                </Link>
+                <Link
+                  href="/dokumen/upload"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>Upload Dokumen</span>
+                </Link>
+              </>
             )}
           </div>
         </div>

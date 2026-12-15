@@ -1,12 +1,20 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
 import { playNotifSound } from '@/lib/notif-sound'
 import { type ExtractedDocMetadata } from '@/lib/extract-doc-metadata'
-import { bacaPdfDanOcrDiBrowser } from '@/lib/baca-pdf-browser'
+import { bacaPdfDanOcrDiBrowser, buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
+import { CamScannerView, type HasilOcrKamera } from '@/components/serah-terima/camscanner-view'
+import {
+  CameraCapabilitiesInfo,
+  applyCameraEnhancements,
+  getFallbackCameraConstraints,
+  getOptimalCameraConstraints,
+} from '@/lib/camscanner'
 import {
   ArrowLeft,
   FileText,
@@ -95,6 +103,8 @@ export default function UploadDokumenPage() {
 
   // Berkas
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [capturedPhotos, setCapturedPhotos] = useState<string[]>([])
+  const [isOcrReading, setIsOcrReading] = useState(false)
   const [lampiranFiles, setLampiranFiles] = useState<File[]>([])
 
   // State Submisi & Notifikasi
@@ -102,17 +112,32 @@ export default function UploadDokumenPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
-  // Scanner Modal State
+  // Scanner & CamScanner Fullscreen State
   const [isScanning, setIsScanning] = useState(false)
+  const [cameraMode, setCameraMode] = useState<'qr' | 'foto'>('qr')
+  const cameraModeRef = useRef<'qr' | 'foto'>('qr')
+  const [vvBox, setVvBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null)
+  const [cameraCapabilities, setCameraCapabilities] = useState<CameraCapabilitiesInfo>({
+    hasTorch: false,
+    hasFocusMode: false,
+    maxZoom: null,
+    minZoom: null,
+  })
   const [cameraError, setCameraError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const stopQrLoopRef = useRef<(() => void) | null>(null)
+  const autoOpenedFotoRef = useRef(false)
   const utamaPathRef = useRef<string | null>(null)
   const bacaKeRef = useRef(0)
   const [formKey, setFormKey] = useState(0)
   const [peringatanBerkas, setPeringatanBerkas] = useState('')
   const [peringatanLampiran, setPeringatanLampiran] = useState('')
+
+  const switchCameraMode = (mode: 'qr' | 'foto') => {
+    cameraModeRef.current = mode
+    setCameraMode(mode)
+  }
 
   // Hitung Token Kode Arsip Otomatis (R.03)
   const tahunDokumen = tahunDokumenInput.trim()
@@ -187,22 +212,110 @@ export default function UploadDokumenPage() {
     }
   }, [])
 
-  // Camera Scanner Handler (MediaDevices getUserMedia + BarcodeDetector / jsQR)
-  const startCamera = async () => {
+  // Pastikan stream tetap terpasang ke elemen <video> saat berganti mode QR <-> CamScanner
+  useEffect(() => {
+    if (!isScanning || !streamRef.current || !videoRef.current) return
+    if (videoRef.current.srcObject !== streamRef.current) {
+      videoRef.current.srcObject = streamRef.current
+      videoRef.current.play().catch(() => {})
+    }
+  }, [isScanning, cameraMode])
+
+  // Sinkronkan visualViewport saat kamera fullscreen aktif (kompatibel iOS Safari/Chrome & Android)
+  useEffect(() => {
+    if (!isScanning) {
+      setVvBox(null)
+      return
+    }
+    const html = document.documentElement
+    const body = document.body
+    const prevBodyOverflow = body.style.overflow
+    const prevHtmlOverscroll = html.style.overscrollBehavior
+    const prevBodyOverscroll = body.style.overscrollBehavior
+    const prevHtmlBg = html.style.backgroundColor
+
+    body.style.overflow = 'hidden'
+    html.style.overscrollBehavior = 'none'
+    body.style.overscrollBehavior = 'none'
+    html.style.backgroundColor = '#020617'
+
+    const syncVisualViewport = () => {
+      const vv = window.visualViewport
+      if (vv) {
+        setVvBox({
+          top: Math.round(vv.offsetTop),
+          left: Math.round(vv.offsetLeft),
+          width: Math.round(vv.width),
+          height: Math.round(vv.height),
+        })
+      } else {
+        setVvBox({
+          top: 0,
+          left: 0,
+          width: window.innerWidth,
+          height: window.innerHeight,
+        })
+      }
+    }
+    syncVisualViewport()
+
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', syncVisualViewport)
+    vv?.addEventListener('scroll', syncVisualViewport)
+    window.addEventListener('resize', syncVisualViewport)
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopCamera()
+    }
+    const blockMultiTouchPageZoom = (e: TouchEvent) => {
+      if (e.touches.length > 1) e.preventDefault()
+    }
+    const blockWebkitGesture = (e: Event) => {
+      e.preventDefault()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('touchmove', blockMultiTouchPageZoom, { passive: false })
+    document.addEventListener('gesturestart', blockWebkitGesture, { passive: false })
+    document.addEventListener('gesturechange', blockWebkitGesture, { passive: false })
+    document.addEventListener('gestureend', blockWebkitGesture, { passive: false })
+
+    return () => {
+      body.style.overflow = prevBodyOverflow
+      html.style.overscrollBehavior = prevHtmlOverscroll
+      body.style.overscrollBehavior = prevBodyOverscroll
+      html.style.backgroundColor = prevHtmlBg
+      vv?.removeEventListener('resize', syncVisualViewport)
+      vv?.removeEventListener('scroll', syncVisualViewport)
+      window.removeEventListener('resize', syncVisualViewport)
+      window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('touchmove', blockMultiTouchPageZoom)
+      document.removeEventListener('gesturestart', blockWebkitGesture)
+      document.removeEventListener('gesturechange', blockWebkitGesture)
+      document.removeEventListener('gestureend', blockWebkitGesture)
+    }
+  }, [isScanning])
+
+  // Camera Scanner & CamScanner Handler (MediaDevices getUserMedia + BarcodeDetector / jsQR)
+  const startCamera = async (initialMode: 'qr' | 'foto' = 'qr') => {
     stopQrLoopRef.current?.()
     stopQrLoopRef.current = null
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
       streamRef.current = null
     }
+    switchCameraMode(initialMode)
     setIsScanning(true)
     setCameraError(null)
 
     try {
       const stream = await openCameraStream([
-        { audio: false, video: { facingMode: { ideal: 'environment' } } },
+        getOptimalCameraConstraints(),
+        getFallbackCameraConstraints(),
       ])
       streamRef.current = stream
+      const caps = await applyCameraEnhancements(stream)
+      setCameraCapabilities(caps)
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream
@@ -212,6 +325,7 @@ export default function UploadDokumenPage() {
       stopQrLoopRef.current = startQrDetectionLoop({
         videoRef,
         streamRef,
+        isPaused: () => cameraModeRef.current !== 'qr',
         onDetected: (rawValue) => {
           const val = rawValue.trim()
           const sigMatch = val.match(/^(\d{4})_(\d{4})_(\d{10})_(\d{10})$/)
@@ -236,8 +350,73 @@ export default function UploadDokumenPage() {
       })
     } catch (err: unknown) {
       console.error('Camera error:', err)
+      stopCamera()
       const msg = err instanceof Error ? err.message : 'Gagal mengakses kamera perangkat.'
       setCameraError(msg)
+    }
+  }
+
+  // Buka kamera otomatis jika datang dari tombol "Scan / Foto Dokumen" (/dokumen/upload?mode=foto)
+  useEffect(() => {
+    if (loadingInitial || autoOpenedFotoRef.current) return
+    if (currentUserRole && currentUserRole !== 'pic_aktif') return
+    const mode = new URLSearchParams(window.location.search).get('mode')
+    if (mode === 'foto') {
+      autoOpenedFotoRef.current = true
+      startCamera('foto')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingInitial, currentUserRole])
+
+  // Terima hasil scan kamera (CamScanner) & isi metadata otomatis lewat OCR
+  const handleConfirmCamScanner = async ({
+    dataUrl,
+    ocr,
+  }: {
+    dataUrl: string
+    ocr: Promise<HasilOcrKamera>
+  }) => {
+    setSelectedFile(null)
+    utamaPathRef.current = null
+    setErrorMsg(null)
+    setPeringatanBerkas('')
+    setCapturedPhotos((prev) => {
+      const next = [...prev, dataUrl]
+      setJumlahHalaman(next.length)
+      return next
+    })
+    setIsOcrReading(true)
+    setAutoDetectStatus('reading')
+
+    try {
+      const { metadata } = await ocr
+      if (metadata.judul && !judul) setJudul(metadata.judul)
+      if (metadata.nomorPpl && !nomorPpl) {
+        setIsNonPayment(false)
+        setNomorPpl(metadata.nomorPpl)
+      }
+      if (metadata.docVoucher && !docVoucherInput) {
+        setDocVoucherInput(metadata.docVoucher)
+      }
+      if (metadata.tanggalDokumen) {
+        setTanggalDokumen(metadata.tanggalDokumen)
+        setTahunDokumenInput(metadata.tanggalDokumen.slice(0, 4))
+      } else if (metadata.tahun && !tahunDokumenInput) {
+        setTahunDokumenInput(metadata.tahun)
+      }
+      if (metadata.kodePerusahaan) {
+        setKodePerusahaanBerkas(metadata.kodePerusahaan)
+      }
+      if (metadata.nomorPpl || metadata.docVoucher) {
+        setAutoDetectStatus('found')
+      } else {
+        setAutoDetectStatus('not_found')
+      }
+    } catch (err) {
+      console.warn('OCR kamera gagal membaca teks:', err)
+      setAutoDetectStatus('not_found')
+    } finally {
+      setIsOcrReading(false)
     }
   }
 
@@ -293,6 +472,8 @@ export default function UploadDokumenPage() {
     setPenandatangan('')
     setDeskripsi('')
     setSelectedFile(null)
+    setCapturedPhotos([])
+    setIsOcrReading(false)
     setLampiranFiles([])
     setSelectedLokasi(null)
     setErrorMsg(null)
@@ -325,6 +506,7 @@ export default function UploadDokumenPage() {
     }
     setAutoDetectStatus('idle')
     setKodePerusahaanBerkas('')
+    setCapturedPhotos([])
     setSelectedFile(file)
     utamaPathRef.current = null
     setErrorMsg(null)
@@ -443,8 +625,8 @@ export default function UploadDokumenPage() {
       setErrorMsg('Pilih kategori dokumen master.')
       return
     }
-    if (!selectedFile) {
-      setErrorMsg('Berkas utama dokumen wajib diunggah (format PDF).')
+    if (!selectedFile && capturedPhotos.length === 0) {
+      setErrorMsg('Berkas utama dokumen wajib diunggah (PDF) atau dipindai via kamera (Scan / Foto Dokumen).')
       return
     }
     if (!jumlahHalaman || Number(jumlahHalaman) <= 0) {
@@ -475,18 +657,30 @@ export default function UploadDokumenPage() {
     setSuccessMsg(null)
 
     try {
-      // Jika pengguna tidak mengisi deskripsi secara manual, buatkan otomatis dari berkas dan form saat didaftarkan
-      const finalDeskripsi = deskripsi.trim() || generateAutoDeskripsi(selectedFile, judul, kategoriId, nomorPpl) || 'Dokumen arsip resmi instansi PT Semen Indonesia Group (SIG).'
+      let finalUtamaPath = utamaPathRef.current
+      let deskripsiFile = selectedFile
 
-      if (!utamaPathRef.current) {
+      if (!selectedFile && capturedPhotos.length > 0) {
+        const namaPdfKamera = `scan_dokumen_${(nomorPpl.trim() || nomorDokumenNonPayment.trim() || 'arsip').replace(/[^a-zA-Z0-9_-]/g, '')}_${Date.now()}.pdf`
+        const pdfFile = await buatPdfDariGambarKamera(capturedPhotos, namaPdfKamera)
+        deskripsiFile = pdfFile
+        const [uploadedPath] = await unggahLangsung([{ jenis: 'utama', file: pdfFile }])
+        finalUtamaPath = uploadedPath
+      }
+
+      if (!finalUtamaPath) {
         throw new Error('Berkas utama belum berhasil diunggah ke penyimpanan. Pilih ulang berkas utama.')
       }
+
+      // Jika pengguna tidak mengisi deskripsi secara manual, buatkan otomatis dari berkas dan form saat didaftarkan
+      const finalDeskripsi = deskripsi.trim() || generateAutoDeskripsi(deskripsiFile, judul, kategoriId, nomorPpl) || 'Dokumen arsip resmi instansi PT Semen Indonesia Group (SIG).'
+
       const lampiranPaths = lampiranFiles.length
         ? await unggahLangsung(lampiranFiles.map((file) => ({ jenis: 'lampiran' as const, file })))
         : []
 
       const formData = new FormData()
-      formData.append('utama_path', utamaPathRef.current)
+      formData.append('utama_path', finalUtamaPath)
       formData.append('judul', judul.trim())
       formData.append('kategori_id', kategoriId)
       formData.append('tanggal_dokumen', tanggalDokumen)
@@ -626,49 +820,103 @@ export default function UploadDokumenPage() {
           </div>
         )}
 
-        {/* Modal Scanner Kamera */}
-        {isScanning && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-            <div className="bg-white border border-[#BAE6FD] rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between border-b border-[#E0F2FE] pb-3">
-                <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#0369A1]">
-                  <Camera className="w-4 h-4 text-[#0284C7]" />
-                  <span>PEMINDAI BARCODE / QR NO. PAYMENT</span>
+        {/* Tampilan Kamera Full-Screen (Scan QR & Foto Dokumen CamScanner) */}
+        {isScanning &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              style={
+                vvBox
+                  ? {
+                      position: 'fixed',
+                      top: `${vvBox.top}px`,
+                      left: `${vvBox.left}px`,
+                      width: `${vvBox.width}px`,
+                      height: `${vvBox.height}px`,
+                    }
+                  : {
+                      position: 'fixed',
+                      inset: 0,
+                      width: '100vw',
+                      height: '100dvh',
+                    }
+              }
+              className="z-[9999] flex flex-col bg-black text-white touch-none overscroll-none select-none overflow-hidden"
+            >
+              <div className="relative z-40 flex items-center justify-between gap-2 bg-[#020617]/95 border-b border-white/15 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shrink-0">
+                <div className="grid flex-1 max-w-xl grid-cols-2 gap-1.5 rounded-xl bg-white/10 p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => switchCameraMode('foto')}
+                    className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${
+                      cameraMode === 'foto'
+                        ? 'bg-white text-[#0284C7] shadow-xs'
+                        : 'text-white/80 hover:text-white'
+                    }`}
+                  >
+                    <Camera className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                    <span className="whitespace-nowrap">
+                      Foto Dokumen<span className="hidden sm:inline"> (CamScanner)</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchCameraMode('qr')}
+                    className={`flex min-h-[38px] touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-semibold transition-all cursor-pointer ${
+                      cameraMode === 'qr'
+                        ? 'bg-white text-[#1E3A5F] shadow-xs'
+                        : 'text-white/80 hover:text-white'
+                    }`}
+                  >
+                    <QrCode className="h-4 w-4 text-[#38BDF8] shrink-0" />
+                    <span className="whitespace-nowrap">Scan QR</span>
+                  </button>
                 </div>
+
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition-colors"
+                  aria-label="Tutup Kamera"
+                  className="flex min-h-[38px] touch-manipulation items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-[#D64545] hover:border-[#D64545] transition-colors cursor-pointer shrink-0"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="h-4 w-4" />
+                  <span className="hidden sm:inline">Tutup</span>
                 </button>
               </div>
 
-              {cameraError ? (
-                <div className="p-3 border border-red-200 bg-red-50 text-red-800 text-xs font-mono rounded-lg">
-                  {cameraError}
-                </div>
-              ) : (
-                <div className="relative aspect-video bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center">
-                  <video ref={videoRef} className="w-full h-full object-cover" autoPlay playsInline muted />
-                  <div className="absolute inset-8 border-2 border-dashed border-[#38BDF8] pointer-events-none flex items-center justify-center rounded-lg">
-                    <span className="text-[10px] font-mono bg-black/70 text-white px-2.5 py-1 rounded">
-                      Arahkan kamera ke Barcode / QR
+              {cameraMode === 'qr' ? (
+                <div className="relative flex-1 min-h-0 overflow-hidden bg-black">
+                  <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="h-56 w-56 sm:h-64 sm:w-64 animate-pulse rounded-2xl border-2 border-dashed border-[#38BDF8] bg-white/5 transition-all" />
+                  </div>
+                  <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-0 right-0 text-center px-3">
+                    <span className="inline-block rounded-lg bg-black/75 px-3.5 py-1.5 text-xs font-mono text-white">
+                      Mode QR/Barcode: Arahkan kamera ke barcode / QR No. Payment
                     </span>
                   </div>
                 </div>
+              ) : (
+                <CamScannerView
+                  videoRef={videoRef}
+                  streamRef={streamRef}
+                  capabilities={cameraCapabilities}
+                  isOcrReading={isOcrReading}
+                  capturedCount={capturedPhotos.length}
+                  isFullscreen
+                  onFinishCapture={stopCamera}
+                  onRefreshCamera={() => startCamera('foto')}
+                  onConfirmScan={handleConfirmCamScanner}
+                />
               )}
+            </div>,
+            document.body
+          )}
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={stopCamera}
-                  className="px-4 py-2 border border-[#CBD7E3] rounded-lg text-xs font-mono font-semibold text-[#334155] hover:bg-[#F8FAFC] transition-colors"
-                >
-                  Tutup Pemindai
-                </button>
-              </div>
-            </div>
+        {cameraError && (
+          <div className="p-3.5 border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] text-xs font-mono rounded-xl flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
+            <span>Tidak dapat mengakses kamera: {cameraError}</span>
           </div>
         )}
 
@@ -782,11 +1030,20 @@ export default function UploadDokumenPage() {
                 </h1>
               </div>
 
-              {/* Tombol Scan QR di sebelah judul formulir */}
-              <div className="flex items-center gap-2">
+              {/* Tombol Scan/Foto & Scan QR di sebelah judul formulir */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={startCamera}
+                  onClick={() => startCamera('foto')}
+                  title="Pindai / foto berkas fisik langsung dengan kamera (CamScanner + OCR)"
+                  className="inline-flex items-center gap-1.5 border border-[#0284C7] bg-[#0284C7] hover:bg-[#0369A1] px-3.5 h-9 rounded-lg text-xs font-semibold text-white transition-colors shadow-2xs cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>Scan / Foto Dokumen</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCamera('qr')}
                   title="Scan Barcode / QR dari Kamera untuk nomor payment"
                   className="inline-flex items-center gap-1.5 border border-[#BAE6FD] bg-white hover:bg-[#F0F9FF] px-3.5 h-9 rounded-lg text-xs font-semibold text-[#0369A1] transition-colors shadow-2xs cursor-pointer"
                 >
@@ -1049,52 +1306,117 @@ export default function UploadDokumenPage() {
               </div>
             </div>
 
-            {/* UNGGAH BERKAS UTAMA (PDF) */}
-            <div className="space-y-2 pt-2 border-t border-[#E0F2FE]">
-              <label className="block font-bold text-[#0F172A]">
-                BERKAS UTAMA DOKUMEN (PDF) <span className="text-red-500">*</span>
-              </label>
-              <div
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  const files = e.dataTransfer.files
-                  if (files.length > 1) {
-                    setPeringatanBerkas(
-                      `Maksimal 1 berkas utama per dokumen. ${files.length} berkas yang Anda masukkan tidak diproses. Masukkan satu PDF saja; berkas pendukung diunggah di bagian Lampiran.`
-                    )
-                    return
-                  }
-                  if (files[0]) processMainFile(files[0])
-                }}
-                className="border-2 border-dashed border-[#BAE6FD] hover:border-[#0284C7] rounded-xl p-5 text-center bg-[#F0F9FF]/40 hover:bg-[#F0F9FF] transition-all"
-              >
-                <input
-                  type="file"
-                  id="main-file"
-                  accept=".pdf,application/pdf"
-                  onChange={handleMainFileChange}
-                  className="hidden"
-                />
-                <label htmlFor="main-file" className="cursor-pointer block">
-                  <div className="w-12 h-12 mx-auto mb-2 rounded-xl bg-[#E0F2FE] text-[#0284C7] flex items-center justify-center shadow-2xs">
-                    <UploadCloud className="w-6 h-6" />
-                  </div>
-                  {selectedFile ? (
+            {/* UNGGAH BERKAS UTAMA (PDF) ATAU HASIL SCAN / FOTO KAMERA */}
+            <div className="space-y-2.5 pt-2 border-t border-[#E0F2FE]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label className="block font-bold text-[#0F172A]">
+                  BERKAS UTAMA DOKUMEN (UPLOAD PDF / SCAN KAMERA) <span className="text-red-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => startCamera('foto')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors cursor-pointer w-fit"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <span>{capturedPhotos.length > 0 ? 'Tambah Halaman Scan' : 'Buka Kamera Scan Dokumen'}</span>
+                </button>
+              </div>
+
+              {capturedPhotos.length > 0 ? (
+                <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/60 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-mono">
-                      <span className="font-bold text-[#0369A1]">{selectedFile.name}</span>
-                      <span className="text-[#64748B] block mt-0.5">
-                        ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB) — Klik untuk mengganti berkas
+                      <span className="font-bold text-[#0369A1]">
+                        Hasil Scan / Foto Kamera ({capturedPhotos.length} halaman)
+                      </span>
+                      <span className="block text-[10px] text-[#64748B] font-sans mt-0.5">
+                        Akan otomatis dikemas menjadi 1 berkas PDF dan masuk ke Daftar Dokumen saat disimpan.
                       </span>
                     </div>
-                  ) : (
-                    <div className="text-xs font-mono text-[#64748B]">
-                      <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF</span> atau seret file ke area ini
-                      <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 30 MB)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCapturedPhotos([])
+                        setJumlahHalaman('')
+                      }}
+                      className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer shrink-0"
+                    >
+                      Hapus Semua Foto
+                    </button>
+                  </div>
+
+                  <div className="flex gap-2.5 overflow-x-auto pb-1">
+                    {capturedPhotos.map((src, i) => (
+                      <div
+                        key={i}
+                        className="group relative h-24 w-20 shrink-0 overflow-hidden rounded-lg border border-[#BAE6FD] bg-white shadow-2xs"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={src} alt={`Halaman ${i + 1}`} className="h-full w-full object-cover" />
+                        <button
+                          type="button"
+                          title={`Hapus halaman ${i + 1}`}
+                          onClick={() =>
+                            setCapturedPhotos((prev) => {
+                              const next = prev.filter((_, idx) => idx !== i)
+                              setJumlahHalaman(next.length > 0 ? next.length : '')
+                              return next
+                            })
+                          }
+                          className="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-white opacity-90 hover:bg-[#D64545] cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                        <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          Hal {i + 1}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    const files = e.dataTransfer.files
+                    if (files.length > 1) {
+                      setPeringatanBerkas(
+                        `Maksimal 1 berkas utama per dokumen. ${files.length} berkas yang Anda masukkan tidak diproses. Masukkan satu PDF saja; berkas pendukung diunggah di bagian Lampiran.`
+                      )
+                      return
+                    }
+                    if (files[0]) processMainFile(files[0])
+                  }}
+                  className="border-2 border-dashed border-[#BAE6FD] hover:border-[#0284C7] rounded-xl p-5 text-center bg-[#F0F9FF]/40 hover:bg-[#F0F9FF] transition-all"
+                >
+                  <input
+                    type="file"
+                    id="main-file"
+                    accept=".pdf,application/pdf"
+                    onChange={handleMainFileChange}
+                    className="hidden"
+                  />
+                  <label htmlFor="main-file" className="cursor-pointer block">
+                    <div className="w-12 h-12 mx-auto mb-2 rounded-xl bg-[#E0F2FE] text-[#0284C7] flex items-center justify-center shadow-2xs">
+                      <UploadCloud className="w-6 h-6" />
                     </div>
-                  )}
-                </label>
-              </div>
+                    {selectedFile ? (
+                      <div className="text-xs font-mono">
+                        <span className="font-bold text-[#0369A1]">{selectedFile.name}</span>
+                        <span className="text-[#64748B] block mt-0.5">
+                          ({(selectedFile.size / (1024 * 1024)).toFixed(2)} MB) — Klik untuk mengganti berkas
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-xs font-mono text-[#64748B]">
+                        <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF</span> atau seret file ke area ini
+                        <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Scan / Foto Dokumen di atas</span>
+                      </div>
+                    )}
+                  </label>
+                </div>
+              )}
             </div>
 
             {peringatanBerkas && (
@@ -1179,7 +1501,7 @@ export default function UploadDokumenPage() {
 
             <button
               type="submit"
-              disabled={isSubmitting || autoDetectStatus === 'reading'}
+              disabled={isSubmitting || autoDetectStatus === 'reading' || isOcrReading}
               className="inline-flex items-center gap-2 border border-[#0284C7] bg-[#0284C7] text-white hover:bg-[#0369A1] px-6 py-2.5 rounded-xl text-xs font-mono font-bold tracking-wider uppercase transition-colors disabled:opacity-50 shadow-sm shadow-[#0284C7]/20"
             >
               {isSubmitting ? (
