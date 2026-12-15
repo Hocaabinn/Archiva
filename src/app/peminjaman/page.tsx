@@ -173,7 +173,7 @@ function PeminjamanContent() {
   const [selectedDocId, setSelectedDocId] = useState<string>('')
   const [docPickerSearch, setDocPickerSearch] = useState<string>('')
   const [docPickerStatus, setDocPickerStatus] = useState<'semua' | 'aktif' | 'inaktif'>('semua')
-  const [docPickerBentuk, setDocPickerBentuk] = useState<'semua' | 'hardcopy' | 'softcopy'>('semua')
+  const [docPickerBentuk, setDocPickerBentuk] = useState<'semua' | 'hardcopy' | 'digital'>('semua')
   const [docPickerSort, setDocPickerSort] = useState<'terbaru' | 'terlama' | 'judul_asc'>('terbaru')
   const [tanggalPinjamInput, setTanggalPinjamInput] = useState<string>(() => new Date().toISOString().slice(0, 10))
   const [keperluan, setKeperluan] = useState<string>('')
@@ -475,7 +475,7 @@ function PeminjamanContent() {
     const list = inactiveDocs.filter((d) => {
       if (docPickerStatus !== 'semua' && d.status !== docPickerStatus) return false
       if (docPickerBentuk === 'hardcopy' && !d.disetujui_oleh) return false
-      if (docPickerBentuk === 'softcopy' && d.disetujui_oleh) return false
+      if (docPickerBentuk === 'digital' && d.disetujui_oleh) return false
       if (q) {
         const match =
           d.kode_arsip.toLowerCase().includes(q) ||
@@ -610,7 +610,7 @@ function PeminjamanContent() {
           parsed.noPayment,
           parsed.docVoucher,
           loan.dokumen?.judul || 'Dokumen telah dihapus',
-          loan.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Softcopy',
+          loan.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital',
           loan.dokumen?.lokasi_saat_ini || '-',
           loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna',
           loan.peminjam?.email || '-',
@@ -1156,10 +1156,10 @@ function parseKodeArsip(kode?: string | null) {
                                     title={
                                       doc.disetujui_oleh
                                         ? 'Berkas fisik (Hardcopy) sudah dipindai & disetujui Atasan'
-                                        : 'Arsip digital (Softcopy)'
+                                        : 'Dokumen Digital (tersertifikasi, tanpa fisik)'
                                     }
                                   >
-                                    {doc.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                                    {doc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
                                   </span>
                                 </div>
                               </div>
@@ -1576,7 +1576,7 @@ function parseKodeArsip(kode?: string | null) {
                               : 'border-[#BAE6FD] bg-white text-[#0284C7]'
                           }`}
                         >
-                          {selectedPickerDoc.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                          {selectedPickerDoc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
                         </span>
                         <span className="font-mono text-xs font-semibold text-[#0284C7]">
                           {selectedPickerDoc.kode_arsip}
@@ -1626,13 +1626,13 @@ function parseKodeArsip(kode?: string | null) {
                       <div className="flex items-center gap-1.5">
                         <select
                           value={docPickerBentuk}
-                          onChange={(e) => setDocPickerBentuk(e.target.value as 'semua' | 'hardcopy' | 'softcopy')}
+                          onChange={(e) => setDocPickerBentuk(e.target.value as 'semua' | 'hardcopy' | 'digital')}
                           className="rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1F2333] focus:border-[#3BA4E8] focus:outline-none cursor-pointer"
                           title="Filter bentuk arsip"
                         >
                           <option value="semua">Semua Bentuk</option>
                           <option value="hardcopy">Hardcopy</option>
-                          <option value="softcopy">Softcopy</option>
+                          <option value="digital">Dokumen Digital</option>
                         </select>
                         <select
                           value={docPickerSort}
@@ -1700,7 +1700,7 @@ function parseKodeArsip(kode?: string | null) {
                                       : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
                                   }`}
                                 >
-                                  {doc.disetujui_oleh ? 'Hardcopy' : 'Softcopy'}
+                                  {doc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
                                 </span>
                                 <span className="font-mono text-[11px] font-semibold text-[#1E86C8]">
                                   {doc.kode_arsip}
@@ -1871,7 +1871,7 @@ function parseKodeArsip(kode?: string | null) {
         const { type, loan } = confirmAction
         const isBusy = processingId === loan.id
         const isHardcopy = Boolean(loan.dokumen?.disetujui_oleh)
-        const bentukLabel = isHardcopy ? 'Berkas Fisik (Hardcopy)' : 'Dokumen Digital (Softcopy)'
+        const bentukLabel = isHardcopy ? 'Berkas Fisik (Hardcopy)' : 'Dokumen Digital'
         const config = {
           approve_atasan: {
             title: 'Setujui Pengajuan Peminjaman?',
@@ -1883,10 +1883,10 @@ function parseKodeArsip(kode?: string | null) {
             onConfirm: () => executeAtasanApproveLoan(loan.id),
           },
           handover: {
-            title: isHardcopy ? 'Serahkan Berkas Fisik (Hardcopy)?' : 'Serahkan Arsip (Softcopy)?',
+            title: isHardcopy ? 'Serahkan Berkas Fisik (Hardcopy)?' : 'Serahkan Dokumen Digital?',
             desc: isHardcopy
               ? 'Pastikan berkas fisik (Hardcopy) telah diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.'
-              : 'Pastikan akses dokumen digital (Softcopy) siap diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.',
+              : 'Pastikan akses Dokumen Digital siap diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.',
             btnLabel: isHardcopy ? 'Ya, Serahkan Berkas' : 'Ya, Serahkan Arsip',
             btnClass: 'bg-[#3BA4E8] hover:bg-[#2A92D6]',
             iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
@@ -1894,7 +1894,7 @@ function parseKodeArsip(kode?: string | null) {
             onConfirm: () => executeHandoverLoan(loan.id),
           },
           return_borrower: {
-            title: isHardcopy ? 'Kembalikan Berkas Fisik (Hardcopy)?' : 'Kembalikan Arsip (Softcopy)?',
+            title: isHardcopy ? 'Kembalikan Berkas Fisik (Hardcopy)?' : 'Kembalikan Dokumen Digital?',
             desc: `Setelah Anda mengonfirmasi pengembalian ${bentukLabel.toLowerCase()}, status akan menunggu penerimaan oleh PIC Arsip untuk verifikasi dan penerbitan Berita Acara Pengembalian.`,
             btnLabel: 'Ya, Kembalikan Arsip',
             btnClass: 'bg-[#0284C7] hover:bg-[#0369A1]',
@@ -1903,10 +1903,10 @@ function parseKodeArsip(kode?: string | null) {
             onConfirm: () => executeReturnLoan(loan.id, true),
           },
           return_pic: {
-            title: isHardcopy ? 'Terima & Simpan Kembali Berkas (Hardcopy)?' : 'Konfirmasi Pengembalian Arsip (Softcopy)?',
+            title: isHardcopy ? 'Terima & Simpan Kembali Berkas (Hardcopy)?' : 'Konfirmasi Pengembalian Dokumen Digital?',
             desc: isHardcopy
               ? 'Pastikan berkas fisik (Hardcopy) sudah diterima dalam kondisi lengkap. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.'
-              : 'Konfirmasi pengembalian arsip digital (Softcopy) dari peminjam. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
+              : 'Konfirmasi pengembalian Dokumen Digital dari peminjam. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
             btnLabel: 'Ya, Terima & Selesaikan',
             btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
             iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
