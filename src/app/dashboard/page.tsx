@@ -113,7 +113,7 @@ interface RakOccupancy {
 
 const statusPill: Record<DocStatus, { label: string; className: string }> = {
   aktif: { label: 'Aktif', className: 'bg-[#E7F6EC] text-[#2F9E5B]' },
-  menunggu_persetujuan: { label: 'Menunggu', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
+  menunggu_persetujuan: { label: 'Draft • Menunggu Hardcopy', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
   inaktif: { label: 'Inaktif', className: 'bg-[#EEF0F4] text-[#6B7185]' },
   ditolak: { label: 'Ditolak', className: 'bg-[#FDECEC] text-[#D64545]' },
   dibatalkan: { label: 'Dibatalkan', className: 'bg-[#FDECEC] text-[#800000]' },
