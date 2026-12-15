@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
  * POST /api/dokumen/[id]/simpan-fisik
  * PIC memindai QR / barcode berkas fisik (hardcopy) di menu Penyimpanan Dokumen (Opsi 2):
  * 1. Mengalokasikan berkas ke Box pada Rak tujuan di Master Lokasi.
- * 2. Jika dokumen sudah berstatus 'aktif' (Softcopy), status TETAP 'aktif' (tanpa turun jadi Draft / tanpa approve ulang)
+ * 2. Jika dokumen sudah berstatus 'aktif' (Dokumen Digital), status TETAP 'aktif' (tanpa turun jadi Draft / tanpa approve ulang)
  *    dan langsung naik menjadi HARDCOPY.
  * 3. Jika dokumen berstatus 'menunggu_persetujuan' / 'ditolak', tetap diajukan sebagai 'menunggu_persetujuan' ke Atasan.
  */
