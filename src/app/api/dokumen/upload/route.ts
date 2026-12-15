@@ -93,6 +93,8 @@ export async function POST(request: NextRequest) {
     const penandatangan = (formData.get('penandatangan') as string || '').trim()
     const deskripsi = (formData.get('deskripsi') as string || '').trim()
     const rakIdInput = (formData.get('rak_id') as string || '').trim()
+    const boksIdInput = (formData.get('boks_id') as string || '').trim()
+    const modeBoksInput = (formData.get('mode_boks') as string || '').trim().toLowerCase()
     const lokasiFisikRaw = (formData.get('lokasi_saat_ini') as string || '').trim()
     const modeSimpan = (formData.get('mode_simpan') as string || '').trim()
     const jenisDokumenRaw = (formData.get('jenis_dokumen') as string || '').trim().toLowerCase()
@@ -321,10 +323,21 @@ export async function POST(request: NextRequest) {
       console.warn('Peringatan: Gagal membuat/mengunggah gambar QR ke bucket barcode:', qrErr)
     }
 
-    // 8.5 Alokasi Box Otomatis:
+    // 8.5 Alokasi Box Otomatis / Rekomendasi:
     // - Dokumen Digital: tidak memakai boks fisik (boks_id = null).
-    // - Hardcopy: menunggu penyimpanan fisik di menu Penyimpanan Dokumen (alokasi Box terjadi saat Simpan Fisik).
-    const allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>> | null = null
+    // - Hardcopy: jika Rak dipilih saat upload, langsung alokasikan ke Boks rekomendasi / pilihan PIC
+    //   (boks lama yang cukup atau buat boks baru) sehingga saat Scan/Simpan Hardcopy langsung mengarah ke boks tersebut.
+    let allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>> | null = null
+    if (isHardcopy && rakIdInput) {
+      try {
+        allocatedBoks = await alokasiBoks(jumlahHalaman, rakIdInput, {
+          pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
+          buatBoksBaru: modeBoksInput === 'boks_baru',
+        })
+      } catch (boksErr) {
+        console.warn('Peringatan alokasi box saat upload:', boksErr)
+      }
+    }
 
     // 9. Simpan Dokumen via Authenticated Client (memvalidasi policy RLS dokumen_insert)
     const now = new Date()
@@ -343,7 +356,7 @@ export async function POST(request: NextRequest) {
         penandatangan: penandatangan || null,
         kategori_id: kategoriId,
         unit_id: unitId,
-        boks_id: null,
+        boks_id: allocatedBoks?.id || null,
         jumlah_halaman: jumlahHalaman,
         status: isHardcopy ? 'menunggu_persetujuan' : 'aktif',
         disetujui_oleh: null,
@@ -376,8 +389,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 9.1 & 10. Simpan Lampiran secara paralel agar upload lebih cepat
+    // 9.1 & 10. Simpan relasi dokumen_boks & Lampiran secara paralel agar upload lebih cepat
     const postInsertTasks: Promise<unknown>[] = []
+
+    if (allocatedBoks?.detailAlokasi && allocatedBoks.detailAlokasi.length > 0) {
+      postInsertTasks.push(simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi))
+    }
 
     for (const lamp of lampiranInfo) {
       postInsertTasks.push(
@@ -415,20 +432,23 @@ export async function POST(request: NextRequest) {
 
     // 11 & 12. Catat log aktivitas dan kirim notifikasi secara non-blocking agar tidak menunda respons upload
     const pengunggahNama = profile.nama_lengkap || profile.nama || user.email || 'PIC Arsip Aktif'
+    const infoTargetBoks = allocatedBoks
+      ? ` Rencana lokasi: ${lokasiFisikFinal} (BOX-${allocatedBoks.nomor_boks}).`
+      : ''
     Promise.all([
       catatLogAktivitas({
         dokumen_id: newDoc.id,
         user_id: user.id,
         aksi: 'entri',
         keterangan: isHardcopy
-          ? `Entri dokumen hardcopy (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Draft • Menunggu Hardcopy (belum ditempatkan ke Rak/Box).`
+          ? `Entri dokumen hardcopy (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Draft • Menunggu Hardcopy.${infoTargetBoks}`
           : `Entri Dokumen Digital (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Aktif • Dokumen Digital.`,
       }),
       kirimNotifikasiKePeran({
         roles: ['atasan_aktif'],
         judul: isHardcopy ? 'Dokumen Baru Menunggu Penyimpanan Hardcopy' : 'Dokumen Digital Baru Aktif',
         isi: isHardcopy
-          ? `${pengunggahNama} mengunggah dokumen "${newDoc.judul}" (${newDoc.kode_arsip}) dengan status Draft • Menunggu Hardcopy.`
+          ? `${pengunggahNama} mengunggah dokumen "${newDoc.judul}" (${newDoc.kode_arsip}) dengan status Draft • Menunggu Hardcopy.${infoTargetBoks}`
           : `Dokumen Digital "${newDoc.judul}" (${newDoc.kode_arsip}) telah didaftarkan oleh ${pengunggahNama} dengan status Aktif • Dokumen Digital.`,
         dokumenId: newDoc.id,
       }),
@@ -439,7 +459,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: isHardcopy
-        ? `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy. Silakan simpan berkas fisiknya ke Rak/Box melalui menu Penyimpanan Dokumen.`
+        ? allocatedBoks
+          ? `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy (Rencana: ${lokasiFisikFinal} • BOX-${allocatedBoks.nomor_boks}). Silakan konfirmasi penyimpanan fisiknya saat berkas dimasukkan ke boks.`
+          : `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy. Silakan simpan berkas fisiknya ke Rak/Box melalui menu Penyimpanan Dokumen.`
         : `Dokumen Digital ${newDoc.kode_arsip} berhasil didaftarkan dengan status Aktif • Dokumen Digital.`,
       dokumen: newDoc,
       boks: allocatedBoks,

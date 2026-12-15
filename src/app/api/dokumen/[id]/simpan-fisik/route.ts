@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { alokasiBoks, simpanDokumenBoks } from '@/lib/server-boks'
+import { alokasiBoks, simpanDokumenBoks, type BoksRecord } from '@/lib/server-boks'
 import { catatLogAktivitas, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
 
 export const dynamic = 'force-dynamic'
@@ -45,6 +45,8 @@ export async function POST(
 
     const body = await request.json().catch(() => ({}))
     const rakId: string = typeof body.rak_id === 'string' ? body.rak_id.trim() : ''
+    const boksIdInput: string = typeof body.boks_id === 'string' ? body.boks_id.trim() : ''
+    const modeBoks: string = typeof body.mode_boks === 'string' ? body.mode_boks.trim().toLowerCase() : ''
     const lokasiLabel: string = typeof body.lokasi_label === 'string' ? body.lokasi_label.trim() : ''
     const catatan: string = typeof body.catatan === 'string' ? body.catatan.trim() : ''
 
@@ -67,8 +69,21 @@ export async function POST(
       )
     }
 
-    // Validasi rak tujuan jika dipilih, atau gunakan rak aktif default jika belum ada
-    let targetRakId = rakId
+    // Ambil boks existing bila dokumen sudah memiliki rencana boks dari tahap upload
+    let existingBoks: BoksRecord | null = null
+    if (doc.boks_id) {
+      const { data: eb } = await admin
+        .from('boks')
+        .select('id, nomor_boks, rak_id, status, qr_path')
+        .eq('id', doc.boks_id)
+        .maybeSingle()
+      if (eb) {
+        existingBoks = eb as BoksRecord
+      }
+    }
+
+    // Validasi rak tujuan jika dipilih, atau gunakan rak dari rencana boks upload / rak aktif default
+    let targetRakId = rakId || existingBoks?.rak_id || ''
     let targetLokasiLabel = lokasiLabel || doc.lokasi_saat_ini || 'Gedung A > Ruang Arsip Aktif > Rak 01'
 
     if (targetRakId) {
@@ -96,11 +111,33 @@ export async function POST(
     }
 
     let allocatedBoksId = doc.boks_id
-    let allocatedNomorBoks = ''
+    let allocatedNomorBoks = existingBoks?.nomor_boks || ''
 
-    if (targetRakId) {
+    // Cek apakah PIC mengonfirmasi langsung ke boks yang sudah direncanakan saat upload
+    const tetapDiBoksRencana =
+      Boolean(existingBoks) &&
+      modeBoks !== 'boks_baru' &&
+      (!rakId || rakId === existingBoks!.rak_id) &&
+      (!boksIdInput || boksIdInput === existingBoks!.id)
+
+    if (tetapDiBoksRencana && existingBoks) {
+      // Langsung konfirmasi boks rencana dari tahap upload tanpa membuat boks baru atau menggandakan lembar
+      allocatedBoksId = existingBoks.id
+      allocatedNomorBoks = existingBoks.nomor_boks
+      await simpanDokumenBoks(doc.id, [
+        {
+          boks: existingBoks,
+          jumlah_lembar: Math.max(1, doc.jumlah_halaman || 1),
+          urutan: 1,
+        },
+      ])
+    } else if (targetRakId) {
       try {
-        const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId)
+        const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
+          pilihanBoksId: modeBoks === 'boks_lama' && boksIdInput ? boksIdInput : null,
+          buatBoksBaru: modeBoks === 'boks_baru',
+          excludeDokumenId: doc.id,
+        })
         if (boksResult) {
           allocatedBoksId = boksResult.id
           allocatedNomorBoks = boksResult.detailAlokasi?.map((d) => d.boks.nomor_boks).join(', ') || boksResult.nomor_boks

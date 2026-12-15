@@ -1,6 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import QRCode from 'qrcode'
 
+export const DEFAULT_KAPASITAS_BOKS = 500
+
 export interface BoksRecord {
   id: string
   nomor_boks: string
@@ -20,6 +22,82 @@ export interface DetailAlokasiBoks {
 export interface HasilAlokasiMulti {
   boksUtama: BoksRecord
   detailAlokasi: DetailAlokasiBoks[]
+}
+
+export interface AlokasiBoksOptions {
+  pilihanBoksId?: string | null
+  buatBoksBaru?: boolean
+  excludeDokumenId?: string | null
+}
+
+/**
+ * Mengambil kapasitas maksimal lembar per boks dari tabel pengaturan_sistem (default 500 lembar).
+ */
+export async function getKapasitasMaksBoks(): Promise<number> {
+  const admin = createAdminClient()
+  const { data: settingRow } = await admin
+    .from('pengaturan_sistem')
+    .select('kapasitas_boks')
+    .limit(1)
+    .maybeSingle()
+
+  const val = Number(settingRow?.kapasitas_boks)
+  return Number.isFinite(val) && val > 0 ? val : DEFAULT_KAPASITAS_BOKS
+}
+
+/**
+ * Menghitung jumlah lembar terisi aktual tiap boks dari tabel `dokumen_boks`.
+ * Opsional: mengecualikan dokumen tertentu (berguna saat re-alokasi / pindah boks dokumen yang sama).
+ */
+export async function hitungLembarTerisiMap(
+  boksIds?: string[],
+  excludeDokumenId?: string | null
+): Promise<Map<string, number>> {
+  const admin = createAdminClient()
+  let query = admin.from('dokumen_boks').select('boks_id, dokumen_id, jumlah_lembar')
+  if (boksIds && boksIds.length > 0) {
+    query = query.in('boks_id', boksIds)
+  }
+
+  const { data: rows } = await query
+  const map = new Map<string, number>()
+
+  if (rows) {
+    for (const row of rows as { boks_id: string | null; dokumen_id: string | null; jumlah_lembar: number | null }[]) {
+      if (!row.boks_id) continue
+      if (excludeDokumenId && row.dokumen_id === excludeDokumenId) continue
+      map.set(row.boks_id, (map.get(row.boks_id) || 0) + (Number(row.jumlah_lembar) || 0))
+    }
+  }
+
+  return map
+}
+
+/**
+ * Menyinkronkan kolom `jumlah_lembar_terisi` dan status `Aktif`/`Penuh` pada tabel `boks`
+ * berdasarkan isi aktual di `dokumen_boks`.
+ */
+export async function sinkronkanTerisiBoks(boksIds: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(boksIds.filter(Boolean)))
+  if (uniqueIds.length === 0) return
+
+  const admin = createAdminClient()
+  const [kapasitasMaks, lembarMap] = await Promise.all([
+    getKapasitasMaksBoks(),
+    hitungLembarTerisiMap(uniqueIds),
+  ])
+
+  for (const boksId of uniqueIds) {
+    const terisi = lembarMap.get(boksId) || 0
+    const nextStatus: 'Aktif' | 'Penuh' = terisi >= kapasitasMaks ? 'Penuh' : 'Aktif'
+    await admin
+      .from('boks')
+      .update({
+        jumlah_lembar_terisi: terisi,
+        status: nextStatus,
+      })
+      .eq('id', boksId)
+  }
 }
 
 /**
@@ -81,69 +159,114 @@ export async function getNextNomorBoks(rakId: string): Promise<string> {
   return next < 10 ? `0${next}` : `${next}`
 }
 
+async function buatBoksBaruDiRak(rakId: string, lembarAwal: number, kapasitasMaks: number): Promise<BoksRecord> {
+  const admin = createAdminClient()
+  const nextNomor = await getNextNomorBoks(rakId)
+  const statusAwal: 'Aktif' | 'Penuh' = lembarAwal >= kapasitasMaks ? 'Penuh' : 'Aktif'
+
+  const { data: created, error: createErr } = await admin
+    .from('boks')
+    .insert({
+      nomor_boks: nextNomor,
+      rak_id: rakId,
+      jumlah_lembar_terisi: lembarAwal,
+      status: statusAwal,
+    })
+    .select()
+    .single()
+
+  if (createErr || !created) {
+    throw new Error(`Gagal membuat box baru: ${createErr?.message}`)
+  }
+
+  const qrPath = await generateAndUploadBoksQR(created.id, nextNomor)
+  if (qrPath) {
+    await admin.from('boks').update({ qr_path: qrPath }).eq('id', created.id)
+    created.qr_path = qrPath
+  }
+
+  return created as BoksRecord
+}
+
 /**
- * Alokasi Box (revisi client 8 Des 2026):
- *
- * - Kapasitas dihitung dari JUMLAH BOX per rak, bukan jumlah lembar.
- * - Satu dokumen masuk ke satu box (tidak dipecah per 500 lembar).
- * - Dokumen masuk ke box Aktif pertama di rak; jika belum ada, dibuat box baru
- *   bernomor urut berikutnya. Status Penuh ditandai manual (Master Box).
- * - jumlah_lembar_terisi hanya catatan informasi, tidak membatasi alokasi.
+ * Alokasi Box berbasis kapasitas lembar (default 500 lembar per boks):
+ * - Jika `buatBoksBaru` = true, langsung membuat boks baru bernomor urut berikutnya.
+ * - Jika `pilihanBoksId` dipilih user dan masih muat di rak tersebut, gunakan boks pilihan tersebut.
+ * - Jika otomatis, cari boks Aktif pertama di rak tersebut yang sisa kapasitasnya >= jumlahHalamanBaru.
+ * - Jika tidak ada boks aktif yang muat (atau rak belum punya boks), buat boks baru otomatis.
  */
 export async function alokasiBoksMulti(
   jumlahHalamanBaru: number,
-  rakId: string
+  rakId: string,
+  options?: AlokasiBoksOptions
 ): Promise<HasilAlokasiMulti> {
   const admin = createAdminClient()
   const lembar = Math.max(1, jumlahHalamanBaru)
+  const kapasitasMaks = await getKapasitasMaksBoks()
 
-  const { data: boksAktifList, error: errCari } = await admin
+  const { data: boksListRaw, error: errCari } = await admin
     .from('boks')
     .select('*')
     .eq('rak_id', rakId)
-    .eq('status', 'Aktif')
     .order('nomor_boks', { ascending: true })
-    .limit(1)
 
   if (errCari) {
-    console.error('Error mencari box aktif:', errCari)
+    console.error('Error mencari box di rak:', errCari)
+  }
+
+  const semuaBoksRak = (boksListRaw || []) as BoksRecord[]
+  const lembarMap = await hitungLembarTerisiMap(
+    semuaBoksRak.map((b) => b.id),
+    options?.excludeDokumenId
+  )
+
+  let boksTerpilih: BoksRecord | null = null
+
+  if (!options?.buatBoksBaru) {
+    // 1. Jika user secara eksplisit memilih boks tertentu di rak tersebut
+    if (options?.pilihanBoksId) {
+      const found = semuaBoksRak.find((b) => b.id === options.pilihanBoksId)
+      if (found) {
+        const terisi = lembarMap.get(found.id) ?? found.jumlah_lembar_terisi ?? 0
+        const sisa = Math.max(0, kapasitasMaks - terisi)
+        if (found.status !== 'Penuh' && sisa >= lembar) {
+          boksTerpilih = found
+        }
+      }
+    }
+
+    // 2. Rekomendasi otomatis: cari boks Aktif pertama yang masih cukup menampung jumlah lembar
+    if (!boksTerpilih) {
+      for (const b of semuaBoksRak) {
+        if (b.status === 'Penuh') continue
+        const terisi = lembarMap.get(b.id) ?? b.jumlah_lembar_terisi ?? 0
+        const sisa = Math.max(0, kapasitasMaks - terisi)
+        if (sisa >= lembar) {
+          boksTerpilih = b
+          break
+        }
+      }
+    }
   }
 
   let boks: BoksRecord
 
-  if (boksAktifList && boksAktifList.length > 0) {
-    const aktif = boksAktifList[0] as BoksRecord
+  if (boksTerpilih) {
+    const terisiBaru = (lembarMap.get(boksTerpilih.id) ?? boksTerpilih.jumlah_lembar_terisi ?? 0) + lembar
+    const nextStatus: 'Aktif' | 'Penuh' = terisiBaru >= kapasitasMaks ? 'Penuh' : 'Aktif'
     const { data: updated, error: updateErr } = await admin
       .from('boks')
-      .update({ jumlah_lembar_terisi: (aktif.jumlah_lembar_terisi || 0) + lembar })
-      .eq('id', aktif.id)
+      .update({ jumlah_lembar_terisi: terisiBaru, status: nextStatus })
+      .eq('id', boksTerpilih.id)
       .select()
       .single()
+
     if (updateErr || !updated) {
       throw new Error(`Gagal mengupdate boks: ${updateErr?.message}`)
     }
     boks = updated as BoksRecord
   } else {
-    const nextNomor = await getNextNomorBoks(rakId)
-    const { data: created, error: createErr } = await admin
-      .from('boks')
-      .insert({
-        nomor_boks: nextNomor,
-        rak_id: rakId,
-        jumlah_lembar_terisi: lembar,
-        status: 'Aktif',
-      })
-      .select()
-      .single()
-    if (createErr || !created) {
-      throw new Error(`Gagal membuat box baru: ${createErr?.message}`)
-    }
-    const qrPath = await generateAndUploadBoksQR(created.id, nextNomor)
-    if (qrPath) {
-      await admin.from('boks').update({ qr_path: qrPath }).eq('id', created.id)
-      created.qr_path = qrPath
-    }
-    boks = created as BoksRecord
+    boks = await buatBoksBaruDiRak(rakId, lembar, kapasitasMaks)
   }
 
   return {
@@ -154,15 +277,26 @@ export async function alokasiBoksMulti(
 
 /**
  * Menyimpan relasi multi-boks ke tabel junction `dokumen_boks`
+ * dan menyinkronkan jumlah lembar terisi pada boks lama maupun baru.
  */
 export async function simpanDokumenBoks(
   dokumenId: string,
   detailAlokasi: DetailAlokasiBoks[]
 ): Promise<void> {
   const admin = createAdminClient()
+  const affectedBoksIds: string[] = detailAlokasi.map((d) => d.boks.id)
 
-  // Hapus relasi lama jika ada (untuk re-alokasi atau pindah inaktif)
+  // Ambil boks lama sebelum dihapus agar kapasitasnya ikut disinkronkan
   try {
+    const { data: oldRows } = await admin
+      .from('dokumen_boks')
+      .select('boks_id')
+      .eq('dokumen_id', dokumenId)
+    if (oldRows) {
+      for (const r of oldRows as { boks_id: string | null }[]) {
+        if (r.boks_id) affectedBoksIds.push(r.boks_id)
+      }
+    }
     await admin.from('dokumen_boks').delete().eq('dokumen_id', dokumenId)
   } catch (err) {
     console.warn('Gagal membersihkan dokumen_boks lama:', err)
@@ -178,8 +312,10 @@ export async function simpanDokumenBoks(
   const { error } = await admin.from('dokumen_boks').insert(rows)
   if (error) {
     console.error('Error insert dokumen_boks:', error)
-    // Jangan hentikan seluruh request jika tabel belum dimigrasi di remote
+    return
   }
+
+  await sinkronkanTerisiBoks(affectedBoksIds)
 }
 
 /**
@@ -188,9 +324,10 @@ export async function simpanDokumenBoks(
  */
 export async function alokasiBoks(
   jumlahHalamanBaru: number,
-  rakId: string
+  rakId: string,
+  options?: AlokasiBoksOptions
 ): Promise<BoksRecord & { detailAlokasi?: DetailAlokasiBoks[] }> {
-  const hasil = await alokasiBoksMulti(jumlahHalamanBaru, rakId)
+  const hasil = await alokasiBoksMulti(jumlahHalamanBaru, rakId, options)
   const boksRecord = {
     ...hasil.boksUtama,
     detailAlokasi: hasil.detailAlokasi,

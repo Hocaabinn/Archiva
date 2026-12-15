@@ -1,22 +1,32 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { requireLogin } from '@/lib/server-admin'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getKapasitasMaksBoks, hitungLembarTerisiMap } from '@/lib/server-boks'
 
 export const dynamic = 'force-dynamic'
-
-const DEFAULT_KAPASITAS_LEMBAR = 500
 
 /**
  * GET /api/boks
  * Mengambil daftar seluruh Box Arsip beserta info Rak, kapasitas lembar terisi, dan sisa lembar.
+ * Opsional query params:
+ * - rak_id: filter hanya boks pada rak tertentu
+ * - jumlah_halaman: bila diberikan bersama rak_id, sertakan objek `rekomendasi`
+ *   (apakah cukup masuk boks lama atau disarankan membuat boks baru)
+ * - exclude_dokumen_id: kecualikan lembar dokumen tertentu (saat edit/konfirmasi dokumen yang sama)
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const auth = await requireLogin()
     if ('error' in auth) return auth.error
     const admin = createAdminClient()
 
-    const { data: boksList, error } = await admin
+    const { searchParams } = new URL(request.url)
+    const rakId = (searchParams.get('rak_id') || '').trim()
+    const jumlahHalamanRaw = Number(searchParams.get('jumlah_halaman') || '0')
+    const jumlahHalaman = Number.isFinite(jumlahHalamanRaw) && jumlahHalamanRaw > 0 ? Math.floor(jumlahHalamanRaw) : 0
+    const excludeDokumenId = (searchParams.get('exclude_dokumen_id') || '').trim() || null
+
+    let query = admin
       .from('boks')
       .select(`
         id, nomor_boks, rak_id, qr_path, status, created_at,
@@ -24,34 +34,24 @@ export async function GET() {
       `)
       .order('nomor_boks', { ascending: true })
 
+    if (rakId) {
+      query = query.eq('rak_id', rakId)
+    }
+
+    const { data: boksList, error } = await query
+
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    // Ambil kapasitas maksimal lembar per boks dari pengaturan_sistem (default 500 lembar)
-    let kapasitasMaksLembar = DEFAULT_KAPASITAS_LEMBAR
-    const { data: settingRow } = await admin
-      .from('pengaturan_sistem')
-      .select('kapasitas_boks')
-      .limit(1)
-      .maybeSingle()
-    if (settingRow?.kapasitas_boks && Number(settingRow.kapasitas_boks) > 0) {
-      kapasitasMaksLembar = Number(settingRow.kapasitas_boks)
-    }
+    const kapasitasMaksLembar = await getKapasitasMaksBoks()
+    const boksIds = (boksList || []).map((b: { id: string }) => b.id)
+    const lembarMap = await hitungLembarTerisiMap(
+      rakId ? boksIds : undefined,
+      excludeDokumenId
+    )
 
-    // Hitung total lembar terisi per boks dari tabel relasi dokumen_boks
-    const lembarMap = new Map<string, number>()
-    const { data: docBoksRows } = await admin
-      .from('dokumen_boks')
-      .select('boks_id, jumlah_lembar')
-
-    if (docBoksRows) {
-      for (const row of docBoksRows as { boks_id: string; jumlah_lembar: number | null }[]) {
-        if (!row.boks_id) continue
-        lembarMap.set(row.boks_id, (lembarMap.get(row.boks_id) || 0) + (Number(row.jumlah_lembar) || 0))
-      }
-    }
-
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const enriched = (boksList || []).map((b: any) => {
       const terisi = lembarMap.get(b.id) || 0
       const persentase = Math.min(100, Math.round((terisi / kapasitasMaksLembar) * 100))
@@ -72,10 +72,77 @@ export async function GET() {
         sisa_lembar: sisa,
         persentase_lembar: persentase,
         kondisi_isi,
+        cukup_untuk_dokumen: jumlahHalaman > 0 ? b.status !== 'Penuh' && sisa >= jumlahHalaman : b.status !== 'Penuh' && sisa > 0,
       }
     })
 
-    return NextResponse.json({ success: true, data: enriched })
+    // Hitung nomor boks baru berikutnya untuk rak yang diminta
+    let nomorBoksBaru = '01'
+    if (rakId) {
+      let maxNum = 0
+      for (const b of enriched) {
+        const match = String(b.nomor_boks || '').match(/\d+/)
+        if (match) {
+          const n = parseInt(match[0], 10)
+          if (n > maxNum) maxNum = n
+        }
+      }
+      const next = maxNum + 1
+      nomorBoksBaru = next < 10 ? `0${next}` : `${next}`
+    }
+
+    // Susun rekomendasi boks bila rak_id disediakan
+    let rekomendasi: {
+      mode: 'boks_lama' | 'boks_baru'
+      boks: (typeof enriched)[number] | null
+      nomor_boks_baru: string
+      kapasitas_maks_lembar: number
+      jumlah_halaman: number
+      sisa_setelah_simpan: number
+      alasan: string
+    } | null = null
+
+    if (rakId) {
+      const butuhLembar = Math.max(1, jumlahHalaman || 1)
+      const kandidatMuat = enriched.find(
+        (b) => b.status !== 'Penuh' && b.sisa_lembar >= butuhLembar
+      )
+
+      if (kandidatMuat) {
+        const sisaSetelah = Math.max(0, kandidatMuat.sisa_lembar - butuhLembar)
+        rekomendasi = {
+          mode: 'boks_lama',
+          boks: kandidatMuat,
+          nomor_boks_baru: nomorBoksBaru,
+          kapasitas_maks_lembar: kapasitasMaksLembar,
+          jumlah_halaman: butuhLembar,
+          sisa_setelah_simpan: sisaSetelah,
+          alasan: `Boks ${kandidatMuat.nomor_boks} masih memiliki sisa ${kandidatMuat.sisa_lembar} lembar (cukup untuk ${butuhLembar} lembar).`,
+        }
+      } else {
+        const sisaSetelah = Math.max(0, kapasitasMaksLembar - butuhLembar)
+        rekomendasi = {
+          mode: 'boks_baru',
+          boks: null,
+          nomor_boks_baru: nomorBoksBaru,
+          kapasitas_maks_lembar: kapasitasMaksLembar,
+          jumlah_halaman: butuhLembar,
+          sisa_setelah_simpan: sisaSetelah,
+          alasan:
+            enriched.length === 0
+              ? `Belum ada boks di rak ini. Sistem merekomendasikan membuat Boks Baru (BOX-${nomorBoksBaru}).`
+              : `Tidak ada boks aktif di rak ini yang cukup menampung ${butuhLembar} lembar. Sistem merekomendasikan Boks Baru (BOX-${nomorBoksBaru}).`,
+        }
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: enriched,
+      kapasitas_maks_lembar: kapasitasMaksLembar,
+      nomor_boks_baru: rakId ? nomorBoksBaru : undefined,
+      rekomendasi,
+    })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Terjadi kesalahan sistem'
     return NextResponse.json({ error: msg }, { status: 500 })

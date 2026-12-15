@@ -87,8 +87,10 @@ export async function GET(request: NextRequest) {
     const DOC_SELECT = `
         id, kode_arsip, nomor_dokumen, nomor_ppl, judul, status,
         kategori_id, lokasi_saat_ini, bucket, file_path, barcode_path,
+        boks_id, jumlah_halaman,
         pemilik_id, pemegang_saat_ini, tanggal_dokumen, tanggal_disetujui, tanggal_kadaluarsa,
         kategori_dokumen:kategori_id ( id, nama, kode ),
+        boks:boks_id ( id, nomor_boks, rak_id, status ),
         pemegang:pemegang_saat_ini ( id, nama_lengkap, email, jabatan, nomor_pegawai ),
         pemilik:pemilik_id ( id, nama_lengkap, email )
       `
@@ -163,7 +165,11 @@ export async function GET(request: NextRequest) {
         judul: doc.judul,
         status: doc.status,
         kategori: (doc.kategori_dokumen as any)?.nama || 'Umum',
-        lokasi_saat_ini: doc.lokasi_saat_ini || 'Ruang Arsip Aktif',
+        lokasi_saat_ini: doc.lokasi_saat_ini || 'Menunggu Penyimpanan Fisik',
+        jumlah_halaman: doc.jumlah_halaman || 1,
+        boks_id: doc.boks_id || (doc.boks as any)?.id || null,
+        boks_nomor: (doc.boks as any)?.nomor_boks || null,
+        rak_id: (doc.boks as any)?.rak_id || null,
         pemegang_id: doc.pemegang_saat_ini || doc.pemilik_id,
         pemegang_nama: (doc.pemegang as any)?.nama_lengkap || (doc.pemegang as any)?.email || (doc.pemilik as any)?.nama_lengkap || 'Belum Ditentukan',
         pemegang_email: (doc.pemegang as any)?.email || (doc.pemilik as any)?.email || '',

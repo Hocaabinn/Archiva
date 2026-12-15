@@ -65,6 +65,7 @@ async function unggahLangsung(daftar: BerkasUnggah[]): Promise<string[]> {
   return paths
 }
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
+import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 
 interface UnitInfo {
   id: string
@@ -102,6 +103,7 @@ export default function UploadDokumenPage() {
   const [penandatangan, setPenandatangan] = useState('')
   const [deskripsi, setDeskripsi] = useState('')
   const [selectedLokasi, setSelectedLokasi] = useState<LokasiCascadeValue | null>(null)
+  const [selectedBoks, setSelectedBoks] = useState<PilihanBoksValue | null>(null)
 
   // Berkas
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -480,6 +482,7 @@ export default function UploadDokumenPage() {
     setIsOcrReading(false)
     setLampiranFiles([])
     setSelectedLokasi(null)
+    setSelectedBoks(null)
     setJenisDokumen('hardcopy')
     setErrorMsg(null)
     setPeringatanBerkas('')
@@ -656,6 +659,10 @@ export default function UploadDokumenPage() {
       setErrorMsg('Nomor kontrak / sertifikat wajib diisi untuk dokumen non-payment.')
       return
     }
+    if (jenisDokumen === 'hardcopy' && !selectedLokasi?.rakId) {
+      setErrorMsg('Pilih Lokasi Fisik (Gedung > Ruangan > Rak) agar sistem menentukan rekomendasi Boks tujuan sebelum upload.')
+      return
+    }
 
     setIsSubmitting(true)
     setErrorMsg(null)
@@ -704,9 +711,15 @@ export default function UploadDokumenPage() {
       }
 
       formData.append('deskripsi', finalDeskripsi)
-      if (selectedLokasi?.rakId) {
+      if (jenisDokumen === 'hardcopy' && selectedLokasi?.rakId) {
         formData.append('rak_id', selectedLokasi.rakId)
         formData.append('lokasi_saat_ini', selectedLokasi.lokasiString)
+        if (selectedBoks) {
+          formData.append('mode_boks', selectedBoks.mode)
+          if (selectedBoks.boksId) {
+            formData.append('boks_id', selectedBoks.boksId)
+          }
+        }
       }
 
       lampiranPaths.forEach((p) => {
@@ -1345,14 +1358,54 @@ export default function UploadDokumenPage() {
               </div>
             </div>
 
-            {/* INFO PENYIMPANAN FISIK BERDASARKAN JENIS DOKUMEN */}
+            {/* LOKASI FISIK & REKOMENDASI BOKS BERDASARKAN JENIS DOKUMEN */}
             {jenisDokumen === 'digital' ? (
               <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/70 px-4 py-3 text-[11px] font-sans text-[#0369A1]">
                 <strong>Arsip Digital (Tanpa Fisik):</strong> Dokumen Digital tidak memerlukan lokasi rak/boks fisik dan langsung aktif di Daftar Dokumen.
               </div>
             ) : jenisDokumen === 'hardcopy' ? (
-              <div className="rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-4 py-3 text-[11px] font-sans text-[#92400E]">
-                <strong>Menunggu Penyimpanan Fisik:</strong> Setelah didaftarkan, dokumen ini otomatis masuk antrean menu <strong>Penyimpanan Dokumen</strong> untuk penempatan ke <strong>Gedung &gt; Ruangan &gt; Rak &amp; Box</strong> hingga berstatus <strong>Aktif &bull; Hardcopy</strong>.
+              <div className="space-y-3 rounded-xl border border-[#BAE6FD] bg-white p-4 shadow-2xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-[#E0F2FE] pb-2.5">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+                      Rencana Lokasi Fisik &amp; Rekomendasi Boks
+                    </h3>
+                    <p className="text-[11px] font-sans text-[#64748B] mt-0.5">
+                      Pilih Rak tujuan agar sistem menghitung sisa kapasitas boks untuk{' '}
+                      <strong className="font-mono text-[#0F172A]">{Number(jumlahHalaman) || 1} lembar</strong>.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-[#FFFBEB] text-[#92400E] border border-[#FCD34D] w-fit">
+                    Status awal: Draft &bull; Menunggu Hardcopy
+                  </span>
+                </div>
+
+                <LokasiCascadeSelect
+                  excludeInaktif
+                  valueRakId={selectedLokasi?.rakId || ''}
+                  onChange={(val) => {
+                    setSelectedLokasi(val)
+                    if (!val) setSelectedBoks(null)
+                  }}
+                  required
+                  label="LOKASI PENYIMPANAN FISIK (GEDUNG > RUANGAN > RAK)"
+                />
+
+                <RekomendasiBoksPicker
+                  rakId={selectedLokasi?.rakId}
+                  jumlahHalaman={Number(jumlahHalaman) || 1}
+                  value={selectedBoks}
+                  onChange={setSelectedBoks}
+                />
+
+                <p className="text-[10px] font-sans text-[#64748B]">
+                  Saat berkas fisik discan di menu <strong>Penyimpanan Dokumen</strong>, sistem akan langsung mengarahkan ke{' '}
+                  <strong>
+                    {selectedLokasi ? selectedLokasi.lokasiString : 'Rak'}
+                    {selectedBoks ? ` • BOX-${selectedBoks.nomorBoks}` : ''}
+                  </strong>{' '}
+                  untuk dikonfirmasi menjadi <strong>Aktif &bull; Hardcopy</strong>.
+                </p>
               </div>
             ) : null}
 

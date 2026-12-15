@@ -15,7 +15,9 @@ export interface DocRow {
   pemegang_saat_ini?: string
   pemegang_nama?: string
   pemilik_nama?: string
+  boks_id?: string | null
   boks_nomor?: string
+  rak_id?: string | null
   isHardcopy: boolean
   tanggal_dokumen: string // yyyy-mm-dd
   tanggal_kadaluarsa: string | null // yyyy-mm-dd
@@ -117,7 +119,9 @@ export function mapDocRow(d: any, lokasiMap?: Map<string, LokasiNode>): DocRow {
     pemegang_nama: (d.pemegang as any)?.nama_lengkap || (d.pemegang as any)?.email || (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Unit',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     pemilik_nama: (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Arsip Aktif',
+    boks_id: d.boks_id || (d.boks as any)?.id || null,
     boks_nomor: boksDisplay,
+    rak_id: resolvedLokasiId || null,
     isHardcopy: Boolean(d.disetujui_oleh),
     tanggal_dokumen: d.tanggal_dokumen || '',
     tanggal_kadaluarsa: d.tanggal_kadaluarsa || null,

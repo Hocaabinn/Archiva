@@ -8,6 +8,7 @@ import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { LokasiCascadeSelect, LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
+import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { DOC_SELECT, mapDocRow, type DocRow, type LokasiNode } from '@/lib/dokumen-register'
 import { skorPencarian, SKOR } from '@/lib/pencarian-kode-arsip'
 import {
@@ -48,6 +49,10 @@ interface ScannedDoc {
   status: string
   kategori: string
   lokasi_saat_ini: string
+  jumlah_halaman?: number
+  boks_id?: string | null
+  boks_nomor?: string | null
+  rak_id?: string | null
   pemegang_id: string
   pemegang_nama: string
   pemegang_email: string
@@ -99,6 +104,8 @@ export default function PenyimpananDokumenPage() {
   const [cameraError, setCameraError] = useState<string | null>(null)
 
   const [selectedTargetLokasi, setSelectedTargetLokasi] = useState<LokasiCascadeValue | null>(null)
+  const [selectedTargetBoks, setSelectedTargetBoks] = useState<PilihanBoksValue | null>(null)
+  const [isEditingTargetLokasi, setIsEditingTargetLokasi] = useState(false)
   const [keterangan, setKeterangan] = useState('')
   const [isSavingHardcopy, setIsSavingHardcopy] = useState(false)
 
@@ -242,8 +249,12 @@ export default function PenyimpananDokumenPage() {
           return
         }
 
-        setScannedDoc(result.dokumen)
+        const docScanned: ScannedDoc = result.dokumen
+        setScannedDoc(docScanned)
         setSelectedTargetLokasi(null)
+        setSelectedTargetBoks(null)
+        // Jika saat upload sudah ditetapkan Rak & Boks, langsung tampilkan target boks tanpa perlu pilih ulang
+        setIsEditingTargetLokasi(!(docScanned.rak_id && docScanned.boks_id))
         setKeterangan('')
       } catch {
         setScanError('Terjadi kesalahan jaringan saat memindai kode dokumen.')
@@ -273,6 +284,8 @@ export default function PenyimpananDokumenPage() {
     setScanError(null)
     setScanCode(doc.kode_arsip)
     setSelectedTargetLokasi(null)
+    setSelectedTargetBoks(null)
+    setIsEditingTargetLokasi(!(doc.rak_id && doc.boks_id))
     setKeterangan('')
     setScannedDoc({
       id: doc.id,
@@ -283,6 +296,10 @@ export default function PenyimpananDokumenPage() {
       status: doc.status,
       kategori: doc.kategori,
       lokasi_saat_ini: doc.lokasi_saat_ini,
+      jumlah_halaman: doc.jumlah_halaman || 1,
+      boks_id: doc.boks_id || null,
+      boks_nomor: doc.boks_nomor || null,
+      rak_id: doc.rak_id || null,
       pemegang_id: doc.pemegang_saat_ini || doc.pemilik_id,
       pemegang_nama: doc.pemegang_nama || 'PIC Unit',
       pemegang_email: '',
@@ -416,7 +433,10 @@ export default function PenyimpananDokumenPage() {
   const handleSubmitHardcopy = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!scannedDoc) return
-    if (!selectedTargetLokasi?.rakId) {
+
+    const pakaiRencanaUpload = !isEditingTargetLokasi && Boolean(scannedDoc.rak_id && scannedDoc.boks_id)
+
+    if (!pakaiRencanaUpload && !selectedTargetLokasi?.rakId) {
       setScanError('Pilih lokasi penyimpanan (Gedung > Ruangan > Rak) terlebih dahulu.')
       return
     }
@@ -424,14 +444,26 @@ export default function PenyimpananDokumenPage() {
     setIsSavingHardcopy(true)
     setScanError(null)
     try {
+      const payload = pakaiRencanaUpload
+        ? {
+            rak_id: scannedDoc.rak_id,
+            boks_id: scannedDoc.boks_id,
+            mode_boks: 'boks_lama',
+            lokasi_label: scannedDoc.lokasi_saat_ini,
+            catatan: keterangan.trim(),
+          }
+        : {
+            rak_id: selectedTargetLokasi!.rakId,
+            lokasi_label: selectedTargetLokasi!.lokasiString,
+            boks_id: selectedTargetBoks?.boksId || '',
+            mode_boks: selectedTargetBoks?.mode || 'otomatis',
+            catatan: keterangan.trim(),
+          }
+
       const res = await fetch(`/api/dokumen/${scannedDoc.id}/simpan-fisik`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          rak_id: selectedTargetLokasi.rakId,
-          lokasi_label: selectedTargetLokasi.lokasiString,
-          catatan: keterangan.trim(),
-        }),
+        body: JSON.stringify(payload),
       })
       const json = await res.json()
       if (!res.ok) {
@@ -446,6 +478,8 @@ export default function PenyimpananDokumenPage() {
       setScannedDoc(null)
       setScanCode('')
       setSelectedTargetLokasi(null)
+      setSelectedTargetBoks(null)
+      setIsEditingTargetLokasi(false)
       setKeterangan('')
       await loadDocuments()
       setActiveTab('browse')
@@ -1097,21 +1131,80 @@ export default function PenyimpananDokumenPage() {
                   </div>
 
                   <form onSubmit={handleSubmitHardcopy} className="space-y-4 pt-1">
-                    <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
-                      <p className="font-semibold">Konfirmasi Penempatan Fisik (Hardcopy) ke Rak &amp; Box:</p>
-                      <p>
-                        Setelah disimpan, berkas fisik akan mendapatkan alokasi <strong>Box</strong> di Rak tujuan dan status pada register <strong>Daftar Dokumen</strong> langsung berubah menjadi{' '}
-                        <strong>Aktif &bull; Hardcopy</strong>.
-                      </p>
-                    </div>
+                    {!isEditingTargetLokasi && scannedDoc.rak_id && scannedDoc.boks_id ? (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                              Lokasi &amp; Boks Tujuan (Dari Tahap Upload)
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-700 text-white px-2.5 py-1 text-xs font-mono font-bold">
+                                <Box className="w-3.5 h-3.5" />
+                                BOX-{scannedDoc.boks_nomor || '-'}
+                              </span>
+                              <span className="text-xs font-semibold text-[#0F172A]">
+                                {scannedDoc.lokasi_saat_ini}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingTargetLokasi(true)}
+                            className="text-[11px] font-semibold text-[#0284C7] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Ubah Rak / Boks
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-emerald-900/90 leading-relaxed">
+                          Berkas fisik (<strong>{scannedDoc.jumlah_halaman || 1} lembar</strong>) langsung diarahkan ke{' '}
+                          <strong>BOX-{scannedDoc.boks_nomor || '-'}</strong>. Klik konfirmasi di bawah setelah berkas dimasukkan ke boks agar status menjadi{' '}
+                          <strong>Aktif &bull; Hardcopy</strong>.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-xs text-[#0369A1] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-semibold">Penempatan Fisik (Hardcopy) ke Rak &amp; Rekomendasi Boks:</p>
+                            {scannedDoc.rak_id && scannedDoc.boks_id && (
+                              <button
+                                type="button"
+                                onClick={() => setIsEditingTargetLokasi(false)}
+                                className="text-[11px] font-semibold text-[#0284C7] hover:underline shrink-0 cursor-pointer"
+                              >
+                                Pakai Boks Upload (BOX-{scannedDoc.boks_nomor})
+                              </button>
+                            )}
+                          </div>
+                          <p>
+                            Pilih Rak tujuan untuk melihat rekomendasi boks otomatis bagi{' '}
+                            <strong>{scannedDoc.jumlah_halaman || 1} lembar</strong>. Setelah disimpan, status register menjadi{' '}
+                            <strong>Aktif &bull; Hardcopy</strong>.
+                          </p>
+                        </div>
 
-                    <div>
-                      <LokasiCascadeSelect
-                        onChange={(val) => setSelectedTargetLokasi(val)}
-                        required
-                        label="LOKASI RAK PENYIMPANAN HARDCOPY (MASTER LOKASI)"
-                      />
-                    </div>
+                        <LokasiCascadeSelect
+                          excludeInaktif
+                          valueRakId={selectedTargetLokasi?.rakId || scannedDoc.rak_id || ''}
+                          onChange={(val) => {
+                            setSelectedTargetLokasi(val)
+                            if (!val) setSelectedTargetBoks(null)
+                          }}
+                          required
+                          label="LOKASI RAK PENYIMPANAN HARDCOPY (MASTER LOKASI)"
+                        />
+
+                        <RekomendasiBoksPicker
+                          rakId={selectedTargetLokasi?.rakId || scannedDoc.rak_id || null}
+                          jumlahHalaman={scannedDoc.jumlah_halaman || 1}
+                          excludeDokumenId={scannedDoc.id}
+                          initialBoksId={scannedDoc.boks_id || null}
+                          value={selectedTargetBoks}
+                          onChange={setSelectedTargetBoks}
+                        />
+                      </div>
+                    )}
 
                     <div>
                       <label
@@ -1133,7 +1226,11 @@ export default function PenyimpananDokumenPage() {
                     <div className="pt-2 flex items-center justify-between border-t border-[#CBD7E3]">
                       <button
                         type="button"
-                        onClick={() => setScannedDoc(null)}
+                        onClick={() => {
+                          setScannedDoc(null)
+                          setIsEditingTargetLokasi(false)
+                          setSelectedTargetBoks(null)
+                        }}
                         className="px-4 py-2 text-xs font-medium text-[#64748B] hover:text-[#111827] cursor-pointer"
                       >
                         Batal
@@ -1150,7 +1247,13 @@ export default function PenyimpananDokumenPage() {
                           </>
                         ) : (
                           <>
-                            <span>Simpan ke Box (Aktif &bull; Hardcopy)</span>
+                            <span>
+                              {!isEditingTargetLokasi && scannedDoc.boks_nomor
+                                ? `Konfirmasi Simpan ke BOX-${scannedDoc.boks_nomor} (Aktif • Hardcopy)`
+                                : selectedTargetBoks
+                                  ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Aktif • Hardcopy)`
+                                  : 'Simpan ke Box (Aktif • Hardcopy)'}
+                            </span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </>
                         )}
