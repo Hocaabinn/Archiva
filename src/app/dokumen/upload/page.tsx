@@ -77,6 +77,7 @@ export default function UploadDokumenPage() {
   const router = useRouter()
   const [currentUserRole, setCurrentUserRole] = useState<UserRole | null>(null)
   const [unitInfo, setUnitInfo] = useState<UnitInfo>({ id: '', nama: 'Keuangan', kode_perusahaan: '2000' })
+  const [unitList, setUnitList] = useState<UnitInfo[]>([])
   const [nextDocVoucher, setNextDocVoucher] = useState('1900000001')
   const [kategoriList, setKategoriList] = useState<KategoriDokumen[]>([])
   const [loadingInitial, setLoadingInitial] = useState(true)
@@ -185,10 +186,15 @@ export default function UploadDokumenPage() {
         }
 
         // Ambil info entri dari API khusus
-        const [infoRes, katsRes] = await Promise.all([
+        const [infoRes, katsRes, unitsRes] = await Promise.all([
           fetch('/api/dokumen/info-entri'),
           supabase.from('kategori_dokumen').select('*').eq('is_active', true).order('nama'),
+          supabase.from('unit_organisasi').select('id, nama, kode_perusahaan').order('nama'),
         ])
+
+        if (unitsRes.data && unitsRes.data.length > 0) {
+          setUnitList(unitsRes.data as UnitInfo[])
+        }
 
         if (infoRes.ok) {
           const infoData = await infoRes.json()
@@ -708,6 +714,9 @@ export default function UploadDokumenPage() {
       formData.append('jenis_dokumen', jenisDokumen)
       formData.append('judul', judul.trim())
       formData.append('kategori_id', kategoriId)
+      if (unitInfo.id) {
+        formData.append('unit_id', unitInfo.id)
+      }
       formData.append('tanggal_dokumen', tanggalDokumen)
       formData.append('tahun_dokumen', tahunDokumen)
       formData.append('jumlah_halaman', String(jumlahHalaman))
@@ -977,9 +986,28 @@ export default function UploadDokumenPage() {
                 SISTEM SIG
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-[#0369A1] font-mono bg-white/80 border border-[#BAE6FD] px-3 py-1 rounded-lg">
-              <Building2 className="w-3.5 h-3.5 text-[#0284C7]" />
-              <span>Unit: <strong className="text-[#0369A1]">{unitInfo.nama}</strong></span>
+            <div className="flex items-center gap-1.5 text-xs text-[#0369A1] font-mono bg-white/90 border border-[#BAE6FD] px-2.5 py-1 rounded-lg">
+              <Building2 className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+              <span className="shrink-0">Unit:</span>
+              {unitList.length > 0 ? (
+                <select
+                  value={unitInfo.id}
+                  onChange={(e) => {
+                    const chosen = unitList.find((u) => u.id === e.target.value)
+                    if (chosen) setUnitInfo(chosen)
+                  }}
+                  aria-label="Pilih Unit Organisasi"
+                  className="bg-transparent font-bold text-[#0369A1] focus:outline-none cursor-pointer pr-1"
+                >
+                  {unitList.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nama}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <strong className="text-[#0369A1]">{unitInfo.nama}</strong>
+              )}
             </div>
           </div>
 
@@ -1067,7 +1095,7 @@ export default function UploadDokumenPage() {
                   <FileUp className="w-4 h-4" />
                 </span>
                 <h1 className="text-base sm:text-lg font-bold text-[#0F172A] tracking-tight">
-                  FORMULIR PENDAFTARAN DOKUMEN ARSIP AKTIF
+                  FORMULIR PENDAFTARAN DOKUMEN ARSIP
                 </h1>
               </div>
 
@@ -1085,7 +1113,7 @@ export default function UploadDokumenPage() {
               </div>
             </div>
             <p className="text-[11px] text-[#64748B] font-sans leading-relaxed">
-              Semua dokumen (baik upload PDF maupun scan/foto) masuk ke <strong>Daftar Dokumen</strong> unit <strong className="text-[#0369A1]">{unitInfo.nama}</strong> terlebih dahulu.
+              Semua dokumen (baik upload PDF maupun scan/foto) langsung tercatat pada <strong>Daftar Dokumen</strong> sesuai unit yang dipilih (<strong className="text-[#0369A1]">{unitInfo.nama}</strong>).
             </p>
           </div>
 
