@@ -29,6 +29,8 @@ import {
   Inbox,
   User,
   PackageCheck,
+  Filter,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -145,6 +147,38 @@ function TransferArsipContent() {
   // Filter & Search Daftar BA
   const [baSearch, setBaSearch] = useState('')
   const [baStatusFilter, setBaStatusFilter] = useState<'semua' | BatchStatusKey>('semua')
+  const [baPenyerahFilter, setBaPenyerahFilter] = useState<string>('semua')
+  const [baSortOrder, setBaSortOrder] = useState<'terbaru' | 'terlama'>('terbaru')
+  const [openHeaderFilter, setOpenHeaderFilter] = useState<'tanggal' | 'penyerah' | 'status' | null>(null)
+  const [filterPopoverPos, setFilterPopoverPos] = useState<{ top: number; left: number } | null>(null)
+  const filterPopoverRef = useRef<HTMLDivElement | null>(null)
+  const [exportingExcel, setExportingExcel] = useState(false)
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('[data-header-filter-btn="true"]')) return
+      if (filterPopoverRef.current && !filterPopoverRef.current.contains(e.target as Node)) {
+        setOpenHeaderFilter(null)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [])
+
+  const toggleHeaderFilter = (
+    col: 'tanggal' | 'penyerah' | 'status',
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (openHeaderFilter === col) {
+      setOpenHeaderFilter(null)
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - 240)
+    setFilterPopoverPos({ top: rect.bottom + 6, left })
+    setOpenHeaderFilter(col)
+  }
 
   // Modal Detail / View BA
   const [viewBatchNo, setViewBatchNo] = useState<string | null>(null)
@@ -358,11 +392,23 @@ function TransferArsipContent() {
     return result.sort((a, b) => (b.tanggal_pengajuan || '').localeCompare(a.tanggal_pengajuan || ''))
   }, [queueItems])
 
+  // Daftar penyerah unik untuk filter tabel
+  const penyerahOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const b of allBatches) {
+      if (b.penyerah?.nama_lengkap) map.set(b.penyerah.nama_lengkap, b.penyerah.nama_lengkap)
+    }
+    return Array.from(map.values()).sort()
+  }, [allBatches])
+
   // Filter daftar BA untuk tabel utama
   const filteredBatches = useMemo(() => {
     let list = allBatches
     if (baStatusFilter !== 'semua') {
       list = list.filter((b) => b.status === baStatusFilter)
+    }
+    if (baPenyerahFilter !== 'semua') {
+      list = list.filter((b) => b.penyerah.nama_lengkap === baPenyerahFilter)
     }
     if (baSearch.trim()) {
       const q = baSearch.trim().toLowerCase()
@@ -378,8 +424,80 @@ function TransferArsipContent() {
           )
       )
     }
+    if (baSortOrder === 'terlama') {
+      return [...list].sort((a, b) => (a.tanggal_pengajuan || '').localeCompare(b.tanggal_pengajuan || ''))
+    }
     return list
-  }, [allBatches, baStatusFilter, baSearch])
+  }, [allBatches, baStatusFilter, baPenyerahFilter, baSortOrder, baSearch])
+
+  const handleExportExcel = async () => {
+    if (filteredBatches.length === 0 || exportingExcel) return
+    setExportingExcel(true)
+    try {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+      const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
+        { judul: 'No.', lebar: 6, tengah: true },
+        { judul: 'Nomor BA / BST', lebar: 28, tengah: true },
+        { judul: 'Tanggal Pengajuan', lebar: 20, tengah: true },
+        { judul: 'Penyerah', lebar: 22 },
+        { judul: 'Jabatan', lebar: 22 },
+        { judul: 'Jumlah Berkas', lebar: 14, tengah: true },
+        { judul: 'Total Lembar', lebar: 14, tengah: true },
+        { judul: 'Status', lebar: 22, tengah: true },
+        { judul: 'Disetujui Atasan', lebar: 22 },
+      ]
+      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+      const kepala = kolom.map((k) => ({
+        ...garis,
+        type: String,
+        value: k.judul,
+        fontWeight: 'bold' as const,
+        backgroundColor: '#DBEAFE',
+        align: 'center' as const,
+        alignVertical: 'center' as const,
+      }))
+      const statusTextMap: Record<BatchStatusKey, string> = {
+        menunggu_persetujuan: 'Menunggu Persetujuan',
+        menunggu_penerima: 'Menunggu Penerima',
+        diterima: 'Diterima',
+        ditolak: 'Ditolak',
+      }
+      const baris = filteredBatches.map((b, idx) => {
+        const values: Array<string | number> = [
+          idx + 1,
+          b.nomor_ba,
+          formatTglWaktu(b.tanggal_pengajuan),
+          b.penyerah?.nama_lengkap || '-',
+          b.penyerah?.jabatan || '-',
+          b.items.length,
+          b.total_lembar,
+          statusTextMap[b.status] || b.status,
+          b.disetujui_atasan_oleh || '-',
+        ]
+        return values.map((val, c) => {
+          const gaya = {
+            ...garis,
+            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
+            alignVertical: 'top' as const,
+          }
+          return typeof val === 'number'
+            ? { ...gaya, type: Number, value: val }
+            : { ...gaya, type: String, value: val }
+        })
+      })
+      const today = new Date().toISOString().slice(0, 10)
+      await writeXlsxFile([kepala, ...baris], {
+        columns: kolom.map((k) => ({ width: k.lebar })),
+        sheet: 'Transfer Dokumen',
+        stickyRowsCount: 1,
+        orientation: 'landscape',
+      }).toFile(`transfer-dokumen-${today}.xlsx`)
+    } catch (err) {
+      console.error('Gagal ekspor Excel transfer dokumen:', err)
+    } finally {
+      setExportingExcel(false)
+    }
+  }
 
   // Daftar BA yang siap diterima oleh PIC Inaktif (status = menunggu_penerima)
   const pendingReceiveBatches = useMemo(
@@ -800,6 +918,17 @@ function TransferArsipContent() {
               <RefreshCw className="h-4 w-4" />
             </button>
 
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={loading || exportingExcel || filteredBatches.length === 0}
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#16A34A] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#15803D] disabled:opacity-50 transition-all cursor-pointer"
+              title="Ekspor daftar transfer ke Excel (.xlsx)"
+            >
+              {exportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4 shrink-0" />}
+              Download Excel
+            </button>
+
             {canCreateTransfer && (
               <button
                 type="button"
@@ -898,46 +1027,9 @@ function TransferArsipContent() {
       {/* ===================================================================== */}
       {activeTab === 'ba' && (
         <div className="space-y-3">
-          {/* Bar Pencarian & Filter Status BA */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-[#ECEEF5] shadow-xs">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-              {(
-                [
-                  { key: 'semua', label: `Semua (${allBatches.length})` },
-                  {
-                    key: 'menunggu_persetujuan',
-                    label: `Menunggu Persetujuan (${pendingAtasanCount})`,
-                  },
-                  {
-                    key: 'menunggu_penerima',
-                    label: `Menunggu Penerima (${pendingReceiveBatches.length})`,
-                  },
-                  {
-                    key: 'diterima',
-                    label: `Diterima (${allBatches.filter((b) => b.status === 'diterima').length})`,
-                  },
-                  {
-                    key: 'ditolak',
-                    label: `Ditolak (${allBatches.filter((b) => b.status === 'ditolak').length})`,
-                  },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setBaStatusFilter(tab.key)}
-                  className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                    baStatusFilter === tab.key
-                      ? 'bg-[#EAF5FD] text-[#1E86C8] border border-[#BCE1F9]'
-                      : 'text-[#6B7185] hover:bg-[#F4F6FA] border border-transparent'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative w-full lg:w-80">
+          {/* Bar Pencarian Ringkas */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white p-3.5 rounded-xl border border-[#ECEEF5] shadow-xs">
+            <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A90A2]" />
               <input
                 type="text"
@@ -947,6 +1039,22 @@ function TransferArsipContent() {
                 className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#D5D9E2] rounded-lg focus:outline-none focus:border-[#3BA4E8] focus:ring-2 focus:ring-[#3BA4E8]/20"
               />
             </div>
+            {(baStatusFilter !== 'semua' || baPenyerahFilter !== 'semua' || baSortOrder !== 'terbaru' || baSearch.trim() !== '') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBaStatusFilter('semua')
+                  setBaPenyerahFilter('semua')
+                  setBaSortOrder('terbaru')
+                  setBaSearch('')
+                  setOpenHeaderFilter(null)
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#F1F5F9] px-3 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#E2E8F0] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+                Reset Filter ({filteredBatches.length}/{allBatches.length})
+              </button>
+            )}
           </div>
 
           {/* Tabel Daftar BA */}
@@ -973,17 +1081,54 @@ function TransferArsipContent() {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold uppercase tracking-wider">
                     <tr>
-                      <th className="py-3 px-4">Nomor BA / BST</th>
-                      <th className="py-3 px-4">Tanggal Pengajuan</th>
-                      <th className="py-3 px-4">Penyerah</th>
-                      <th className="py-3 px-4 text-center">Jumlah Dokumen</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Aksi</th>
+                      <th className="py-3 px-3 w-12 text-center whitespace-nowrap">No</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Nomor BA / BST</th>
+                      <th className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('tanggal', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Urutkan tanggal pengajuan"
+                        >
+                          <span>Tanggal Pengajuan</span>
+                          <Filter className={`h-3.5 w-3.5 ${baSortOrder === 'terlama' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('penyerah', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Filter penyerah"
+                        >
+                          <span>Penyerah</span>
+                          <Filter className={`h-3.5 w-3.5 ${baPenyerahFilter !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="py-3 px-4 text-center whitespace-nowrap">Jumlah Dokumen</th>
+                      <th className="py-3 px-4 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('status', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Filter status transfer"
+                        >
+                          <span>Status</span>
+                          <Filter className={`h-3.5 w-3.5 ${baStatusFilter !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
+                        </button>
+                      </th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECEEF5]">
-                    {filteredBatches.map((batch) => (
+                    {filteredBatches.map((batch, idx) => (
                       <tr key={batch.nomor_ba} className="hover:bg-[#F9FBFE] transition-colors">
+                        <td className="py-3.5 px-3 text-center font-mono text-[#6B7185] whitespace-nowrap">
+                          {idx + 1}
+                        </td>
                         <td className="py-3.5 px-4">
                           <button
                             type="button"
@@ -1023,20 +1168,35 @@ function TransferArsipContent() {
                               Lihat
                             </button>
 
-                            {/* PDF BA hanya muncul setelah disetujui Atasan */}
+                            {/* PDF BA di sebelah Lihat (ikon PDF) */}
                             {batch.status !== 'menunggu_persetujuan' &&
-                              batch.status !== 'ditolak' &&
-                              batch.bukti_pdf_path && (
-                                <a
-                                  href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1.5 font-semibold text-[#0284C7] hover:bg-[#E0F2FE]"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                  PDF BA
-                                </a>
-                              )}
+                            batch.status !== 'ditolak' &&
+                            batch.bukti_pdf_path ? (
+                              <a
+                                href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
+                                title="Unduh Berita Acara PDF"
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                PDF
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 font-semibold text-[#94A3B8] cursor-not-allowed"
+                                title={
+                                  batch.status === 'menunggu_persetujuan'
+                                    ? 'PDF tersedia setelah disetujui Atasan'
+                                    : 'PDF tidak tersedia'
+                                }
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                PDF
+                              </button>
+                            )}
 
                             {/* Aksi Atasan: Setujui / Tolak saat Menunggu Persetujuan */}
                             {batch.status === 'menunggu_persetujuan' && canApproveAtasan && (
@@ -1883,6 +2043,107 @@ function TransferArsipContent() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* POPOVER FILTER HEADER TABEL */}
+      {openHeaderFilter && filterPopoverPos && (
+        <div
+          ref={filterPopoverRef}
+          style={{ top: filterPopoverPos.top, left: filterPopoverPos.left }}
+          className="fixed z-50 w-56 rounded-xl border border-[#CBD7E3] bg-white p-3 shadow-lg text-xs space-y-2"
+        >
+          {openHeaderFilter === 'tanggal' && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase text-[#1E3A5F]">Urutkan Tanggal</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBaSortOrder('terbaru')
+                  setOpenHeaderFilter(null)
+                }}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                  baSortOrder === 'terbaru' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                }`}
+              >
+                Terbaru
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBaSortOrder('terlama')
+                  setOpenHeaderFilter(null)
+                }}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                  baSortOrder === 'terlama' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                }`}
+              >
+                Terlama
+              </button>
+            </div>
+          )}
+
+          {openHeaderFilter === 'penyerah' && (
+            <div className="space-y-1 max-h-60 overflow-y-auto">
+              <p className="text-[11px] font-bold uppercase text-[#1E3A5F] mb-1">Filter Penyerah</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBaPenyerahFilter('semua')
+                  setOpenHeaderFilter(null)
+                }}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                  baPenyerahFilter === 'semua' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                }`}
+              >
+                Semua Penyerah
+              </button>
+              {penyerahOptions.map((nama) => (
+                <button
+                  key={nama}
+                  type="button"
+                  onClick={() => {
+                    setBaPenyerahFilter(nama)
+                    setOpenHeaderFilter(null)
+                  }}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer truncate ${
+                    baPenyerahFilter === nama ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  {nama}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {openHeaderFilter === 'status' && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold uppercase text-[#1E3A5F] mb-1">Filter Status</p>
+              {(
+                [
+                  { key: 'semua', label: 'Semua Status' },
+                  { key: 'menunggu_persetujuan', label: 'Menunggu Persetujuan' },
+                  { key: 'menunggu_penerima', label: 'Menunggu Penerima' },
+                  { key: 'diterima', label: 'Diterima' },
+                  { key: 'ditolak', label: 'Ditolak' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => {
+                    setBaStatusFilter(opt.key)
+                    setOpenHeaderFilter(null)
+                  }}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
+                    baStatusFilter === opt.key ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
