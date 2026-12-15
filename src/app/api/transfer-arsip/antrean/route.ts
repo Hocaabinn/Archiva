@@ -79,7 +79,8 @@ export async function GET(request: NextRequest) {
           tahap,
           disetujui_atasan_oleh: parsed.disetujuiAtasanOleh,
           catatan: parsed.catatan,
-          bukti_pdf_path: st.bukti_pdf_path || null,
+          // PDF BA hanya tersedia untuk diunduh setelah disetujui Atasan
+          bukti_pdf_path: tahap === 'menunggu_atasan' ? null : (st.bukti_pdf_path || null),
           dari_lokasi: st.dari_lokasi || st.dokumen?.lokasi_saat_ini || '-',
           ke_lokasi: st.ke_lokasi || 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01',
           tanggal_pengajuan: st.tanggal_serah || st.created_at,
