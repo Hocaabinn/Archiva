@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Ambil data unit organisasi PIC
+    // Ambil data unit organisasi default PIC
     let unitData = profile.unit as unknown as { id: string; nama: string; kode_perusahaan: string } | null
     if (!unitData && profile.unit_id) {
       const { data: u } = await supabase
@@ -75,11 +75,22 @@ export async function POST(request: NextRequest) {
       unitData = u
     }
 
-    const unitId = profile.unit_id || unitData?.id || null
-    const kodePerusahaan = unitData?.kode_perusahaan || '2000'
-
     // 3. Baca Form Data
     const formData = await request.formData()
+    const requestedUnitId = (formData.get('unit_id') as string || '').trim()
+    if (requestedUnitId) {
+      const { data: chosenUnit } = await supabase
+        .from('unit_organisasi')
+        .select('id, nama, kode_perusahaan')
+        .eq('id', requestedUnitId)
+        .single()
+      if (chosenUnit) {
+        unitData = chosenUnit
+      }
+    }
+
+    const unitId = unitData?.id || profile.unit_id || null
+    const kodePerusahaan = unitData?.kode_perusahaan || '2000'
     const utamaPath = formData.get('utama_path')
     const judul = (formData.get('judul') as string || '').trim()
     const kategoriId = (formData.get('kategori_id') as string || '').trim()
