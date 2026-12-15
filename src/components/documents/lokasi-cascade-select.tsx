@@ -29,6 +29,7 @@ interface LokasiCascadeSelectProps {
   className?: string
   label?: string
   excludeInaktif?: boolean
+  onlyInaktif?: boolean
 }
 
 export function LokasiCascadeSelect({
@@ -39,6 +40,7 @@ export function LokasiCascadeSelect({
   className = '',
   label = 'LOKASI FISIK DARI MASTER LOKASI (GEDUNG > RUANGAN > RAK)',
   excludeInaktif = false,
+  onlyInaktif = false,
 }: LokasiCascadeSelectProps) {
   const [allLokasi, setAllLokasi] = useState<LokasiItem[]>([])
   const [boksCountByRak, setBoksCountByRak] = useState<Record<string, number>>({})
@@ -92,41 +94,84 @@ export function LokasiCascadeSelect({
     }
   }, [])
 
+  // Helper deteksi lokasi inaktif
+  const isInaktifName = (nama: string) => {
+    const lower = nama.toLowerCase()
+    return lower.includes('inaktif') || lower.includes('record')
+  }
+
   // Pisahkan berdasarkan tingkat (hanya yang aktif)
   const gedungOptions = useMemo(() => {
-    return allLokasi.filter((l) => {
-      if (l.tingkat !== 'Gedung' || l.status === 'Nonaktif') return false
-      if (excludeInaktif) {
-        const lower = l.nama.toLowerCase()
-        if (lower.includes('inaktif') || lower.includes('record')) return false
-      }
-      return true
-    })
-  }, [allLokasi, excludeInaktif])
+    const aktifGedungs = allLokasi.filter(
+      (l) => l.tingkat === 'Gedung' && l.status !== 'Nonaktif'
+    )
+    if (onlyInaktif) {
+      const inaktifGedungs = aktifGedungs.filter((g) => {
+        if (isInaktifName(g.nama)) return true
+        const ruangans = allLokasi.filter(
+          (r) => r.tingkat === 'Ruangan' && r.parent_id === g.id && r.status !== 'Nonaktif'
+        )
+        return ruangans.some((r) => {
+          if (isInaktifName(r.nama)) return true
+          return allLokasi.some(
+            (k) => k.tingkat === 'Rak' && k.parent_id === r.id && k.status !== 'Nonaktif' && isInaktifName(k.nama)
+          )
+        })
+      })
+      return inaktifGedungs.length > 0 ? inaktifGedungs : aktifGedungs
+    }
+    if (excludeInaktif) {
+      return aktifGedungs.filter((l) => !isInaktifName(l.nama))
+    }
+    return aktifGedungs
+  }, [allLokasi, excludeInaktif, onlyInaktif])
 
   const ruanganOptions = useMemo(() => {
     if (!selectedGedungId) return []
-    return allLokasi.filter((l) => {
-      if (l.tingkat !== 'Ruangan' || l.parent_id !== selectedGedungId || l.status === 'Nonaktif') return false
-      if (excludeInaktif) {
-        const lower = l.nama.toLowerCase()
-        if (lower.includes('inaktif')) return false
+    const aktifRuangans = allLokasi.filter(
+      (l) => l.tingkat === 'Ruangan' && l.parent_id === selectedGedungId && l.status !== 'Nonaktif'
+    )
+    if (onlyInaktif) {
+      const selectedGedung = allLokasi.find((l) => l.id === selectedGedungId)
+      if (selectedGedung && isInaktifName(selectedGedung.nama)) {
+        return aktifRuangans
       }
-      return true
-    })
-  }, [allLokasi, selectedGedungId, excludeInaktif])
+      const inaktifRuangans = aktifRuangans.filter((r) => {
+        if (isInaktifName(r.nama)) return true
+        return allLokasi.some(
+          (k) => k.tingkat === 'Rak' && k.parent_id === r.id && k.status !== 'Nonaktif' && isInaktifName(k.nama)
+        )
+      })
+      return inaktifRuangans.length > 0 ? inaktifRuangans : aktifRuangans
+    }
+    if (excludeInaktif) {
+      return aktifRuangans.filter((l) => !l.nama.toLowerCase().includes('inaktif'))
+    }
+    return aktifRuangans
+  }, [allLokasi, selectedGedungId, excludeInaktif, onlyInaktif])
 
   const rakOptions = useMemo(() => {
     if (!selectedRuanganId) return []
-    return allLokasi.filter((l) => {
-      if (l.tingkat !== 'Rak' || l.parent_id !== selectedRuanganId || l.status === 'Nonaktif') return false
-      if (excludeInaktif) {
-        const lower = l.nama.toLowerCase()
-        if (lower.includes('inaktif')) return false
+    const aktifRaks = allLokasi.filter(
+      (l) => l.tingkat === 'Rak' && l.parent_id === selectedRuanganId && l.status !== 'Nonaktif'
+    )
+    if (onlyInaktif) {
+      const selectedGedung = allLokasi.find((l) => l.id === selectedGedungId)
+      const selectedRuangan = allLokasi.find((l) => l.id === selectedRuanganId)
+      if (
+        (selectedGedung && isInaktifName(selectedGedung.nama)) ||
+        (selectedRuangan && isInaktifName(selectedRuangan.nama))
+      ) {
+        return aktifRaks
       }
-      return true
-    })
-  }, [allLokasi, selectedRuanganId, excludeInaktif])
+      const inaktifRaks = aktifRaks.filter((k) => isInaktifName(k.nama))
+      return inaktifRaks.length > 0 ? inaktifRaks : aktifRaks
+    }
+    if (excludeInaktif) {
+      return aktifRaks.filter((l) => !l.nama.toLowerCase().includes('inaktif'))
+    }
+    return aktifRaks
+  }, [allLokasi, selectedGedungId, selectedRuanganId, excludeInaktif, onlyInaktif])
 
   // Inisialisasi awal bila valueRakId sudah ada
   useEffect(() => {
