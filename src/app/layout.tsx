@@ -30,6 +30,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
 };
 
@@ -156,6 +158,19 @@ export default function RootLayout({
                   if (shouldSuppress(combined, '', combined)) return;
                   return origWarn.apply(console, arguments);
                 };
+                // 5. Kunci pinch-to-zoom browser di semua halaman (iOS Safari/Chrome WebKit & Android)
+                // tanpa mengganggu scroll 1 jari maupun zoom khusus pratinjau hasil scan dokumen.
+                var preventPinch = function(e) {
+                  if (e && e.cancelable) e.preventDefault();
+                };
+                document.addEventListener('gesturestart', preventPinch, { passive: false });
+                document.addEventListener('gesturechange', preventPinch, { passive: false });
+                document.addEventListener('gestureend', preventPinch, { passive: false });
+                document.addEventListener('touchmove', function(e) {
+                  if (e.touches && e.touches.length > 1 && e.cancelable) {
+                    e.preventDefault();
+                  }
+                }, { passive: false });
               })();
             `,
           }}
