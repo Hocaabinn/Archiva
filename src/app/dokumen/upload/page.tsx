@@ -25,7 +25,6 @@ import {
   Loader2,
   Mic,
   MicOff,
-  Scan,
   X,
   Camera,
   Building2,
@@ -1047,17 +1046,8 @@ export default function UploadDokumenPage() {
                 </h1>
               </div>
 
-              {/* Tombol Scan QR & Kosongkan di sebelah judul formulir */}
+              {/* Tombol Kosongkan di sebelah judul formulir */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => startCamera('qr')}
-                  title="Scan Barcode / QR dari Kamera untuk nomor payment"
-                  className="inline-flex items-center gap-1.5 border border-[#BAE6FD] bg-white hover:bg-[#F0F9FF] px-3.5 h-9 rounded-lg text-xs font-semibold text-[#0369A1] transition-colors shadow-2xs cursor-pointer"
-                >
-                  <Scan className="w-4 h-4 text-[#0284C7]" />
-                  <span>Scan QR</span>
-                </button>
                 <button
                   type="button"
                   onClick={resetForm}
@@ -1471,7 +1461,7 @@ export default function UploadDokumenPage() {
                     ) : (
                       <div className="text-xs font-mono text-[#64748B]">
                         <span className="font-bold text-[#0284C7] underline underline-offset-2">Pilih Berkas PDF</span> atau seret file ke area ini
-                        <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Scan / Foto Dokumen di atas</span>
+                        <span className="text-[10px] text-[#94A3B8] block mt-1">Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Buka Kamera Scan Dokumen di kanan atas</span>
                       </div>
                     )}
                   </label>
