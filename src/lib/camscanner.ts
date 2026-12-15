@@ -2610,10 +2610,10 @@ export function warpDocumentBase(
   let dstW = Math.round(aspect >= 1 ? longest : longest * aspect)
   let dstH = Math.round(aspect >= 1 ? longest / aspect : longest)
 
-  const MAX_DIM = forOcr ? 2000 : 2400
+  const MAX_DIM = forOcr ? 2000 : 2800
   const MIN_LONG = forOcr
     ? Math.min(1650, Math.round(longest * 1.4))
-    : Math.min(2200, Math.max(1900, Math.round(longest * 2.2)))
+    : Math.min(2500, Math.max(2100, Math.round(longest * 2.4)))
   const longOut = Math.max(dstW, dstH)
   if (longOut > MAX_DIM || longOut < MIN_LONG) {
     const scale = (longOut > MAX_DIM ? MAX_DIM : MIN_LONG) / longOut

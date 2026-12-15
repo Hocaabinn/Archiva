@@ -181,12 +181,22 @@ export function CamScannerView({
   const [isProcessingWarp, setIsProcessingWarp] = useState(false)
   // true setelah pengguna menekan "Putar" → hentikan putar otomatis untuk foto ini
   const [manualRotated, setManualRotated] = useState(false)
-  // Zoom & geser pratinjau hasil scan (2 jari cubit hanya memperbesar gambar dokumen, bukan mengecilkan halaman web)
+  // Zoom & geser pratinjau hasil scan: 120fps GPU direct-DOM saat cubit/geser + render ulang Retina HD dari kanvas lossless saat berhenti
   const [previewZoom, setPreviewZoom] = useState(1)
-  const [previewPan, setPreviewPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [hdZoomReady, setHdZoomReady] = useState(false)
+  const zoomTransformRef = useRef<{ zoom: number; x: number; y: number }>({ zoom: 1, x: 0, y: 0 })
+  const previewBoxRef = useRef<HTMLDivElement | null>(null)
+  const previewImgRef = useRef<HTMLImageElement | null>(null)
+  const hdZoomCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const zoomRafRef = useRef<number | null>(null)
+  const hdRedrawTimerRef = useRef<number | null>(null)
   const pinchStateRef = useRef<{
     startDist: number
     startZoom: number
+    startPanX: number
+    startPanY: number
+    startMidX: number
+    startMidY: number
     lastPanX: number
     lastPanY: number
     isPanning: boolean
@@ -194,11 +204,108 @@ export function CamScannerView({
   }>({
     startDist: 0,
     startZoom: 1,
+    startPanX: 0,
+    startPanY: 0,
+    startMidX: 0,
+    startMidY: 0,
     lastPanX: 0,
     lastPanY: 0,
     isPanning: false,
     lastTap: 0,
   })
+
+  const clampPanForZoom = useCallback((x: number, y: number, zoom: number) => {
+    const box = previewBoxRef.current
+    const cw = box?.clientWidth ?? 360
+    const ch = box?.clientHeight ?? 500
+    const maxPanX = Math.max(0, (cw * (zoom - 1)) / 2)
+    const maxPanY = Math.max(0, (ch * (zoom - 1)) / 2)
+    return {
+      x: Math.max(-maxPanX, Math.min(maxPanX, x)),
+      y: Math.max(-maxPanY, Math.min(maxPanY, y)),
+    }
+  }, [])
+
+  const flushPreviewTransform = useCallback((animate = false) => {
+    const img = previewImgRef.current
+    if (!img) return
+    const { zoom, x, y } = zoomTransformRef.current
+    img.style.transition = animate ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+    img.style.transform =
+      zoom > 1.005 ? `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${zoom.toFixed(4)})` : 'translate3d(0, 0, 0) scale(1)'
+  }, [])
+
+  const schedulePreviewTransform = useCallback(() => {
+    if (zoomRafRef.current !== null) return
+    zoomRafRef.current = requestAnimationFrame(() => {
+      zoomRafRef.current = null
+      flushPreviewTransform(false)
+    })
+  }, [flushPreviewTransform])
+
+  const renderHdZoomCanvas = useCallback(
+    (srcCanvas: HTMLCanvasElement | null | undefined) => {
+      const { zoom, x, y } = zoomTransformRef.current
+      const box = previewBoxRef.current
+      const hdCanvas = hdZoomCanvasRef.current
+      if (!srcCanvas || !box || !hdCanvas || zoom <= 1.04) {
+        setHdZoomReady(false)
+        return
+      }
+      const cw = hdCanvas.clientWidth
+      const ch = hdCanvas.clientHeight
+      if (cw <= 0 || ch <= 0) return
+
+      const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1))
+      const bw = Math.round(cw * dpr)
+      const bh = Math.round(ch * dpr)
+      if (hdCanvas.width !== bw || hdCanvas.height !== bh) {
+        hdCanvas.width = bw
+        hdCanvas.height = bh
+      }
+      const ctx = hdCanvas.getContext('2d')
+      if (!ctx) return
+
+      const iw = srcCanvas.width
+      const ih = srcCanvas.height
+      const fitScale = Math.min(cw / iw, ch / ih)
+      const dispW = iw * fitScale
+      const dispH = ih * fitScale
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cw, ch)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.translate(cw / 2 + x, ch / 2 + y)
+      ctx.scale(zoom, zoom)
+      ctx.drawImage(srcCanvas, -dispW / 2, -dispH / 2, dispW, dispH)
+      setHdZoomReady(true)
+    },
+    []
+  )
+
+  const resetPreviewZoom = useCallback(
+    (animate = false) => {
+      if (hdRedrawTimerRef.current !== null) {
+        window.clearTimeout(hdRedrawTimerRef.current)
+        hdRedrawTimerRef.current = null
+      }
+      zoomTransformRef.current = { zoom: 1, x: 0, y: 0 }
+      setHdZoomReady(false)
+      setPreviewZoom(1)
+      flushPreviewTransform(animate)
+    },
+    [flushPreviewTransform]
+  )
+
+  // Jika pengguna mengganti mode (Dokumen Asli ↔ Pertajam) saat sedang zoom, perbarui kanvas Retina HD secara instan
+  useEffect(() => {
+    if (previewZoom > 1.04 && previewResult?.canvas && !isComparing) {
+      renderHdZoomCanvas(previewResult.canvas)
+    } else if (previewZoom <= 1.04) {
+      setHdZoomReady(false)
+    }
+  }, [previewResult, previewZoom, isComparing, renderHdZoomCanvas])
   // OCR latar belakang: mulai membaca teks begitu hasil scan tampil
   const [ocrStatus, setOcrStatus] = useState<'idle' | 'reading' | 'done' | 'failed'>('idle')
   const ocrJobRef = useRef<Promise<HasilOcrKamera> | null>(null)
@@ -368,8 +475,7 @@ export function CamScannerView({
       setPreviewResult(null)
       setRawStraightUrl(null)
       setIsComparing(false)
-      setPreviewZoom(1)
-      setPreviewPan({ x: 0, y: 0 })
+      resetPreviewZoom(false)
       setEditQuad(snapshotQuad ?? FULL_QUAD)
       setManualRotated(false)
       setIsAdjustingCorners(false)
@@ -447,7 +553,7 @@ export function CamScannerView({
       capturingRef.current = false
       setIsCapturing(false)
     }
-  }, [videoRef, streamRef, detectedQuad, enhanceMode, startBackgroundOcr, renderWarpedWithCache])
+  }, [videoRef, streamRef, detectedQuad, enhanceMode, startBackgroundOcr, renderWarpedWithCache, resetPreviewZoom])
 
   const captureFrameRef = useRef(captureFrame)
   useEffect(() => {
@@ -668,8 +774,7 @@ export function CamScannerView({
     setRawStraightUrl(null)
     setIsClarifyingSweep(false)
     setIsComparing(false)
-    setPreviewZoom(1)
-    setPreviewPan({ x: 0, y: 0 })
+    resetPreviewZoom(false)
     setIsAdjustingCorners(false)
     setEnhanceMode('sharpen')
     trackerRef.current.reset()
@@ -967,64 +1072,128 @@ export function CamScannerView({
             </div>
           ) : (
             <div
+              ref={previewBoxRef}
               onTouchStart={(e) => {
+                if (hdRedrawTimerRef.current !== null) {
+                  window.clearTimeout(hdRedrawTimerRef.current)
+                  hdRedrawTimerRef.current = null
+                }
                 if (e.touches.length === 2) {
                   e.preventDefault()
-                  const dx = e.touches[0].clientX - e.touches[1].clientX
-                  const dy = e.touches[0].clientY - e.touches[1].clientY
+                  setHdZoomReady(false)
+                  const t0 = e.touches[0]
+                  const t1 = e.touches[1]
+                  const dx = t0.clientX - t1.clientX
+                  const dy = t0.clientY - t1.clientY
+                  const rect = previewBoxRef.current?.getBoundingClientRect()
+                  const cx = rect ? rect.left + rect.width / 2 : 0
+                  const cy = rect ? rect.top + rect.height / 2 : 0
                   pinchStateRef.current.startDist = Math.hypot(dx, dy)
-                  pinchStateRef.current.startZoom = previewZoom
+                  pinchStateRef.current.startZoom = zoomTransformRef.current.zoom
+                  pinchStateRef.current.startPanX = zoomTransformRef.current.x
+                  pinchStateRef.current.startPanY = zoomTransformRef.current.y
+                  pinchStateRef.current.startMidX = (t0.clientX + t1.clientX) / 2 - cx
+                  pinchStateRef.current.startMidY = (t0.clientY + t1.clientY) / 2 - cy
                   pinchStateRef.current.isPanning = false
                 } else if (e.touches.length === 1) {
                   const now = Date.now()
+                  const t0 = e.touches[0]
                   if (now - pinchStateRef.current.lastTap < 280) {
-                    setPreviewZoom((z) => {
-                      const next = z > 1.05 ? 1 : 2
-                      if (next === 1) setPreviewPan({ x: 0, y: 0 })
-                      return next
-                    })
+                    pinchStateRef.current.lastTap = 0
+                    if (zoomTransformRef.current.zoom > 1.05) {
+                      resetPreviewZoom(true)
+                    } else {
+                      const targetZoom = 2.6
+                      const rect = previewBoxRef.current?.getBoundingClientRect()
+                      const relX = rect ? t0.clientX - (rect.left + rect.width / 2) : 0
+                      const relY = rect ? t0.clientY - (rect.top + rect.height / 2) : 0
+                      const clamped = clampPanForZoom(
+                        -relX * (targetZoom - 1),
+                        -relY * (targetZoom - 1),
+                        targetZoom
+                      )
+                      setHdZoomReady(false)
+                      zoomTransformRef.current = { zoom: targetZoom, x: clamped.x, y: clamped.y }
+                      flushPreviewTransform(true)
+                      setPreviewZoom(targetZoom)
+                      hdRedrawTimerRef.current = window.setTimeout(() => {
+                        renderHdZoomCanvas(previewResult?.canvas)
+                      }, 240)
+                    }
+                    return
                   }
                   pinchStateRef.current.lastTap = now
-                  if (previewZoom > 1.02) {
+                  if (zoomTransformRef.current.zoom > 1.02) {
+                    setHdZoomReady(false)
                     pinchStateRef.current.isPanning = true
-                    pinchStateRef.current.lastPanX = e.touches[0].clientX
-                    pinchStateRef.current.lastPanY = e.touches[0].clientY
+                    pinchStateRef.current.lastPanX = t0.clientX
+                    pinchStateRef.current.lastPanY = t0.clientY
                   }
                 }
               }}
               onTouchMove={(e) => {
                 if (e.touches.length === 2 && pinchStateRef.current.startDist > 10) {
                   e.preventDefault()
-                  const dx = e.touches[0].clientX - e.touches[1].clientX
-                  const dy = e.touches[0].clientY - e.touches[1].clientY
-                  const dist = Math.hypot(dx, dy)
+                  const t0 = e.touches[0]
+                  const t1 = e.touches[1]
+                  const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY)
                   const nextZoom = Math.max(
                     1,
-                    Math.min(4, (pinchStateRef.current.startZoom * dist) / pinchStateRef.current.startDist)
+                    Math.min(5, (pinchStateRef.current.startZoom * dist) / pinchStateRef.current.startDist)
                   )
-                  setPreviewZoom(nextZoom)
-                  if (nextZoom <= 1.02) setPreviewPan({ x: 0, y: 0 })
-                } else if (e.touches.length === 1 && pinchStateRef.current.isPanning && previewZoom > 1.02) {
+                  const rect = previewBoxRef.current?.getBoundingClientRect()
+                  const cx = rect ? rect.left + rect.width / 2 : 0
+                  const cy = rect ? rect.top + rect.height / 2 : 0
+                  const curMidX = (t0.clientX + t1.clientX) / 2 - cx
+                  const curMidY = (t0.clientY + t1.clientY) / 2 - cy
+                  const ratio = nextZoom / Math.max(1, pinchStateRef.current.startZoom)
+                  const rawX =
+                    curMidX - (pinchStateRef.current.startMidX - pinchStateRef.current.startPanX) * ratio
+                  const rawY =
+                    curMidY - (pinchStateRef.current.startMidY - pinchStateRef.current.startPanY) * ratio
+                  const clamped = nextZoom <= 1.02 ? { x: 0, y: 0 } : clampPanForZoom(rawX, rawY, nextZoom)
+                  zoomTransformRef.current = { zoom: nextZoom, x: clamped.x, y: clamped.y }
+                  schedulePreviewTransform()
+                } else if (
+                  e.touches.length === 1 &&
+                  pinchStateRef.current.isPanning &&
+                  zoomTransformRef.current.zoom > 1.02
+                ) {
                   e.preventDefault()
-                  const dx = e.touches[0].clientX - pinchStateRef.current.lastPanX
-                  const dy = e.touches[0].clientY - pinchStateRef.current.lastPanY
-                  pinchStateRef.current.lastPanX = e.touches[0].clientX
-                  pinchStateRef.current.lastPanY = e.touches[0].clientY
-                  setPreviewPan((prev) => ({
-                    x: Math.max(-260, Math.min(260, prev.x + dx)),
-                    y: Math.max(-360, Math.min(360, prev.y + dy)),
-                  }))
+                  const t0 = e.touches[0]
+                  const dx = t0.clientX - pinchStateRef.current.lastPanX
+                  const dy = t0.clientY - pinchStateRef.current.lastPanY
+                  pinchStateRef.current.lastPanX = t0.clientX
+                  pinchStateRef.current.lastPanY = t0.clientY
+                  const cur = zoomTransformRef.current
+                  const clamped = clampPanForZoom(cur.x + dx, cur.y + dy, cur.zoom)
+                  zoomTransformRef.current = { zoom: cur.zoom, x: clamped.x, y: clamped.y }
+                  schedulePreviewTransform()
                 }
               }}
               onTouchEnd={(e) => {
                 if (e.touches.length < 2) {
                   pinchStateRef.current.startDist = 0
                 }
+                if (e.touches.length === 1 && zoomTransformRef.current.zoom > 1.02) {
+                  pinchStateRef.current.isPanning = true
+                  pinchStateRef.current.lastPanX = e.touches[0].clientX
+                  pinchStateRef.current.lastPanY = e.touches[0].clientY
+                }
                 if (e.touches.length === 0) {
                   pinchStateRef.current.isPanning = false
-                  if (previewZoom <= 1.02) {
-                    setPreviewZoom(1)
-                    setPreviewPan({ x: 0, y: 0 })
+                  const cur = zoomTransformRef.current
+                  if (cur.zoom <= 1.04) {
+                    resetPreviewZoom(true)
+                  } else {
+                    const clamped = clampPanForZoom(cur.x, cur.y, cur.zoom)
+                    zoomTransformRef.current = { zoom: cur.zoom, x: clamped.x, y: clamped.y }
+                    flushPreviewTransform(false)
+                    setPreviewZoom(cur.zoom)
+                    // Render ulang langsung dari kanvas lossless 2800px di resolusi Retina penuh agar teks makin tajam saat di-zoom
+                    hdRedrawTimerRef.current = window.setTimeout(() => {
+                      renderHdZoomCanvas(previewResult?.canvas)
+                    }, 35)
                   }
                 }
               }}
@@ -1052,6 +1221,7 @@ export function CamScannerView({
                   `}</style>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
+                    ref={previewImgRef}
                     src={
                       isComparing && rawStraightUrl
                         ? rawStraightUrl
@@ -1061,19 +1231,25 @@ export function CamScannerView({
                     }
                     alt="Hasil Scan"
                     draggable={false}
-                    style={
-                      previewZoom > 1.01
-                        ? {
-                            transform: `translate3d(${previewPan.x}px, ${previewPan.y}px, 0) scale(${previewZoom})`,
-                            transformOrigin: 'center center',
-                          }
-                        : isClarifyingSweep
-                          ? { animation: 'archivaDocZoomIn 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both' }
-                          : undefined
-                    }
+                    style={{
+                      transformOrigin: 'center center',
+                      willChange: 'transform',
+                      backfaceVisibility: 'hidden',
+                      ...(isClarifyingSweep && previewZoom <= 1.01
+                        ? { animation: 'archivaDocZoomIn 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both' }
+                        : {}),
+                    }}
                     className={`${
                       isFullscreen ? 'h-full w-full' : 'max-h-[380px] w-auto'
-                    } rounded object-contain shadow-lg select-none transition-[filter] duration-200`}
+                    } rounded object-contain shadow-lg select-none`}
+                  />
+
+                  {/* Lapisan Retina HD saat zoom berhenti: menggambar langsung dari kanvas 2800px lossless agar semakin di-zoom semakin tajam tanpa pecah */}
+                  <canvas
+                    ref={hdZoomCanvasRef}
+                    className={`pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-100 ${
+                      hdZoomReady && !isComparing && !isClarifyingSweep ? 'opacity-100' : 'opacity-0'
+                    }`}
                   />
 
                   {/* Tahap 2 Gaya CamScanner: Garis Laser Sapuan Penjernih HD di atas dokumen yang sudah ter-zoom tegak */}
@@ -1099,10 +1275,7 @@ export function CamScannerView({
                   {previewZoom > 1.05 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setPreviewZoom(1)
-                        setPreviewPan({ x: 0, y: 0 })
-                      }}
+                      onClick={() => resetPreviewZoom(true)}
                       className="absolute bottom-2 right-2 rounded-full bg-black/75 border border-white/20 px-2.5 py-1 text-[10px] font-semibold text-white cursor-pointer"
                     >
                       {previewZoom.toFixed(1)}× (Reset)
