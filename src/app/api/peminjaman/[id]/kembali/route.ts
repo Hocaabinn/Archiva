@@ -6,6 +6,8 @@ import {
   kirimNotifikasiKeUser,
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
+import { isKodeScanCocok, normalisasiKodeScan } from '@/lib/peminjaman-validasi'
+import { hitungNomorBaPengembalian } from '@/lib/server-peminjaman'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,7 +59,7 @@ export async function POST(
     let { data: loan, error: loanError } = await admin
       .from('peminjaman')
       .select(`
-        id, dokumen_id, peminjam_id, status, keperluan, pengembalian_diajukan_at, alasan_pengembalian,
+        id, dokumen_id, peminjam_id, tanggal_pinjam, tanggal_kembali, status, keperluan, pengembalian_diajukan_at, alasan_pengembalian,
         dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
       `)
       .eq('id', id)
@@ -67,7 +69,7 @@ export async function POST(
       const fb = await admin
         .from('peminjaman')
         .select(`
-          id, dokumen_id, peminjam_id, status, keperluan, pengembalian_diajukan_at,
+          id, dokumen_id, peminjam_id, tanggal_pinjam, tanggal_kembali, status, keperluan, pengembalian_diajukan_at,
           dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
         `)
         .eq('id', id)
@@ -116,8 +118,8 @@ export async function POST(
     const userNama = profile?.nama_lengkap || profile?.nama || user.email || 'Pengguna'
     const nowIso = new Date().toISOString()
 
-    // LANGKAH 1: Peminjam (staff) mengklik "Kembalikan Berkas" -> menunggu penerimaan PIC
-    if (isBorrower && profile?.role === 'staff' && !loan.pengembalian_diajukan_at) {
+    // LANGKAH 1: Peminjam (staff / non-PIC pengelola) mengajukan Pengembalian -> menunggu penerimaan PIC
+    if (isBorrower && !isPicPengelola && !loan.pengembalian_diajukan_at) {
       if (!alasanPengembalian) {
         return NextResponse.json(
           { error: 'Alasan pengembalian wajib diisi.' },
@@ -127,10 +129,10 @@ export async function POST(
 
       let tglAjukanIso = nowIso
       if (tanggalPengembalianRaw) {
-        const todayYmd = nowIso.slice(0, 10)
-        if (tanggalPengembalianRaw > todayYmd) {
+        const minPinjamYmd = loan.tanggal_pinjam ? String(loan.tanggal_pinjam).slice(0, 10) : ''
+        if (minPinjamYmd && tanggalPengembalianRaw < minPinjamYmd) {
           return NextResponse.json(
-            { error: 'Tanggal pengembalian tidak boleh melebihi hari ini.' },
+            { error: 'Tanggal pengembalian tidak boleh lebih awal dari tanggal peminjaman.' },
             { status: 400 }
           )
         }
@@ -195,7 +197,17 @@ export async function POST(
       )
     }
 
-    // LANGKAH 2: PIC Arsip menerima & menyimpan kembali dokumen ATAU menolak pengembalian
+    // LANGKAH 2: PIC Arsip menerima & menyimpan kembali dokumen (wajib scan ulang QR/Barcode) ATAU menolak pengembalian
+    if (!isPicPengelola) {
+      return NextResponse.json(
+        {
+          error:
+            'Akses Ditolak: Hanya PIC Arsip pengelola yang dapat menerima atau menolak pengembalian dokumen.',
+        },
+        { status: 403 }
+      )
+    }
+
     if (!loan.pengembalian_diajukan_at) {
       return NextResponse.json(
         {
@@ -261,16 +273,63 @@ export async function POST(
       })
     }
 
-    const { data: updatedLoan, error: upError } = await admin
+    // ATURAN KERAS: Wajib scan ulang QR/Barcode kode arsip fisik saat PIC menerima pengembalian
+    const rawScan =
+      typeof body.scanned_kode_arsip === 'string'
+        ? body.scanned_kode_arsip
+        : typeof body.kode_scan === 'string'
+          ? body.kode_scan
+          : ''
+    const scannedKode = normalisasiKodeScan(rawScan)
+
+    if (!scannedKode) {
+      return NextResponse.json(
+        {
+          error:
+            'Wajib memindai (scan) ulang QR/Barcode kode arsip berkas fisik terlebih dahulu sebelum menerima pengembalian dokumen.',
+        },
+        { status: 400 }
+      )
+    }
+
+    if (!isKodeScanCocok(rawScan, doc?.kode_arsip)) {
+      return NextResponse.json(
+        {
+          error: `Kode arsip hasil scan (${scannedKode}) tidak cocok dengan dokumen yang dikembalikan (${doc?.kode_arsip || '-'}). Pastikan fisik berkas yang diterima benar.`,
+        },
+        { status: 400 }
+      )
+    }
+
+    const tanggalKembaliFinal = loan.pengembalian_diajukan_at || nowIso
+    const nomorBaKembali = await hitungNomorBaPengembalian(admin, loan.id, tanggalKembaliFinal)
+
+    let { data: updatedLoan, error: upError } = await admin
       .from('peminjaman')
       .update({
         status: 'Dikembalikan',
-        tanggal_kembali: loan.pengembalian_diajukan_at || nowIso,
+        tanggal_kembali: tanggalKembaliFinal,
         pic_inaktif_id: user.id,
+        nomor_ba_kembali: nomorBaKembali,
       })
       .eq('id', loan.id)
       .select()
       .single()
+
+    if (upError && upError.message?.includes('nomor_ba_kembali')) {
+      const fb = await admin
+        .from('peminjaman')
+        .update({
+          status: 'Dikembalikan',
+          tanggal_kembali: tanggalKembaliFinal,
+          pic_inaktif_id: user.id,
+        })
+        .eq('id', loan.id)
+        .select()
+        .single()
+      updatedLoan = fb.data
+      upError = fb.error
+    }
 
     if (upError) {
       return NextResponse.json({ error: upError.message }, { status: 500 })
@@ -280,22 +339,23 @@ export async function POST(
       dokumen_id: loan.dokumen_id,
       user_id: user.id,
       aksi: 'peminjaman',
-      keterangan: `PIC Arsip (${userNama}) menerima kembali dan menyimpan dokumen "${doc?.judul}" (${doc?.kode_arsip}). Status peminjaman: Dikembalikan. Berita Acara Pengembalian diterbitkan.`,
+      keterangan: `PIC Arsip (${userNama}) menerima kembali dan menyimpan dokumen "${doc?.judul}" (${doc?.kode_arsip}) terverifikasi via scan ulang QR/Barcode. Status peminjaman: Dikembalikan. Berita Acara Pengembalian diterbitkan (${nomorBaKembali}).`,
     })
 
     await kirimNotifikasiKeUser({
       userId: loan.peminjam_id,
-      judul: 'Pengembalian Berkas Diterima & Berita Acara Terbit',
-      isi: `Dokumen "${doc?.judul}" (${doc?.kode_arsip}) telah diterima kembali oleh PIC Arsip (${userNama}). Berita Acara Pengembalian (PDF) sudah dapat diunduh.`,
+      judul: `Pengembalian Berkas Diterima (Scan Terverifikasi) & BA Terbit — ${nomorBaKembali}`,
+      isi: `Dokumen "${doc?.judul}" (${doc?.kode_arsip}) telah dipindai (scan) ulang dan diterima kembali oleh PIC Arsip (${userNama}). Berita Acara Pengembalian (${nomorBaKembali}) sudah dapat diunduh.`,
       dokumenId: loan.dokumen_id,
     })
 
     return NextResponse.json({
       success: true,
       step: 'dikembalikan',
+      nomorBa: nomorBaKembali,
       baKembaliPdfUrl: `/api/peminjaman/${loan.id}/ba-pdf?jenis=pengembalian`,
       message:
-        'Dokumen berhasil diterima kembali (Status: Dikembalikan) dan Berita Acara Pengembalian siap diunduh.',
+        `Scan ulang cocok! Dokumen berhasil diterima kembali (Status: Dikembalikan) dan Berita Acara Pengembalian (${nomorBaKembali}) siap diunduh.`,
       data: updatedLoan,
     })
   } catch (err: unknown) {
