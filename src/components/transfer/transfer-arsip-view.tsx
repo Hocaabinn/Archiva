@@ -918,7 +918,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             <p className="text-xs sm:text-sm text-[#4B5163]">
               {mode === 'terima'
                 ? 'Verifikasi fisik berkas Hardcopy yang ditransfer dari Unit Pengolah ke Gudang Inaktif melalui scan Kode Arsip dan rekomendasi Rak & Boks Inaktif.'
-                : 'Daftar Berita Acara Serah Terima (BST/BA) transfer arsip Hardcopy dari Aktif ke Gudang Inaktif.'}
+                : 'Daftar Berita Acara Serah Terima (BST/BA) khusus transfer arsip yang memiliki dokumen fisik (Hardcopy) dari Aktif ke Gudang Inaktif.'}
             </p>
           </div>
 
@@ -1613,7 +1613,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   Proses Transfer Dokumen (Hardcopy Aktif)
                 </h2>
                 <p className="text-xs text-[#6B7185] mt-0.5">
-                  Pilih dokumen Aktif berstatus <strong>Hardcopy</strong> yang akan dimasukkan ke keranjang Berita Acara (BST/BA) transfer ke Inaktif.
+                  Pilih arsip Aktif yang memiliki <strong>dokumen fisik (Hardcopy)</strong> untuk dimasukkan ke Berita Acara (BST/BA) transfer ke Gudang Inaktif.
                 </p>
               </div>
               <button
