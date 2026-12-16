@@ -73,7 +73,7 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   })
 
   page.drawText(
-    `Pada hari ini, ${tglFormatted}, berdasarkan persetujuan Atasan, telah diserahkan berkas fisik arsip untuk keperluan peminjaman resmi dengan rincian sebagai berikut:`,
+    `Pada hari ini, ${tglFormatted}, berdasarkan persetujuan Atasan dan hasil verifikasi pindai (scan) QR/Barcode pada fisik berkas, telah diserahterimakan berkas fisik arsip untuk keperluan peminjaman resmi dengan rincian sebagai berikut:`,
     { x: 50, y, size: 8.5, font: fontRegular, color: dark, maxWidth: width - 100, lineHeight: 12 }
   )
   y -= 34
