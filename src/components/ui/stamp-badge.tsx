@@ -14,7 +14,7 @@ export function StampBadge({ status, className = '' }: StampProps) {
     case 'lunas':
     case 'diterima':
       badgeClass = 'stamp-badge-green'
-      label = status === 'aktif' ? 'AKTIF' : status === 'lunas' ? 'LUNAS' : 'DITERIMA'
+      label = status === 'aktif' ? 'DOKUMEN AKTIF' : status === 'lunas' ? 'LUNAS' : 'DITERIMA'
       break
     case 'menunggu_persetujuan':
       badgeClass = 'stamp-badge-amber'
@@ -39,7 +39,7 @@ export function StampBadge({ status, className = '' }: StampProps) {
       break
     case 'inaktif':
       badgeClass = 'stamp-badge-gray'
-      label = 'INAKTIF'
+      label = 'DOKUMEN INAKTIF'
       break
   }
 
