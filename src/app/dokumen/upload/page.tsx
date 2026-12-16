@@ -94,10 +94,10 @@ export default function UploadDokumenPage() {
   const [tanggalDokumen, setTanggalDokumen] = useState(() => new Date().toISOString().slice(0, 10))
   const [tanggalInputText, setTanggalInputText] = useState(() => {
     const iso = new Date().toISOString().slice(0, 10)
-    const [y, m, d] = iso.split('-')
-    return `${d}/${m}/${y}`
+    const [, m, d] = iso.split('-')
+    return `${d}/${m}`
   })
-  const [tahunDokumenInput, setTahunDokumenInput] = useState(() => new Date().toISOString().slice(0, 4))
+  const [tahunDokumenInput, setTahunDokumenInput] = useState('')
   const datePickerRef = useRef<HTMLInputElement | null>(null)
   const [docVoucherInput, setDocVoucherInput] = useState('')
   const [jumlahHalaman, setJumlahHalaman] = useState<number | ''>('')
@@ -453,7 +453,7 @@ export default function UploadDokumenPage() {
       if (metadata.tanggalDokumen) {
         setTanggalDokumen(metadata.tanggalDokumen)
         const [y, m, d] = metadata.tanggalDokumen.split('-')
-        if (y && m && d) setTanggalInputText(`${d}/${m}/${y}`)
+        if (y && m && d) setTanggalInputText(`${d}/${m}`)
         setTahunDokumenInput(metadata.tanggalDokumen.slice(0, 4))
       } else if (metadata.tahun) {
         setTahunDokumenInput(metadata.tahun)
@@ -522,10 +522,10 @@ export default function UploadDokumenPage() {
     setKodePerusahaanBerkas('')
     setJumlahHalaman('')
     const todayIso = new Date().toISOString().slice(0, 10)
-    const [ty, tm, td] = todayIso.split('-')
+    const [, tm, td] = todayIso.split('-')
     setTanggalDokumen(todayIso)
-    setTanggalInputText(`${td}/${tm}/${ty}`)
-    setTahunDokumenInput(ty)
+    setTanggalInputText(`${td}/${tm}`)
+    setTahunDokumenInput('')
     setPenandatangan('')
     setDeskripsi('')
     setSelectedFile(null)
@@ -635,7 +635,7 @@ export default function UploadDokumenPage() {
     if (extracted.tanggalDokumen) {
       setTanggalDokumen(extracted.tanggalDokumen)
       const [y, m, d] = extracted.tanggalDokumen.split('-')
-      if (y && m && d) setTanggalInputText(`${d}/${m}/${y}`)
+      if (y && m && d) setTanggalInputText(`${d}/${m}`)
       setTahunDokumenInput(extracted.tanggalDokumen.slice(0, 4))
     } else if (extracted.tahun) {
       setTahunDokumenInput(extracted.tahun)
@@ -1511,7 +1511,7 @@ export default function UploadDokumenPage() {
               </div>
             )}
 
-            {/* FIELD WAJIB M3: TAHUN DOKUMEN, TANGGAL DOKUMEN (DD/MM/YYYY), & JUMLAH HALAMAN */}
+            {/* FIELD WAJIB M3: TAHUN DOKUMEN, TANGGAL & BULAN (DD/MM), & JUMLAH HALAMAN */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
               {/* 1. TAHUN DOKUMEN (4 DIGIT UNTUK KODE ARSIP) */}
               <div className="space-y-1.5 border-l-3 border-[#0284C7] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
@@ -1523,7 +1523,14 @@ export default function UploadDokumenPage() {
                   inputMode="numeric"
                   maxLength={4}
                   value={tahunDokumenInput}
-                  onChange={(e) => setTahunDokumenInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  onChange={(e) => {
+                    const y = e.target.value.replace(/\D/g, '').slice(0, 4)
+                    setTahunDokumenInput(y)
+                    if (y.length === 4) {
+                      const [, curM, curD] = (tanggalDokumen || new Date().toISOString().slice(0, 10)).split('-')
+                      if (curM && curD) setTanggalDokumen(`${y}-${curM}-${curD}`)
+                    }
+                  }}
                   required
                   placeholder="2026"
                   className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg px-2.5 sm:px-3 text-xs font-mono font-bold text-[#0284C7] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
@@ -1533,39 +1540,35 @@ export default function UploadDokumenPage() {
                 </p>
               </div>
 
-              {/* 2. TANGGAL DOKUMEN (SELALU FORMAT DD/MM/YYYY DI MOBILE & DESKTOP) */}
+              {/* 2. TANGGAL & BULAN DOKUMEN (FORMAT DD/MM, TAHUN DARI KOLOM SAMPING) */}
               <div className="space-y-1.5 border-l-3 border-[#0369A1] pl-2.5 sm:pl-3.5 py-1 bg-[#F8FBFE] rounded-r-xl min-w-0">
                 <label className="block text-[10px] sm:text-xs font-bold text-[#0F172A]">
-                  TANGGAL DOKUMEN <span className="text-red-500">*</span>
+                  TANGGAL &amp; BULAN <span className="text-red-500">*</span>
                 </label>
                 <div className="relative flex items-center">
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={10}
+                    maxLength={5}
                     value={tanggalInputText}
                     onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, '').slice(0, 8)
-                      let formatted = digits
-                      if (digits.length > 2 && digits.length <= 4) {
-                        formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`
-                      } else if (digits.length > 4) {
-                        formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
-                      }
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 4)
+                      const formatted = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits
                       setTanggalInputText(formatted)
-                      if (digits.length === 8) {
+                      if (digits.length === 4) {
                         const dd = digits.slice(0, 2)
                         const mm = digits.slice(2, 4)
-                        const yyyy = digits.slice(4, 8)
+                        const yyyy = /^\d{4}$/.test(tahunDokumenInput)
+                          ? tahunDokumenInput
+                          : new Date().toISOString().slice(0, 4)
                         const iso = `${yyyy}-${mm}-${dd}`
                         const parsed = new Date(iso)
                         if (!Number.isNaN(parsed.getTime())) {
                           setTanggalDokumen(iso)
-                          setTahunDokumenInput(yyyy)
                         }
                       }
                     }}
-                    placeholder="15/12/2026"
+                    placeholder="16/12"
                     required
                     className="w-full h-10 border border-[#BAE6FD] bg-white rounded-lg pl-2.5 sm:pl-3 pr-9 text-xs font-mono font-bold text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7] transition-all"
                   />
@@ -1586,15 +1589,17 @@ export default function UploadDokumenPage() {
                       if (!iso) return
                       setTanggalDokumen(iso)
                       const [y, m, d] = iso.split('-')
-                      if (y && m && d) setTanggalInputText(`${d}/${m}/${y}`)
-                      setTahunDokumenInput(iso.slice(0, 4))
+                      if (y && m && d) {
+                        setTanggalInputText(`${d}/${m}`)
+                        setTahunDokumenInput(y)
+                      }
                     }}
-                    aria-label="Pilih Tanggal Dokumen dari kalender"
+                    aria-label="Pilih Tanggal & Bulan dari kalender"
                     className="sr-only"
                   />
                 </div>
                 <p className="text-[10px] text-[#64748B] font-sans leading-tight">
-                  Tanggal pada isi berkas (format <strong className="font-mono">DD/MM/YYYY</strong>).
+                  Tanggal &amp; bulan isi berkas (format <strong className="font-mono">DD/MM</strong>).
                 </p>
               </div>
 
@@ -1875,11 +1880,37 @@ export default function UploadDokumenPage() {
                           </span>
                         </div>
 
-                        {/* Icon Tempat Sampah — Hapus */}
+                        {/* Icon Tempat Sampah — Hapus berkas & kosongkan isian otomatis */}
                         <div className="group relative inline-flex">
                           <button
                             type="button"
-                            onClick={() => setSelectedFile(null)}
+                            onClick={() => {
+                              bacaKeRef.current += 1
+                              utamaPathRef.current = null
+                              setSelectedFile(null)
+                              setShowPreviewModal(false)
+                              setJudul('')
+                              setNomorPpl('')
+                              setDocVoucherInput('')
+                              setNomorDokumenNonPayment('')
+                              setIsNonPayment(false)
+                              setJumlahHalaman('')
+                              setTahunDokumenInput('')
+                              const todayIso = new Date().toISOString().slice(0, 10)
+                              const [, tm, td] = todayIso.split('-')
+                              setTanggalDokumen(todayIso)
+                              setTanggalInputText(`${td}/${tm}`)
+                              setDeskripsi('')
+                              setPenandatangan('')
+                              setAutoDetectStatus('idle')
+                              setKodePerusahaanBerkas('')
+                              setTteResult(null)
+                              setTteAutoSwitched(false)
+                              setIsCheckingTte(false)
+                              setPeringatanBerkas('')
+                              const fileEl = document.getElementById('main-file') as HTMLInputElement | null
+                              if (fileEl) fileEl.value = ''
+                            }}
                             aria-label="Hapus"
                             className="rounded-full p-1.5 text-[#64748B] hover:bg-[#FDECEC] hover:text-[#D64545] transition-colors cursor-pointer"
                           >
