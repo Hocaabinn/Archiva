@@ -1545,44 +1545,54 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                     )}
                                   </td>
                                   <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    {item.tahap === 'siap_verifikasi_inaktif' ? (
-                                      <div className="inline-flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setRejectItem(item)
-                                            setAlasanTolak('')
-                                          }}
-                                          className="inline-flex items-center gap-1 rounded-md border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-1 font-semibold text-[#D64545] hover:bg-[#FDECEC] cursor-pointer whitespace-nowrap"
-                                        >
-                                          <XCircle className="h-3.5 w-3.5 shrink-0" /> Tolak
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={!isScanned}
-                                          onClick={() => setAcceptItem(item)}
-                                          title={
-                                            isScanned
-                                              ? 'Konfirmasi penerimaan fisik'
-                                              : 'Scan kode arsip berkas ini terlebih dahulu'
-                                          }
-                                          className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${
-                                            isScanned
-                                              ? 'bg-[#2F9E5B] text-white hover:bg-[#238148] cursor-pointer'
-                                              : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
-                                          }`}
-                                        >
-                                          {isScanned ? (
-                                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                          ) : (
-                                            <Lock className="h-3 w-3 shrink-0" />
-                                          )}
-                                          {isScanned ? 'Terima Fisik' : 'Wajib Scan Dulu'}
-                                        </button>
-                                      </div>
-                                    ) : (
-                                      <span className="text-[#94A3B8]">—</span>
-                                    )}
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <Link
+                                        href={`/dokumen/${item.dokumen.id}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title="Lihat detail & berkas dokumen"
+                                        className="inline-flex items-center gap-1 rounded-md border border-[#DCE3EE] bg-white px-2.5 py-1 font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#1E86C8] whitespace-nowrap"
+                                      >
+                                        <Eye className="h-3.5 w-3.5 text-[#3BA4E8] shrink-0" />
+                                        <span>Lihat</span>
+                                      </Link>
+                                      {item.tahap === 'siap_verifikasi_inaktif' && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setRejectItem(item)
+                                              setAlasanTolak('')
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-md border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-1 font-semibold text-[#D64545] hover:bg-[#FDECEC] cursor-pointer whitespace-nowrap"
+                                          >
+                                            <XCircle className="h-3.5 w-3.5 shrink-0" /> Tolak
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={!isScanned}
+                                            onClick={() => setAcceptItem(item)}
+                                            title={
+                                              isScanned
+                                                ? 'Konfirmasi penerimaan fisik'
+                                                : 'Scan kode arsip berkas ini terlebih dahulu'
+                                            }
+                                            className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${
+                                              isScanned
+                                                ? 'bg-[#2F9E5B] text-white hover:bg-[#238148] cursor-pointer'
+                                                : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
+                                            }`}
+                                          >
+                                            {isScanned ? (
+                                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                            ) : (
+                                              <Lock className="h-3 w-3 shrink-0" />
+                                            )}
+                                            {isScanned ? 'Terima Fisik' : 'Wajib Scan Dulu'}
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
                                   </td>
                                 </tr>
                               )
