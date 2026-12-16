@@ -5,12 +5,18 @@ import {
   generateBeritaAcaraPeminjamanPDF,
   generateBeritaAcaraPengembalianPDF,
 } from '@/lib/pdf-peminjaman'
+import {
+  hitungNomorBaPeminjaman,
+  hitungNomorBaPengembalian,
+} from '@/lib/server-peminjaman'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * GET /api/peminjaman/[id]/ba-pdf?jenis=peminjaman|pengembalian
  * Mengunduh Berita Acara Penyerahan Peminjaman atau Pengembalian Arsip (PDF).
+ * - BA Peminjaman hanya terbit setelah scan serah terima fisik selesai (status Dipinjam / Dikembalikan).
+ * - Nomor BA bersifat berurutan per bulan (BA-PINJAM/YYYY/MM/0001 dan BA-KEMBALI/YYYY/MM/0001).
  */
 export async function GET(
   request: NextRequest,
@@ -36,11 +42,13 @@ export async function GET(
       .single()
 
     const admin = createAdminClient()
-    const { data: loan, error: loanErr } = await admin
-      .from('peminjaman')
-      .select(`
+    const buildLoanQuery = (extraCols: string[]) => {
+      const extra = extraCols.length > 0 ? `${extraCols.join(', ')}, ` : ''
+      return admin
+        .from('peminjaman')
+        .select(`
         id, dokumen_id, peminjam_id, pic_inaktif_id,
-        tanggal_pinjam, tanggal_kembali, status, keperluan, alasan_pengembalian, created_at,
+        tanggal_pinjam, tanggal_kembali, status, keperluan, ${extra}created_at,
         dokumen:dokumen (
           id, kode_arsip, judul, status, lokasi_saat_ini,
           kategori_dokumen ( nama )
@@ -52,8 +60,22 @@ export async function GET(
           id, nama_lengkap, email
         )
       `)
-      .eq('id', id)
-      .single()
+        .eq('id', id)
+        .single()
+    }
+
+    let optionalCols = ['alasan_pengembalian', 'nomor_ba_pinjam', 'nomor_ba_kembali']
+    let res = await buildLoanQuery(optionalCols)
+    let loan: any = res.data
+    let loanErr = res.error
+    while (loanErr && optionalCols.length > 0) {
+      const missingCol = optionalCols.find((c) => loanErr!.message?.includes(c))
+      if (!missingCol) break
+      optionalCols = optionalCols.filter((c) => c !== missingCol)
+      const retry = await buildLoanQuery(optionalCols)
+      loan = retry.data
+      loanErr = retry.error
+    }
 
     if (loanErr || !loan) {
       return NextResponse.json({ error: 'Data peminjaman tidak ditemukan.' }, { status: 404 })
@@ -78,8 +100,13 @@ export async function GET(
       const peminjam: any = Array.isArray(loan.peminjam) ? loan.peminjam[0] : loan.peminjam
       const penerima: any = Array.isArray(loan.pic_inaktif) ? loan.pic_inaktif[0] : loan.pic_inaktif
 
-      const tglKembali = new Date(loan.tanggal_kembali || loan.created_at)
-      const nomorBaKembali = `BA-KEMBALI/${tglKembali.getFullYear()}${String(tglKembali.getMonth() + 1).padStart(2, '0')}/${loan.id.slice(0, 6).toUpperCase()}`
+      const nomorBaKembali = await hitungNomorBaPengembalian(
+        admin,
+        loan.id,
+        loan.tanggal_kembali || loan.created_at,
+        (loan as any).nomor_ba_kembali
+      )
+      const safeFileSuffix = nomorBaKembali.replace(/[^A-Za-z0-9_-]/g, '_')
 
       const pdfBytes = await generateBeritaAcaraPengembalianPDF({
         nomorBa: nomorBaKembali,
@@ -110,14 +137,18 @@ export async function GET(
       return new NextResponse(Buffer.from(pdfBytes), {
         headers: {
           'Content-Type': 'application/pdf',
-          'Content-Disposition': `inline; filename="Berita_Acara_Pengembalian_${loan.id.slice(0, 6).toUpperCase()}.pdf"`,
+          'Content-Disposition': `inline; filename="Berita_Acara_Pengembalian_${safeFileSuffix}.pdf"`,
         },
       })
     }
 
-    if (loan.status !== 'Disetujui' && loan.status !== 'Dipinjam' && loan.status !== 'Dikembalikan') {
+    // ATURAN KERAS: Berita Acara Peminjaman baru terbit setelah berkas fisik dipindai (scan) & diserahkan (status Dipinjam / Dikembalikan)
+    if (loan.status !== 'Dipinjam' && loan.status !== 'Dikembalikan') {
       return NextResponse.json(
-        { error: 'Berita Acara Penyerahan baru tersedia setelah dokumen disetujui Atasan (Siap Dipinjamkan).' },
+        {
+          error:
+            'Berita Acara Peminjaman baru terbit setelah berkas fisik dipindai (scan) QR/Barcode dan diserahterimakan oleh PIC Arsip kepada peminjam.',
+        },
         { status: 400 }
       )
     }
@@ -126,8 +157,13 @@ export async function GET(
     const peminjam: any = Array.isArray(loan.peminjam) ? loan.peminjam[0] : loan.peminjam
     const penyerah: any = Array.isArray(loan.pic_inaktif) ? loan.pic_inaktif[0] : loan.pic_inaktif
 
-    const tgl = new Date(loan.tanggal_pinjam || loan.created_at)
-    const nomorBa = `BA-PINJAM/${tgl.getFullYear()}${String(tgl.getMonth() + 1).padStart(2, '0')}/${loan.id.slice(0, 6).toUpperCase()}`
+    const nomorBa = await hitungNomorBaPeminjaman(
+      admin,
+      loan.id,
+      loan.tanggal_pinjam || loan.created_at,
+      (loan as any).nomor_ba_pinjam
+    )
+    const safeFileSuffix = nomorBa.replace(/[^A-Za-z0-9_-]/g, '_')
 
     const pdfBytes = await generateBeritaAcaraPeminjamanPDF({
       nomorBa,
@@ -151,14 +187,14 @@ export async function GET(
         lokasi: doc?.lokasi_saat_ini || '-',
       },
       keperluan: loan.keperluan || '-',
-      statusPeminjaman: loan.status,
+      statusPeminjaman: loan.status === 'Dipinjam' ? 'Sedang Dipinjam' : loan.status,
       tanggalKembali: loan.tanggal_kembali || null,
     })
 
     return new NextResponse(Buffer.from(pdfBytes), {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="Berita_Acara_Peminjaman_${loan.id.slice(0, 6).toUpperCase()}.pdf"`,
+        'Content-Disposition': `inline; filename="Berita_Acara_Peminjaman_${safeFileSuffix}.pdf"`,
       },
     })
   } catch (err: unknown) {
