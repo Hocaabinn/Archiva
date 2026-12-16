@@ -1225,7 +1225,7 @@ export default function UploadDokumenPage() {
               </div>
               {jenisDokumen === 'digital' && !tteResult && !isCheckingTte && (
                 <div className="rounded-lg border border-[#BAE6FD] bg-white px-3 py-2 text-[11px] font-sans text-[#0369A1] leading-relaxed">
-                  <strong>Catatan Dokumen Digital:</strong> Pastikan file PDF memiliki sertifikat elektronik resmi (PSrE teregister Kominfo) dengan informasi penandatangan, waktu tanda tangan, dan status pencabutan. Sistem akan memeriksa struktur TTE secara otomatis saat file PDF diunggah.
+                  <strong>Catatan Dokumen Digital:</strong> Pastikan file PDF memiliki sertifikat elektronik resmi dengan informasi penandatangan, waktu tanda tangan, dan status pencabutan. Sistem akan memeriksa struktur TTE secara otomatis saat file PDF diunggah.
                 </div>
               )}
 
