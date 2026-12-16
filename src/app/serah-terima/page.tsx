@@ -134,6 +134,8 @@ export default function PenyimpananDokumenPage() {
     setTimeout(() => setToast(null), 6000)
   }, [])
 
+  const isPicInaktif = currentUserRole === 'pic_inaktif'
+
   const bolehLihatInaktif =
     currentUserRole === 'pic_inaktif' ||
     currentUserRole === 'atasan_inaktif' ||
@@ -217,6 +219,9 @@ export default function PenyimpananDokumenPage() {
       const resolvedUnitId = prof?.unit_id || null
       setCurrentUserRole(resolvedRole)
       setCurrentUserUnitId(resolvedUnitId)
+      if (resolvedRole === 'pic_inaktif') {
+        setFilterAntrean('semua_register')
+      }
 
       await loadDocuments(resolvedRole, resolvedUnitId, user.id)
     }
@@ -505,8 +510,13 @@ export default function PenyimpananDokumenPage() {
 
   // Filter daftar dokumen terpadu
   const visibleDocuments = useMemo(
-    () => (bolehLihatInaktif ? documents : documents.filter((d) => d.status !== 'inaktif')),
-    [documents, bolehLihatInaktif]
+    () =>
+      isPicInaktif
+        ? documents.filter((d) => d.status === 'inaktif')
+        : bolehLihatInaktif
+          ? documents
+          : documents.filter((d) => d.status !== 'inaktif'),
+    [documents, bolehLihatInaktif, isPicInaktif]
   )
 
   const kategoriOptions = useMemo(() => {
@@ -521,20 +531,28 @@ export default function PenyimpananDokumenPage() {
     const menungguHardcopy = visibleDocuments.filter((d) => d.status === 'menunggu_persetujuan').length
     const hardcopyTersimpan = visibleDocuments.filter((d) => d.status === 'aktif' && d.isHardcopy).length
     const dokumenDigital = visibleDocuments.filter((d) => d.status === 'aktif' && !d.isHardcopy).length
-    return { menungguHardcopy, hardcopyTersimpan, dokumenDigital }
+    const inaktifTotal = visibleDocuments.filter((d) => d.status === 'inaktif').length
+    const inaktifBerbox = visibleDocuments.filter((d) => d.status === 'inaktif' && Boolean(d.boks_id)).length
+    const inaktifTanpaBox = inaktifTotal - inaktifBerbox
+    return { menungguHardcopy, hardcopyTersimpan, dokumenDigital, inaktifTotal, inaktifBerbox, inaktifTanpaBox }
   }, [visibleDocuments])
 
   const filteredDocuments = useMemo(() => {
     const q = searchQuery.trim()
     return visibleDocuments.filter((doc) => {
-      if (filterAntrean === 'menunggu_hardcopy' && doc.status !== 'menunggu_persetujuan') return false
-      if (filterAntrean === 'hardcopy_tersimpan' && !(doc.status === 'aktif' && doc.isHardcopy)) return false
-      if (
-        filterAntrean === 'semua_fisik' &&
-        doc.status !== 'menunggu_persetujuan' &&
-        !(doc.status === 'aktif' && doc.isHardcopy)
-      ) {
-        return false
+      if (isPicInaktif) {
+        if (filterAntrean === 'hardcopy_tersimpan' && !doc.boks_id) return false
+        if (filterAntrean === 'menunggu_hardcopy' && Boolean(doc.boks_id)) return false
+      } else {
+        if (filterAntrean === 'menunggu_hardcopy' && doc.status !== 'menunggu_persetujuan') return false
+        if (filterAntrean === 'hardcopy_tersimpan' && !(doc.status === 'aktif' && doc.isHardcopy)) return false
+        if (
+          filterAntrean === 'semua_fisik' &&
+          doc.status !== 'menunggu_persetujuan' &&
+          !(doc.status === 'aktif' && doc.isHardcopy)
+        ) {
+          return false
+        }
       }
       if (filterKategori !== 'semua' && doc.kategori !== filterKategori) return false
       if (q) {
@@ -548,12 +566,14 @@ export default function PenyimpananDokumenPage() {
       }
       return true
     })
-  }, [visibleDocuments, searchQuery, filterAntrean, filterKategori])
+  }, [visibleDocuments, searchQuery, filterAntrean, filterKategori, isPicInaktif])
 
-  // Live browse Daftar Dokumen saat user mengetik di kotak Scan / Ketik
+  // Live browse Daftar Dokumen saat user mengetik di kotak cari/pilih dokumen
   const scanBrowseResults = useMemo(() => {
-    const kandidat = visibleDocuments.filter(
-      (doc) => doc.status !== 'inaktif' && doc.status !== 'dibatalkan'
+    const kandidat = visibleDocuments.filter((doc) =>
+      isPicInaktif
+        ? doc.status === 'inaktif'
+        : doc.status !== 'inaktif' && doc.status !== 'dibatalkan'
     )
     const q = scanCode.trim()
     const cocok = q
@@ -616,7 +636,15 @@ export default function PenyimpananDokumenPage() {
               Penyimpanan Dokumen
             </h1>
             <p className="mt-1 text-sm text-[#4B5E76]">
-              Mengambil langsung dari register <strong>Daftar Dokumen</strong> untuk menyimpan berkas fisik yang berstatus <strong>Draft &bull; Menunggu Hardcopy</strong> ke Rak &amp; Box.
+              {isPicInaktif ? (
+                <>
+                  Mengelola penempatan lokasi <strong>Rak &amp; Box</strong> untuk arsip <strong>Inaktif</strong> hasil transfer dari Unit Pengolah (tanpa upload atau pindai dokumen baru).
+                </>
+              ) : (
+                <>
+                  Mengambil langsung dari register <strong>Daftar Dokumen</strong> untuk menyimpan berkas fisik yang berstatus <strong>Draft &bull; Menunggu Hardcopy</strong> ke Rak &amp; Box.
+                </>
+              )}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -641,6 +669,75 @@ export default function PenyimpananDokumenPage() {
         </div>
 
         {/* Kartu Ringkasan 3 Kondisi Dokumen (Klik untuk filter cepat) */}
+        {isPicInaktif ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => {
+                setFilterAntrean('semua_register')
+                setActiveTab('browse')
+              }}
+              className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${
+                filterAntrean === 'semua_register'
+                  ? 'border-[#0284C7] bg-[#F0F9FF] ring-1 ring-[#0284C7]/30'
+                  : 'border-[#CBD7E3] bg-white hover:bg-[#F0F9FF]/40'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-medium text-[#0369A1]">Total Arsip Inaktif</p>
+                <p className="text-[11px] text-[#0284C7]/80">Hasil transfer dari Unit Pengolah</p>
+                <p className="mt-1 text-2xl font-bold text-[#0369A1]">{counts.inaktifTotal}</p>
+              </div>
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
+                <FolderArchive className="h-5 w-5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFilterAntrean('hardcopy_tersimpan')
+                setActiveTab('browse')
+              }}
+              className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${
+                filterAntrean === 'hardcopy_tersimpan'
+                  ? 'border-[#2F9E5B] bg-[#ECFDF5] ring-1 ring-[#2F9E5B]/30'
+                  : 'border-[#CBD7E3] bg-white hover:bg-[#ECFDF5]/40'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-medium text-[#065F46]">Sudah di Rak &amp; Box</p>
+                <p className="text-[11px] text-[#1E6B3E]/80">Tersimpan di Gudang Inaktif</p>
+                <p className="mt-1 text-2xl font-bold text-[#1E6B3E]">{counts.inaktifBerbox}</p>
+              </div>
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E7F6EC] text-[#2F9E5B]">
+                <FileCheck2 className="h-5 w-5" />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFilterAntrean('menunggu_hardcopy')
+                setActiveTab('browse')
+              }}
+              className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${
+                filterAntrean === 'menunggu_hardcopy'
+                  ? 'border-[#D97706] bg-[#FFFBEB] ring-1 ring-[#D97706]/30'
+                  : 'border-[#CBD7E3] bg-white hover:bg-[#FFFBEB]/40'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-medium text-[#92400E]">Belum Ada Box</p>
+                <p className="text-[11px] text-[#B45309]/80">Perlu penempatan Rak/Box</p>
+                <p className="mt-1 text-2xl font-bold text-[#B45309]">{counts.inaktifTanpaBox}</p>
+              </div>
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF4DE] text-[#D97706]">
+                <Box className="h-5 w-5" />
+              </span>
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <button
             type="button"
@@ -708,6 +805,7 @@ export default function PenyimpananDokumenPage() {
             </span>
           </button>
         </div>
+        )}
 
         {/* Tab Navigasi */}
         <div className="flex border-b border-[#CBD7E3]">
@@ -721,13 +819,13 @@ export default function PenyimpananDokumenPage() {
             }`}
           >
             <FolderArchive className="h-4 w-4" />
-            <span>Browse Penyimpanan Dokumen</span>
-            {counts.menungguHardcopy > 0 && (
+            <span>{isPicInaktif ? 'Browse Penyimpanan Arsip Inaktif' : 'Browse Penyimpanan Dokumen'}</span>
+            {(isPicInaktif ? counts.inaktifTanpaBox : counts.menungguHardcopy) > 0 && (
               <span
                 className="rounded-full bg-[#D97706] px-2 py-0.5 text-[10px] font-bold text-white"
-                title="Antrean Draft • Menunggu Hardcopy"
+                title={isPicInaktif ? 'Arsip Inaktif Belum Ada Box' : 'Antrean Draft • Menunggu Hardcopy'}
               >
-                {counts.menungguHardcopy}
+                {isPicInaktif ? counts.inaktifTanpaBox : counts.menungguHardcopy}
               </span>
             )}
           </button>
@@ -742,7 +840,7 @@ export default function PenyimpananDokumenPage() {
             }`}
           >
             <Box className="h-4 w-4" />
-            <span>Konfirmasi Simpan Fisik &amp; Lokasi Box</span>
+            <span>{isPicInaktif ? 'Atur Lokasi Rak & Box Inaktif' : 'Konfirmasi Simpan Fisik & Lokasi Box'}</span>
           </button>
         </div>
         </div>
@@ -791,10 +889,20 @@ export default function PenyimpananDokumenPage() {
                     }
                     className="h-10 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs font-medium text-[#1E3A5F] focus:border-[#1E3A5F] focus:outline-none cursor-pointer"
                   >
-                    <option value="menunggu_hardcopy">Antrean: Draft • Menunggu Hardcopy ({counts.menungguHardcopy})</option>
-                    <option value="hardcopy_tersimpan">Sudah Tersimpan: Aktif • Hardcopy ({counts.hardcopyTersimpan})</option>
-                    <option value="semua_fisik">Semua Dokumen Fisik ({counts.menungguHardcopy + counts.hardcopyTersimpan})</option>
-                    <option value="semua_register">Semua Register (Termasuk Dokumen Digital)</option>
+                    {isPicInaktif ? (
+                      <>
+                        <option value="semua_register">Semua Arsip Inaktif ({counts.inaktifTotal})</option>
+                        <option value="hardcopy_tersimpan">Sudah di Rak &amp; Box ({counts.inaktifBerbox})</option>
+                        <option value="menunggu_hardcopy">Belum Ada Box ({counts.inaktifTanpaBox})</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="menunggu_hardcopy">Antrean: Draft • Menunggu Hardcopy ({counts.menungguHardcopy})</option>
+                        <option value="hardcopy_tersimpan">Sudah Tersimpan: Aktif • Hardcopy ({counts.hardcopyTersimpan})</option>
+                        <option value="semua_fisik">Semua Dokumen Fisik ({counts.menungguHardcopy + counts.hardcopyTersimpan})</option>
+                        <option value="semua_register">Semua Register (Termasuk Dokumen Digital)</option>
+                      </>
+                    )}
                   </select>
 
                   <select
@@ -927,6 +1035,16 @@ export default function PenyimpananDokumenPage() {
                                 <span>Ubah Box</span>
                               </button>
                             )}
+                            {canPlacePhysical && isPicInaktif && doc.status === 'inaktif' && (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectDocForStorage(doc)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A5F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#162A45] cursor-pointer"
+                              >
+                                <Box className="h-3 w-3" />
+                                <span>{doc.boks_id ? 'Ubah Box' : 'Atur Box'}</span>
+                              </button>
+                            )}
                             {doc.status === 'aktif' && !doc.isHardcopy && (
                               <span className="text-[11px] text-[#64748B] italic px-1.5">
                                 Tanpa Fisik
@@ -963,28 +1081,38 @@ export default function PenyimpananDokumenPage() {
                     <Search className="h-5 w-5 text-[#1E3A5F] shrink-0 mt-0.5" />
                     <div className="min-w-0">
                       <h2 className="text-base font-semibold text-[#111827]">
-                        Cari / Pilih Dokumen Terdaftar
+                        {isPicInaktif ? 'Cari / Pilih Arsip Inaktif' : 'Cari / Pilih Dokumen Terdaftar'}
                       </h2>
                       <p className="text-xs text-[#4B5E76] leading-relaxed mt-0.5">
-                        Ketik kode atau judul dokumen dari Daftar Dokumen. <strong>Scan QR bersifat opsional</strong> (untuk mempercepat bila label QR sudah ditempel di kertas fisik).
+                        {isPicInaktif ? (
+                          <>
+                            Ketik kode atau judul arsip Inaktif hasil transfer yang ingin diatur atau dipindahkan lokasi Rak &amp; Box-nya.
+                          </>
+                        ) : (
+                          <>
+                            Ketik kode atau judul dokumen dari Daftar Dokumen. <strong>Scan QR bersifat opsional</strong> (untuk mempercepat bila label QR sudah ditempel di kertas fisik).
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isCameraActive) stopCamera()
-                      else startCamera()
-                    }}
-                    className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      isCameraActive
-                        ? 'border-[#D64545] bg-[#FDECEC] text-[#D64545]'
-                        : 'border-[#CBD7E3] bg-[#F8FAFC] text-[#1E3A5F] hover:bg-[#EEF7FD]'
-                    }`}
-                  >
-                    <Camera className="h-3.5 w-3.5 shrink-0" />
-                    <span>{isCameraActive ? 'Tutup Kamera' : 'Scan QR (Opsional)'}</span>
-                  </button>
+                  {!isPicInaktif && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isCameraActive) stopCamera()
+                        else startCamera()
+                      }}
+                      className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        isCameraActive
+                          ? 'border-[#D64545] bg-[#FDECEC] text-[#D64545]'
+                          : 'border-[#CBD7E3] bg-[#F8FAFC] text-[#1E3A5F] hover:bg-[#EEF7FD]'
+                      }`}
+                    >
+                      <Camera className="h-3.5 w-3.5 shrink-0" />
+                      <span>{isCameraActive ? 'Tutup Kamera' : 'Scan QR (Opsional)'}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Kamera Full-Screen Khusus Scan QR */}
@@ -1060,7 +1188,7 @@ export default function PenyimpananDokumenPage() {
                       className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5"
                       htmlFor="barcodeInput"
                     >
-                      Cari Kode / Judul Dokumen (atau Scan QR Opsional)
+                      {isPicInaktif ? 'Cari Kode / Judul Arsip Inaktif' : 'Cari Kode / Judul Dokumen (atau Scan QR Opsional)'}
                     </label>
                     <div className="relative">
                       <input
@@ -1083,7 +1211,7 @@ export default function PenyimpananDokumenPage() {
                             setShowScanBrowse(false)
                           }
                         }}
-                        placeholder="Ketik kode arsip / judul dokumen, atau scan label QR..."
+                        placeholder={isPicInaktif ? 'Ketik kode arsip atau judul arsip Inaktif...' : 'Ketik kode arsip / judul dokumen, atau scan label QR...'}
                         className="w-full h-12 pl-4 pr-24 font-mono text-sm bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] focus:ring-1 focus:ring-[#1E3A5F] text-[#111827] placeholder-[#94A3B8]"
                       />
                       <button
@@ -1165,25 +1293,41 @@ export default function PenyimpananDokumenPage() {
               <div className="rounded-xl border border-[#CBD7E3] bg-[#F8FAFC] p-5 text-xs text-[#4B5E76] space-y-3">
                 <div className="flex items-center gap-2 font-semibold text-[#1E3A5F]">
                   <ShieldCheck className="h-4 w-4" />
-                  <span>Ketentuan Penyimpanan Dokumen</span>
+                  <span>{isPicInaktif ? 'Ketentuan Penyimpanan Arsip Inaktif' : 'Ketentuan Penyimpanan Dokumen'}</span>
                 </div>
-                <ul className="space-y-1.5 pl-5 list-disc leading-relaxed">
-                  <li>
-                    <strong>Satu Sumber Data:</strong> Penyimpanan Dokumen me-<em>browse</em> dokumen yang sudah masuk di{' '}
-                    <strong>Daftar Dokumen</strong> dan tidak membuat data dokumen baru.
-                  </li>
-                  <li>
-                    <strong>Input Dokumen Baru:</strong> Baik hasil <em>scan/foto kamera</em> maupun <em>upload PDF</em> dilakukan melalui menu{' '}
-                    <Link href="/dokumen/upload" className="font-semibold text-[#0284C7] hover:underline">
-                      Daftar Dokumen &rarr; Upload / Scan Dokumen
-                    </Link>
-                    .
-                  </li>
-                  <li>
-                    <strong>Penempatan Fisik:</strong> Pilih dokumen dari tab Browse atau pindai QR-nya untuk menempatkan/memperbarui lokasi{' '}
-                    <strong>Gedung &gt; Ruangan &gt; Rak</strong> dan alokasi <strong>Box</strong>.
-                  </li>
-                </ul>
+                {isPicInaktif ? (
+                  <ul className="space-y-1.5 pl-5 list-disc leading-relaxed">
+                    <li>
+                      <strong>Hanya Hasil Transfer:</strong> PIC Arsip Inaktif tidak meng-upload atau memindai dokumen baru. Semua arsip masuk melalui menu{' '}
+                      <Link href="/verifikasi-transfer" className="font-semibold text-[#0284C7] hover:underline">
+                        Terima Dokumen
+                      </Link>
+                      .
+                    </li>
+                    <li>
+                      <strong>Penataan Gudang Inaktif:</strong> Pilih arsip dari tab Browse untuk menempatkan atau memindahkan lokasi{' '}
+                      <strong>Gedung &gt; Ruangan &gt; Rak</strong> dan <strong>Box</strong> di Record Center.
+                    </li>
+                  </ul>
+                ) : (
+                  <ul className="space-y-1.5 pl-5 list-disc leading-relaxed">
+                    <li>
+                      <strong>Satu Sumber Data:</strong> Penyimpanan Dokumen me-<em>browse</em> dokumen yang sudah masuk di{' '}
+                      <strong>Daftar Dokumen</strong> dan tidak membuat data dokumen baru.
+                    </li>
+                    <li>
+                      <strong>Input Dokumen Baru:</strong> Baik hasil <em>scan/foto kamera</em> maupun <em>upload PDF</em> dilakukan melalui menu{' '}
+                      <Link href="/dokumen/upload" className="font-semibold text-[#0284C7] hover:underline">
+                        Daftar Dokumen &rarr; Upload / Scan Dokumen
+                      </Link>
+                      .
+                    </li>
+                    <li>
+                      <strong>Penempatan Fisik:</strong> Pilih dokumen dari tab Browse atau pindai QR-nya untuk menempatkan/memperbarui lokasi{' '}
+                      <strong>Gedung &gt; Ruangan &gt; Rak</strong> dan alokasi <strong>Box</strong>.
+                    </li>
+                  </ul>
+                )}
               </div>
             </div>
 
@@ -1345,11 +1489,15 @@ export default function PenyimpananDokumenPage() {
                         ) : (
                           <>
                             <span>
-                              {!isEditingTargetLokasi && scannedDoc.boks_nomor
-                                ? `Konfirmasi Simpan ke BOX-${scannedDoc.boks_nomor} (Aktif • Hardcopy)`
-                                : selectedTargetBoks
-                                  ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Aktif • Hardcopy)`
-                                  : 'Simpan ke Box (Aktif • Hardcopy)'}
+                              {isPicInaktif
+                                ? selectedTargetBoks
+                                  ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Gudang Inaktif)`
+                                  : 'Simpan Lokasi Rak & Box Inaktif'
+                                : !isEditingTargetLokasi && scannedDoc.boks_nomor
+                                  ? `Konfirmasi Simpan ke BOX-${scannedDoc.boks_nomor} (Aktif • Hardcopy)`
+                                  : selectedTargetBoks
+                                    ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Aktif • Hardcopy)`
+                                    : 'Simpan ke Box (Aktif • Hardcopy)'}
                             </span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </>
@@ -1362,10 +1510,16 @@ export default function PenyimpananDokumenPage() {
                 <div className="rounded-xl border border-dashed border-[#CBD7E3] bg-white p-12 text-center text-xs text-[#64748B] space-y-2">
                   <QrCode className="mx-auto h-12 w-12 text-[#94A3B8] stroke-1" />
                   <p className="font-semibold text-sm text-[#111827]">
-                    Pilih Dokumen dari Tab Browse atau Pindai QR
+                    {isPicInaktif ? 'Pilih Arsip Inaktif dari Tab Browse' : 'Pilih Dokumen dari Tab Browse atau Pindai QR'}
                   </p>
                   <p className="text-[#4B5E76] max-w-sm mx-auto">
-                    Gunakan tombol <strong>Simpan Fisik / Ubah Box</strong> pada tab Browse Penyimpanan Dokumen, atau pindai label QR dokumen di sisi kiri.
+                    {isPicInaktif
+                      ? 'Gunakan tombol Atur Box / Ubah Box pada tab Browse Penyimpanan Arsip Inaktif, atau cari kode/judul arsip di sisi kiri.'
+                      : (
+                        <>
+                          Gunakan tombol <strong>Simpan Fisik / Ubah Box</strong> pada tab Browse Penyimpanan Dokumen, atau pindai label QR dokumen di sisi kiri.
+                        </>
+                      )}
                   </p>
                 </div>
               )}
