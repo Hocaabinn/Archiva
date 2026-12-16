@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
       return query
     }
 
-    let optionalCols = ['pengembalian_diajukan_at', 'alasan_penolakan', 'alasan_pengembalian']
+    let optionalCols = ['pengembalian_diajukan_at', 'alasan_penolakan', 'alasan_pengembalian', 'alasan_persetujuan']
     let { data: list, error: qError } = await buildQuery(optionalCols)
 
     // Fallback granular: hanya hapus kolom opsional yang belum dimigrasi agar pengembalian_diajukan_at tetap terbaca
@@ -101,9 +101,24 @@ export async function GET(request: NextRequest) {
       })
     }
 
+    // Ambil status peminjaman aktif lintas seluruh pengguna (hanya dokumen_id & status)
+    // untuk menandai dan mengunci dokumen yang sedang dipinjam / sedang proses pinjam di modal Ajukan Peminjaman.
+    const { data: globalActive } = await admin
+      .from('peminjaman')
+      .select('dokumen_id, status')
+      .in('status', ['Diajukan', 'Disetujui', 'Dipinjam'])
+
+    const activeDocLoans: Record<string, string> = {}
+    for (const row of globalActive || []) {
+      if (row.dokumen_id && row.status) {
+        activeDocLoans[row.dokumen_id] = row.status
+      }
+    }
+
     return NextResponse.json({
       success: true,
       data: filteredList,
+      active_doc_loans: activeDocLoans,
     })
   } catch (err: unknown) {
     console.error('Error in GET /api/peminjaman:', err)
