@@ -658,46 +658,50 @@ function VerifikasiTransferContent() {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#FCFDFF] border-b border-[#ECEEF5] text-[#64748B] font-semibold">
                       <tr>
+                        <th className="py-2.5 px-3 text-center w-12">NO</th>
                         <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
-                        <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
+                        <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
                         <th className="py-2.5 px-4">Lokasi Asal</th>
-                        <th className="py-2.5 px-4 text-center">Status Scan</th>
-                        <th className="py-2.5 px-4 text-right">Aksi</th>
+                        <th className="py-2.5 px-4 text-center whitespace-nowrap">Status Scan</th>
+                        <th className="py-2.5 px-4 text-right whitespace-nowrap">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F1F2F7]">
-                      {batch.items.map((item) => {
+                      {batch.items.map((item, idx) => {
                         const isScanned = verifiedScans.has(item.dokumen.kode_arsip.toUpperCase())
                         return (
                           <tr
                             key={item.id}
                             className={`transition-colors ${isScanned ? 'bg-[#F0FDF4]' : 'hover:bg-[#F9FBFE]'}`}
                           >
+                            <td className="py-3 px-3 text-center font-mono text-[#64748B] font-semibold">
+                              {idx + 1}
+                            </td>
                             <td className="py-3 px-4">
                               <KodeArsip kode={item.dokumen.kode_arsip} className="text-xs" />
                               <p className="font-semibold text-[#1F2333] mt-0.5 line-clamp-1">{item.dokumen.judul}</p>
                             </td>
-                            <td className="py-3 px-4">
+                            <td className="py-3 px-4 whitespace-nowrap">
                               <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
                                 {item.dokumen.kategori_nama}
                               </span>
                               <span className="ml-2 text-[#6B7185]">{item.dokumen.jumlah_halaman} lbr</span>
                             </td>
                             <td className="py-3 px-4 text-[#6B7185]">{item.dari_lokasi}</td>
-                            <td className="py-3 px-4 text-center">
+                            <td className="py-3 px-4 text-center whitespace-nowrap">
                               {item.tahap === 'diterima' ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2 py-0.5 font-semibold text-[#137333]">
-                                  <CheckCircle2 className="h-3 w-3" /> Selesai
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
+                                  <CheckCircle2 className="h-3 w-3 shrink-0" /> Selesai
                                 </span>
                               ) : item.tahap === 'menunggu_atasan' ? (
-                                <span className="text-[#B06000]">Menunggu Atasan</span>
+                                <span className="text-[#B06000] whitespace-nowrap">Menunggu Atasan</span>
                               ) : isScanned ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#A7F3D0] px-2.5 py-0.5 font-semibold text-[#137333]">
-                                  <CheckCircle2 className="h-3 w-3" /> Ter-scan
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#A7F3D0] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
+                                  <CheckCircle2 className="h-3 w-3 shrink-0" /> Ter-scan
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-medium text-[#64748B]">
-                                  <Lock className="h-3 w-3" /> Belum di-scan
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-medium text-[#64748B] whitespace-nowrap">
+                                  <Lock className="h-3 w-3 shrink-0" /> Belum di-scan
                                 </span>
                               )}
                             </td>

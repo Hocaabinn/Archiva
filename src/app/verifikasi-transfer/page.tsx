@@ -1,6 +1,5 @@
-import VerifikasiTransferPage from '../persetujuan/verifikasi-transfer/page'
+import { TransferArsipView } from '@/components/transfer/transfer-arsip-view'
 
 export default function VerifikasiTransferAliasPage() {
-  return <VerifikasiTransferPage />
+  return <TransferArsipView mode="terima" />
 }
-

@@ -741,8 +741,8 @@ export default function PenyimpananDokumenPage() {
                 : 'border-transparent text-[#64748B] hover:text-[#1E3A5F]'
             }`}
           >
-            <Scan className="h-4 w-4" />
-            <span>Pindai QR &amp; Atur Lokasi Box</span>
+            <Box className="h-4 w-4" />
+            <span>Konfirmasi Simpan Fisik &amp; Lokasi Box</span>
           </button>
         </div>
         </div>
@@ -958,15 +958,15 @@ export default function PenyimpananDokumenPage() {
             {/* Kolom Kiri: Pemindaian Kode Arsip Existing */}
             <div className="space-y-6">
               <div className="rounded-xl border border-[#CBD7E3] bg-white p-6 shadow-xs">
-                <div className="flex items-center justify-between border-b border-[#CBD7E3] pb-4 mb-5">
-                  <div className="flex items-center gap-2.5">
-                    <QrCode className="h-5 w-5 text-[#1E3A5F]" />
-                    <div>
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#CBD7E3] pb-4 mb-5">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <Search className="h-5 w-5 text-[#1E3A5F] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
                       <h2 className="text-base font-semibold text-[#111827]">
-                        Pindai QR / Cari Dokumen Terdaftar
+                        Cari / Pilih Dokumen Terdaftar
                       </h2>
-                      <p className="text-xs text-[#4B5E76]">
-                        Pindai label QR atau ketik kode dokumen yang sudah masuk di Daftar Dokumen
+                      <p className="text-xs text-[#4B5E76] leading-relaxed mt-0.5">
+                        Ketik kode atau judul dokumen dari Daftar Dokumen. <strong>Scan QR bersifat opsional</strong> (untuk mempercepat bila label QR sudah ditempel di kertas fisik).
                       </p>
                     </div>
                   </div>
@@ -976,14 +976,14 @@ export default function PenyimpananDokumenPage() {
                       if (isCameraActive) stopCamera()
                       else startCamera()
                     }}
-                    className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                       isCameraActive
                         ? 'border-[#D64545] bg-[#FDECEC] text-[#D64545]'
                         : 'border-[#CBD7E3] bg-[#F8FAFC] text-[#1E3A5F] hover:bg-[#EEF7FD]'
                     }`}
                   >
-                    <Camera className="h-3.5 w-3.5" />
-                    <span>{isCameraActive ? 'Tutup Kamera' : 'Scan QR Kamera'}</span>
+                    <Camera className="h-3.5 w-3.5 shrink-0" />
+                    <span>{isCameraActive ? 'Tutup Kamera' : 'Scan QR (Opsional)'}</span>
                   </button>
                 </div>
 
@@ -1060,7 +1060,7 @@ export default function PenyimpananDokumenPage() {
                       className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5"
                       htmlFor="barcodeInput"
                     >
-                      Scan QR atau Ketik Kode / Judul Dokumen
+                      Cari Kode / Judul Dokumen (atau Scan QR Opsional)
                     </label>
                     <div className="relative">
                       <input
@@ -1083,7 +1083,7 @@ export default function PenyimpananDokumenPage() {
                             setShowScanBrowse(false)
                           }
                         }}
-                        placeholder="Pindai QR atau ketik kode / judul untuk browse Daftar Dokumen..."
+                        placeholder="Ketik kode arsip / judul dokumen, atau scan label QR..."
                         className="w-full h-12 pl-4 pr-24 font-mono text-sm bg-[#F8FAFC] border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#1E3A5F] focus:ring-1 focus:ring-[#1E3A5F] text-[#111827] placeholder-[#94A3B8]"
                       />
                       <button

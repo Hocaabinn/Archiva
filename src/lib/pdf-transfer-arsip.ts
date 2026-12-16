@@ -277,7 +277,7 @@ export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferDa
     p.drawText('JUDUL / PERIHAL', { x: 278, y: startY - 11.5, size: 6.8, font: fontBold, color: navyColor })
     p.drawText('KAT', { x: 405, y: startY - 11.5, size: 6.8, font: fontBold, color: navyColor })
     p.drawText('BOX', { x: 452, y: startY - 11.5, size: 6.8, font: fontBold, color: navyColor })
-    p.drawText('HAL', { x: 508, y: startY - 11.5, size: 6.8, font: fontBold, color: navyColor })
+    p.drawText('JML LEMBAR', { x: 494, y: startY - 11.5, size: 6.4, font: fontBold, color: navyColor })
     return startY - 17
   }
 
