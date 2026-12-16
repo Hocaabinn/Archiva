@@ -62,10 +62,24 @@ export async function POST(
       return NextResponse.json({ error: 'Dokumen tidak ditemukan.' }, { status: 404 })
     }
 
-    if (doc.status === 'inaktif' || doc.status === 'dibatalkan') {
+    if (doc.status === 'dibatalkan') {
       return NextResponse.json(
-        { error: `Dokumen berstatus '${doc.status}' tidak dapat disimpan sebagai hardcopy aktif.` },
+        { error: 'Dokumen berstatus dibatalkan tidak dapat diubah lokasi penyimpanannya.' },
         { status: 400 }
+      )
+    }
+
+    const isInaktifDoc = doc.status === 'inaktif'
+    if (isInaktifDoc && !['pic_inaktif', 'superadmin'].includes(profile.role)) {
+      return NextResponse.json(
+        { error: 'Hanya PIC Arsip Inaktif yang dapat mengatur lokasi penyimpanan arsip Inaktif.' },
+        { status: 403 }
+      )
+    }
+    if (!isInaktifDoc && profile.role === 'pic_inaktif') {
+      return NextResponse.json(
+        { error: 'PIC Arsip Inaktif hanya dapat mengatur lokasi penyimpanan dokumen berstatus Inaktif hasil transfer.' },
+        { status: 403 }
       )
     }
 
@@ -158,16 +172,25 @@ export async function POST(
 
     const { error: upErr } = await admin
       .from('dokumen')
-      .update({
-        status: 'aktif',
-        boks_id: allocatedBoksId,
-        lokasi_saat_ini: targetLokasiLabel,
-        disetujui_oleh: user.id,
-        tanggal_disetujui: nowISO,
-        tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
-        pemegang_saat_ini: user.id,
-        updated_at: nowISO,
-      })
+      .update(
+        isInaktifDoc
+          ? {
+              boks_id: allocatedBoksId,
+              lokasi_saat_ini: targetLokasiLabel,
+              pemegang_saat_ini: user.id,
+              updated_at: nowISO,
+            }
+          : {
+              status: 'aktif',
+              boks_id: allocatedBoksId,
+              lokasi_saat_ini: targetLokasiLabel,
+              disetujui_oleh: user.id,
+              tanggal_disetujui: nowISO,
+              tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
+              pemegang_saat_ini: user.id,
+              updated_at: nowISO,
+            }
+      )
       .eq('id', doc.id)
 
     if (upErr) {
@@ -189,16 +212,22 @@ export async function POST(
       keterangan: `PENYIMPANAN_HARDCOPY | ${catatan || 'Konfirmasi penyimpanan fisik ke Rak/Box'}`,
     })
 
+    const pesanSukses = isInaktifDoc
+      ? `Lokasi arsip Inaktif ${doc.kode_arsip} berhasil diperbarui${allocatedNomorBoks ? ` ke Box ${allocatedNomorBoks}` : ''}.`
+      : `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Aktif • Hardcopy.`
+
     await catatLogAktivitas({
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'serah_terima',
-      keterangan: `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Aktif • Hardcopy.`,
+      keterangan: isInaktifDoc
+        ? `Lokasi fisik arsip Inaktif diperbarui oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}.`
+        : `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Aktif • Hardcopy.`,
     })
 
     return NextResponse.json({
       success: true,
-      message: `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Aktif • Hardcopy.`,
+      message: pesanSukses,
       boksNomor: allocatedNomorBoks || null,
       lokasi: targetLokasiLabel,
     })
