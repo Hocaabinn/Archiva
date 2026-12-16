@@ -309,7 +309,6 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
       children: [
         { label: 'Daftar Peminjaman Arsip', href: '/peminjaman', roles: ['pic_aktif'] },
         { label: 'Request Peminjaman Arsip', href: '/peminjaman/request', roles: ['pic_aktif'] },
-        { label: 'Pengembalian Arsip', href: '/peminjaman/pengembalian', roles: ['pic_aktif'] },
       ],
     },
     {
