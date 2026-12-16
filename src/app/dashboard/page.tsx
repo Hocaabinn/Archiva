@@ -2234,7 +2234,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             ? [
                 { href: '/riwayat', label: 'Riwayat', icon: History, width: 'hover:w-[118px] focus-visible:w-[118px]', primary: false },
                 { href: '/peminjaman', label: 'Kelola Peminjaman', icon: BookOpenCheck, width: 'hover:w-[190px] focus-visible:w-[190px]', primary: false },
-                { href: '#antrean-operasional', label: `Verifikasi Transfer (${totalTransferMenunggu})`, icon: Inbox, width: 'hover:w-[208px] focus-visible:w-[208px]', primary: true },
+                { href: '#antrean-operasional', label: `Terima Dokumen (${totalTransferMenunggu})`, icon: Inbox, width: 'hover:w-[208px] focus-visible:w-[208px]', primary: true },
               ]
             : isAtasanAktif
             ? [
@@ -2580,15 +2580,6 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               foot="Kurang dari 90 hari"
               href="/dokumen?status=aktif"
               icon={AlarmClock}
-            />
-            <BentoTile
-              tone="paper"
-              label="Dokumen Dibatalkan"
-              value={unitMode === 'berkas' ? String(totalDibatalkan) : String(totalDibatalkanBoks)}
-              unit={unitMode === 'berkas' ? 'berkas' : 'box'}
-              foot="Alasan pembatalan tercatat"
-              href="/dokumen?status=dibatalkan"
-              icon={AlertTriangle}
             />
           </>
         ) : isAtasanInaktif ? (
