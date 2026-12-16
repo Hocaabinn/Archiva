@@ -35,6 +35,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   Calendar,
+  Eye,
+  ExternalLink,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KategoriDokumen, UserRole } from '@/types'
@@ -133,6 +135,19 @@ export default function UploadDokumenPage() {
   // Berkas
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isDraggingMain, setIsDraggingMain] = useState(false)
+  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null)
+  const [showPreviewModal, setShowPreviewModal] = useState(false)
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreviewPdfUrl(null)
+      setShowPreviewModal(false)
+      return
+    }
+    const url = URL.createObjectURL(selectedFile)
+    setPreviewPdfUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [selectedFile])
   const [capturedPhotos, setCapturedPhotos] = useState<string[]>([])
   const [isOcrReading, setIsOcrReading] = useState(false)
   const [lampiranFiles, setLampiranFiles] = useState<File[]>([])
@@ -1762,7 +1777,7 @@ export default function UploadDokumenPage() {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden">
+                <div className="rounded-xl border border-[#CBD7E3] bg-white shadow-2xs">
                   <div className="p-4">
                     <div
                       onDragEnter={(e) => {
@@ -1822,7 +1837,7 @@ export default function UploadDokumenPage() {
                   </div>
 
                   {selectedFile && (
-                    <div className="border-t border-[#ECEEF5] bg-[#F8FAFC]/80 px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="border-t border-[#ECEEF5] bg-[#F8FAFC]/80 rounded-b-xl px-4 py-3 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-[#E0F2FE] text-[11px] font-bold text-[#0284C7]">
                           PDF
@@ -1836,19 +1851,104 @@ export default function UploadDokumenPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
-                        <button
-                          type="button"
-                          onClick={() => setSelectedFile(null)}
-                          title="Hapus berkas terpilih"
-                          className="rounded-full p-1.5 text-[#64748B] hover:bg-[#FDECEC] hover:text-[#D64545] transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Icon Mata — Lihat Dokumen */}
+                        <div className="group relative inline-flex">
+                          <button
+                            type="button"
+                            onClick={() => setShowPreviewModal(true)}
+                            aria-label="Lihat Dokumen"
+                            className="rounded-full p-1.5 text-[#0284C7] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 whitespace-nowrap rounded-md bg-[#1F2333] px-2 py-1 text-[10px] font-sans font-medium text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 z-30">
+                            Lihat Dokumen
+                          </span>
+                        </div>
+
+                        {/* Icon Centang — Berhasil diupload */}
+                        <div className="group relative inline-flex items-center justify-center p-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+                          <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 whitespace-nowrap rounded-md bg-[#1F2333] px-2 py-1 text-[10px] font-sans font-medium text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 z-30">
+                            Berhasil diupload
+                          </span>
+                        </div>
+
+                        {/* Icon Tempat Sampah — Hapus */}
+                        <div className="group relative inline-flex">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedFile(null)}
+                            aria-label="Hapus"
+                            className="rounded-full p-1.5 text-[#64748B] hover:bg-[#FDECEC] hover:text-[#D64545] transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                          <span className="pointer-events-none absolute bottom-full right-0 mb-1.5 whitespace-nowrap rounded-md bg-[#1F2333] px-2 py-1 text-[10px] font-sans font-medium text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover:opacity-100 z-30">
+                            Hapus
+                          </span>
+                        </div>
                       </div>
                     </div>
                   )}
+
+                  {/* Modal Pratinjau PDF Dokumen Utama */}
+                  {showPreviewModal && previewPdfUrl && selectedFile && typeof document !== 'undefined' &&
+                    createPortal(
+                      <div
+                        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-6"
+                        onClick={() => setShowPreviewModal(false)}
+                      >
+                        <div
+                          className="relative flex flex-col w-full max-w-4xl h-[85vh] rounded-2xl bg-white shadow-2xl overflow-hidden border border-[#CBD7E3]"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between gap-3 border-b border-[#ECEEF5] bg-[#F8FAFC] px-4 py-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E0F2FE] text-[10px] font-bold text-[#0284C7]">
+                                PDF
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-bold text-[#1F2333] truncate">
+                                  {selectedFile.name}
+                                </p>
+                                <p className="text-[11px] text-[#64748B] font-mono">
+                                  {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <a
+                                href={previewPdfUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE]"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Buka di Tab Baru</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => setShowPreviewModal(false)}
+                                className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#E2E8F0] hover:text-[#1F2333] cursor-pointer"
+                                aria-label="Tutup pratinjau"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex-1 bg-[#F1F5F9]">
+                            <iframe
+                              src={previewPdfUrl}
+                              title={`Pratinjau ${selectedFile.name}`}
+                              className="w-full h-full border-0"
+                            />
+                          </div>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
                 </div>
               )}
             </div>
