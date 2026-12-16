@@ -41,9 +41,9 @@ import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 
 const STATUS_PILL: Record<DokumenStatus, { label: string; className: string; icon: React.ComponentType<{ className?: string }> }> = {
-  aktif: { label: 'Aktif', className: 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]', icon: CheckCircle2 },
+  aktif: { label: 'Dokumen Aktif', className: 'bg-[#E6F4EA] text-[#137333] border-[#A7F3D0] font-bold', icon: CheckCircle2 },
   menunggu_persetujuan: { label: 'Draft • Menunggu Hardcopy', className: 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]', icon: Clock },
-  inaktif: { label: 'Inaktif', className: 'bg-[#EEF0F4] text-[#4B5163] border-[#DADCE0]', icon: Info },
+  inaktif: { label: 'Dokumen Inaktif', className: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A] font-bold', icon: Info },
   ditolak: { label: 'Ditolak', className: 'bg-[#FDECEC] text-[#D64545] border-[#F5C2C2]', icon: AlertCircle },
   dibatalkan: { label: 'Dibatalkan', className: 'bg-[#FDECEC] text-[#A82828] border-[#F5C2C2]', icon: XCircle },
 }
@@ -639,17 +639,6 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   <QrCode className="h-4 w-4" />
                   Serah Terima
                 </Link>
-                {isAtasan && (
-                  <button
-                    type="button"
-                    onClick={() => setModalType('batal')}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-[#F5C2C2] bg-white px-4 py-2 text-sm font-semibold text-[#D64545] transition-colors hover:bg-[#FDECEC] sm:flex-none"
-                    title="Pembatalan Dokumen Aktif oleh Atasan Unit"
-                  >
-                    <XCircle className="h-4 w-4" />
-                    Batalkan Dokumen
-                  </button>
-                )}
               </>
             )}
             {doc.status === 'inaktif' && (
