@@ -29,6 +29,24 @@ export interface BeritaAcaraPeminjamanData {
 }
 
 /**
+ * Menormalkan teks agar aman di-encode oleh font standar WinAnsi pada pdf-lib
+ * (misal mengganti panah Unicode "→" menjadi "->" dan membuang karakter non-WinAnsi/emoji).
+ */
+function toWinAnsi(text?: string | null): string {
+  return (text || '')
+    .replace(/[\u2192\u2794\u279C\u21D2]/g, '->')
+    .replace(/[\u2190\u21D0]/g, '<-')
+    .replace(/[\u2194]/g, '<->')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^\x20-\x7E\xA1-\xFF]/g, '')
+}
+
+/**
  * Membuat PDF Berita Acara Penyerahan Peminjaman Arsip (Aktif / Inaktif)
  */
 export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjamanData): Promise<Uint8Array> {
@@ -47,7 +65,10 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   const border = rgb(0.75, 0.85, 0.95)
 
   let y = height - 48
-  const trunc = (s: string, max: number) => (s.length > max ? s.slice(0, max - 2) + '..' : s)
+  const trunc = (s: string, max: number) => {
+    const clean = toWinAnsi(s)
+    return clean.length > max ? clean.slice(0, max - 2) + '..' : clean
+  }
 
   // Kop
   page.drawText('PT SEMEN INDONESIA (PERSERO) Tbk', { x: 50, y, size: 13, font: fontBold, color: navy })
@@ -93,20 +114,20 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   page.drawText('RINCIAN BERKAS & PEMINJAMAN', { x: 60, y: y - 16, size: 8.5, font: fontBold, color: sky })
 
   const rows: [string, string][] = [
-    ['Kode Arsip (SIG)', data.dokumen.kodeArsip],
+    ['Kode Arsip (SIG)', toWinAnsi(data.dokumen.kodeArsip)],
     ['Judul Dokumen', trunc(data.dokumen.judul, 58)],
-    ['Kategori / Status Arsip', `${data.dokumen.kategori} — Status Arsip: ${data.dokumen.statusArsip.toUpperCase()}`],
+    ['Kategori / Status Arsip', toWinAnsi(`${data.dokumen.kategori} - Status Arsip: ${data.dokumen.statusArsip.toUpperCase()}`)],
     ['Lokasi Penyimpanan', trunc(data.dokumen.lokasi || '-', 58)],
-    ['Peminjam', `${data.peminjam.nama} (${data.peminjam.email})${data.peminjam.jabatan ? ` - ${data.peminjam.jabatan}` : ''}`],
+    ['Peminjam', trunc(`${data.peminjam.nama} (${data.peminjam.email})${data.peminjam.jabatan ? ` - ${data.peminjam.jabatan}` : ''}`, 58)],
     ['Keperluan Peminjaman', trunc(data.keperluan, 58)],
-    ['Status Peminjaman', `${data.statusPeminjaman}${data.tanggalKembali ? ` (Kembali: ${new Date(data.tanggalKembali).toLocaleDateString('id-ID')})` : ''}`],
+    ['Status Peminjaman', toWinAnsi(`${data.statusPeminjaman}${data.tanggalKembali ? ` (Kembali: ${new Date(data.tanggalKembali).toLocaleDateString('id-ID')})` : ''}`)],
   ]
 
   let ry = y - 34
   for (const [label, val] of rows) {
     page.drawText(label, { x: 60, y: ry, size: 8, font: fontBold, color: muted })
     page.drawText(':', { x: 175, y: ry, size: 8, font: fontBold, color: muted })
-    page.drawText(val, { x: 185, y: ry, size: 8, font: label.includes('Kode') ? fontMonoBold : fontRegular, color: dark })
+    page.drawText(toWinAnsi(val), { x: 185, y: ry, size: 8, font: label.includes('Kode') ? fontMonoBold : fontRegular, color: dark })
     ry -= 16
   }
 
@@ -214,7 +235,10 @@ export async function generateBeritaAcaraPengembalianPDF(
   const border = rgb(0.75, 0.85, 0.95)
 
   let y = height - 48
-  const trunc = (s: string, max: number) => (s.length > max ? s.slice(0, max - 2) + '..' : s)
+  const trunc = (s: string, max: number) => {
+    const clean = toWinAnsi(s)
+    return clean.length > max ? clean.slice(0, max - 2) + '..' : clean
+  }
 
   // Kop
   page.drawText('PT SEMEN INDONESIA (PERSERO) Tbk', { x: 50, y, size: 13, font: fontBold, color: navy })
@@ -260,11 +284,11 @@ export async function generateBeritaAcaraPengembalianPDF(
   page.drawText('RINCIAN BERKAS & PENGEMBALIAN', { x: 60, y: y - 16, size: 8.5, font: fontBold, color: sky })
 
   const rows: [string, string][] = [
-    ['Kode Arsip (SIG)', data.dokumen.kodeArsip],
+    ['Kode Arsip (SIG)', toWinAnsi(data.dokumen.kodeArsip)],
     ['Judul Dokumen', trunc(data.dokumen.judul, 58)],
-    ['Kategori / Status Arsip', `${data.dokumen.kategori} — Status Arsip: ${data.dokumen.statusArsip.toUpperCase()}`],
+    ['Kategori / Status Arsip', toWinAnsi(`${data.dokumen.kategori} - Status Arsip: ${data.dokumen.statusArsip.toUpperCase()}`)],
     ['Lokasi Penyimpanan', trunc(data.dokumen.lokasi || '-', 58)],
-    ['Pihak Pengembali', `${data.peminjam.nama} (${data.peminjam.email})${data.peminjam.jabatan ? ` - ${data.peminjam.jabatan}` : ''}`],
+    ['Pihak Pengembali', trunc(`${data.peminjam.nama} (${data.peminjam.email})${data.peminjam.jabatan ? ` - ${data.peminjam.jabatan}` : ''}`, 58)],
     ['Keperluan Sebelumnya', trunc(data.keperluan, 58)],
     ['Tanggal Pinjam', data.tanggalPinjam ? new Date(data.tanggalPinjam).toLocaleDateString('id-ID') : '-'],
     ['Tanggal Kembali', new Date(data.tanggalPengembalian).toLocaleDateString('id-ID')],
@@ -275,7 +299,7 @@ export async function generateBeritaAcaraPengembalianPDF(
   for (const [label, val] of rows) {
     page.drawText(label, { x: 60, y: ry, size: 8, font: fontBold, color: muted })
     page.drawText(':', { x: 175, y: ry, size: 8, font: fontBold, color: muted })
-    page.drawText(val, { x: 185, y: ry, size: 8, font: label.includes('Kode') ? fontMonoBold : fontRegular, color: dark })
+    page.drawText(toWinAnsi(val), { x: 185, y: ry, size: 8, font: label.includes('Kode') ? fontMonoBold : fontRegular, color: dark })
     ry -= 16
   }
 
