@@ -49,6 +49,7 @@ export async function POST(request: NextRequest) {
     const dokumenId = body.dokumen_id
     const keperluan = (body.keperluan || '').trim()
     const tanggalPinjamRaw = typeof body.tanggal_pinjam === 'string' ? body.tanggal_pinjam.trim() : ''
+    const tanggalKembaliRaw = typeof body.tanggal_kembali === 'string' ? body.tanggal_kembali.trim() : ''
 
     if (!dokumenId) {
       return NextResponse.json(
@@ -123,6 +124,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    let tanggalKembaliIso: string | null = null
+    if (tanggalKembaliRaw) {
+      const parsedKembali = new Date(`${tanggalKembaliRaw}T12:00:00`)
+      if (!Number.isNaN(parsedKembali.getTime())) {
+        if (parsedKembali.getTime() < new Date(tanggalPinjamIso).getTime()) {
+          return NextResponse.json(
+            { error: 'Tanggal pengembalian tidak boleh lebih awal dari tanggal peminjaman.' },
+            { status: 400 }
+          )
+        }
+        tanggalKembaliIso = parsedKembali.toISOString()
+      }
+    }
+
     // Insert ke tabel peminjaman
     const { data: newLoan, error: insError } = await admin
       .from('peminjaman')
@@ -130,6 +145,7 @@ export async function POST(request: NextRequest) {
         dokumen_id: doc.id,
         peminjam_id: user.id,
         tanggal_pinjam: tanggalPinjamIso,
+        tanggal_kembali: tanggalKembaliIso,
         status: 'Diajukan',
         keperluan,
       })
