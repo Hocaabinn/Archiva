@@ -820,7 +820,11 @@ function PeminjamanContent() {
         const parsed = parseKodeArsip(loan.dokumen?.kode_arsip)
         const docStatusRaw = (loan.dokumen?.status || '').toLowerCase()
         const statusArsipLabel =
-          docStatusRaw === 'aktif' ? 'Aktif' : docStatusRaw === 'inaktif' ? 'Inaktif' : loan.dokumen?.status || '-'
+          docStatusRaw === 'aktif'
+            ? 'Dokumen Aktif'
+            : docStatusRaw === 'inaktif'
+              ? 'Dokumen Inaktif'
+              : loan.dokumen?.status || '-'
         const values = [
           i + 1,
           parsed.tahun,
@@ -953,11 +957,11 @@ function parseKodeArsip(kode?: string | null) {
     const rawStatus = (doc.status || '').toLowerCase()
     const isAktif = rawStatus === 'aktif'
     const isInaktif = rawStatus === 'inaktif'
-    const statusLabel = isAktif ? 'Aktif' : isInaktif ? 'Inaktif' : doc.status || '-'
+    const statusLabel = isAktif ? 'Dokumen Aktif' : isInaktif ? 'Dokumen Inaktif' : doc.status || '-'
     const statusClass = isAktif
-      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] font-bold'
       : isInaktif
-        ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+        ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] font-bold'
         : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
 
     const isHardcopy = Boolean(doc.disetujui_oleh)
