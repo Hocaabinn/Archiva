@@ -6,6 +6,8 @@ import {
   kirimNotifikasiKePeran,
   kirimNotifikasiKeUser,
 } from '@/lib/server-dokumen'
+import { hitungJumlahKata, isKodeScanCocok, MIN_KATA_KEPERLUAN, normalisasiKodeScan } from '@/lib/peminjaman-validasi'
+import { hitungNomorBaPeminjaman } from '@/lib/server-peminjaman'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,11 +16,12 @@ export const dynamic = 'force-dynamic'
  * Alur peminjaman 2 tahap:
  * 1. Persetujuan Atasan (aksi: 'setujui_atasan' | 'tolak') pada status 'Diajukan':
  *    - Role: atasan_aktif, atasan_inaktif, atau superadmin.
- *    - 'setujui_atasan' -> status 'Disetujui', notifikasi ke PIC Inaktif & Peminjam.
+ *    - 'setujui_atasan' -> status 'Disetujui', notifikasi ke PIC Arsip & Peminjam.
  *    - 'tolak' -> status 'Ditolak', notifikasi ke Peminjam.
- * 2. Penyerahan Berkas & Terbit Berita Acara (aksi: 'serahkan' | 'setujui') pada status 'Disetujui':
+ * 2. Serah Terima Berkas Fisik Wajib Scan QR/Barcode & Terbit Berita Acara (aksi: 'serahkan' | 'setujui') pada status 'Disetujui':
  *    - Role: pic_inaktif (atau pic_aktif jika dokumen berstatus aktif, atau superadmin).
- *    - Status menjadi 'Dipinjam', Berita Acara Penyerahan PDF siap diunduh di /api/peminjaman/[id]/ba-pdf.
+ *    - WAJIB menyertakan `scanned_kode_arsip` yang cocok dengan kode arsip dokumen.
+ *    - Setelah scan cocok: status menjadi 'Dipinjam' ("Sedang Dipinjam") dan Berita Acara Penyerahan PDF terbit dengan nomor BA berurutan.
  */
 export async function POST(
   request: NextRequest,
@@ -103,12 +106,33 @@ export async function POST(
         )
       }
 
-      const { data: updatedLoan, error: upError } = await admin
+      const jumlahKata = hitungJumlahKata(alasan)
+      if (jumlahKata < MIN_KATA_KEPERLUAN) {
+        return NextResponse.json(
+          {
+            error: `Penjelasan/alasan persetujuan wajib diisi minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKata} kata).`,
+          },
+          { status: 400 }
+        )
+      }
+
+      let { data: updatedLoan, error: upError } = await admin
         .from('peminjaman')
-        .update({ status: 'Disetujui' })
+        .update({ status: 'Disetujui', alasan_persetujuan: alasan })
         .eq('id', loan.id)
         .select()
         .single()
+
+      if (upError && upError.message?.includes('alasan_persetujuan')) {
+        const fallback = await admin
+          .from('peminjaman')
+          .update({ status: 'Disetujui' })
+          .eq('id', loan.id)
+          .select()
+          .single()
+        updatedLoan = fallback.data
+        upError = fallback.error
+      }
 
       if (upError) return NextResponse.json({ error: upError.message }, { status: 500 })
 
@@ -116,26 +140,26 @@ export async function POST(
         dokumen_id: loan.dokumen_id,
         user_id: user.id,
         aksi: 'peminjaman',
-        keterangan: `Pengajuan peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}) disetujui oleh Atasan (${aktorNama}). Menunggu penyerahan fisik oleh PIC Arsip.`,
+        keterangan: `Pengajuan peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}) disetujui oleh Atasan (${aktorNama}). Alasan persetujuan: ${alasan}. Menunggu penyerahan fisik oleh PIC Arsip.`,
       })
 
       await kirimNotifikasiKePeran({
         roles: doc?.status === 'aktif' ? ['pic_aktif'] : ['pic_inaktif'],
-        judul: 'Peminjaman Disetujui Atasan — Siap Diserahkan',
-        isi: `Atasan (${aktorNama}) menyetujui peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}). Silakan serahkan berkas fisik dan terbitkan Berita Acara.`,
+        judul: 'Peminjaman Disetujui Atasan — Wajib Scan Serah Terima',
+        isi: `Atasan (${aktorNama}) menyetujui peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}) dengan catatan: "${alasan}". Silakan pindai (scan) QR/Barcode berkas fisik saat menyerahkan ke peminjam agar status berubah menjadi Sedang Dipinjam dan Berita Acara terbit.`,
         dokumenId: loan.dokumen_id,
       })
 
       await kirimNotifikasiKeUser({
         userId: loan.peminjam_id,
         judul: 'Pengajuan Peminjaman Disetujui Atasan',
-        isi: `Pengajuan peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}) telah disetujui oleh Atasan (${aktorNama}). Menunggu penyerahan berkas dari PIC Arsip.`,
+        isi: `Pengajuan peminjaman dokumen "${doc?.judul}" (${doc?.kode_arsip}) telah disetujui oleh Atasan (${aktorNama}). Catatan: "${alasan}". Menunggu serah terima fisik (scan QR/Barcode) oleh PIC Arsip sebelum Berita Acara diterbitkan.`,
         dokumenId: loan.dokumen_id,
       })
 
       return NextResponse.json({
         success: true,
-        message: 'Pengajuan peminjaman disetujui Atasan. Menunggu penyerahan berkas oleh PIC Arsip.',
+        message: 'Pengajuan peminjaman disetujui Atasan. Menunggu scan serah terima fisik oleh PIC Arsip.',
         data: updatedLoan,
       })
     }
@@ -210,7 +234,7 @@ export async function POST(
       })
     }
 
-    // TAHAP 2: PENYERAHAN BERKAS & TERBIT BERITA ACARA ('serahkan' / 'setujui')
+    // TAHAP 2: SERAH TERIMA BERKAS FISIK WAJIB SCAN & TERBIT BERITA ACARA ('serahkan' / 'setujui')
     if (!isPenyerah) {
       return NextResponse.json(
         { error: 'Akses Ditolak: Hanya PIC Arsip pengelola yang berhak menyerahkan berkas peminjaman.' },
@@ -230,16 +254,62 @@ export async function POST(
       )
     }
 
-    const { data: updatedLoan, error: upError } = await admin
+    // ATURAN KERAS: Wajib scan QR/Barcode kode arsip fisik sebelum status berubah ke Dipinjam & BA terbit
+    const rawScan = typeof body.scanned_kode_arsip === 'string'
+      ? body.scanned_kode_arsip
+      : typeof body.kode_scan === 'string'
+        ? body.kode_scan
+        : ''
+    const scannedKode = normalisasiKodeScan(rawScan)
+
+    if (!scannedKode) {
+      return NextResponse.json(
+        {
+          error:
+            'Wajib memindai (scan) QR/Barcode kode arsip berkas fisik terlebih dahulu sebelum menyerahkan dokumen kepada peminjam.',
+        },
+        { status: 400 }
+      )
+    }
+
+    if (!isKodeScanCocok(rawScan, doc?.kode_arsip)) {
+      return NextResponse.json(
+        {
+          error: `Kode arsip hasil scan (${scannedKode}) tidak cocok dengan dokumen yang diajukan (${doc?.kode_arsip || '-'}). Pastikan berkas fisik yang diserahkan benar.`,
+        },
+        { status: 400 }
+      )
+    }
+
+    const handoverIso = new Date().toISOString()
+    const nomorBa = await hitungNomorBaPeminjaman(admin, loan.id, handoverIso)
+
+    let { data: updatedLoan, error: upError } = await admin
       .from('peminjaman')
       .update({
         status: 'Dipinjam',
         pic_inaktif_id: user.id,
-        tanggal_pinjam: new Date().toISOString(),
+        tanggal_pinjam: handoverIso,
+        nomor_ba_pinjam: nomorBa,
       })
       .eq('id', loan.id)
       .select()
       .single()
+
+    if (upError && upError.message?.includes('nomor_ba_pinjam')) {
+      const fallback = await admin
+        .from('peminjaman')
+        .update({
+          status: 'Dipinjam',
+          pic_inaktif_id: user.id,
+          tanggal_pinjam: handoverIso,
+        })
+        .eq('id', loan.id)
+        .select()
+        .single()
+      updatedLoan = fallback.data
+      upError = fallback.error
+    }
 
     if (upError) return NextResponse.json({ error: upError.message }, { status: 500 })
 
@@ -247,19 +317,20 @@ export async function POST(
       dokumen_id: loan.dokumen_id,
       user_id: user.id,
       aksi: 'peminjaman',
-      keterangan: `Berkas dokumen "${doc?.judul}" (${doc?.kode_arsip}) diserahkan kepada peminjam oleh ${aktorNama}. Berita Acara Penyerahan diterbitkan. Status peminjaman: Dipinjam.`,
+      keterangan: `Serah terima peminjaman berkas "${doc?.judul}" (${doc?.kode_arsip}) terverifikasi via scan QR/Barcode oleh ${aktorNama}. Status: Sedang Dipinjam. Berita Acara diterbitkan (${nomorBa}).`,
     })
 
     await kirimNotifikasiKeUser({
       userId: loan.peminjam_id,
-      judul: 'Berkas Peminjaman Diserahkan & Berita Acara Terbit',
-      isi: `Berkas "${doc?.judul}" (${doc?.kode_arsip}) telah diserahkan oleh ${aktorNama}. Anda dapat mengunduh Berita Acara Penyerahan (PDF) di menu Peminjaman.`,
+      judul: `Berkas Diserahkan (Scan Terverifikasi) & BA Terbit — ${nomorBa}`,
+      isi: `Berkas "${doc?.judul}" (${doc?.kode_arsip}) telah dipindai (scan) dan diserahkan oleh ${aktorNama}. Status kini Sedang Dipinjam dan Berita Acara Peminjaman (${nomorBa}) siap diunduh di menu Peminjaman.`,
       dokumenId: loan.dokumen_id,
     })
 
     return NextResponse.json({
       success: true,
-      message: 'Berkas berhasil diserahkan (Status: Dipinjam) dan Berita Acara Penyerahan siap diunduh.',
+      message: `Scan cocok! Berkas diserahkan (Status: Sedang Dipinjam) dan Berita Acara ${nomorBa} resmi diterbitkan.`,
+      nomorBa,
       baPdfUrl: `/api/peminjaman/${loan.id}/ba-pdf`,
       data: updatedLoan,
     })
