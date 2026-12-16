@@ -2745,10 +2745,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             />
             <BentoTile
               tone="paper"
-              label="Gudang Inaktif"
+              label="Arsip Inaktif (Siap Pinjam)"
               value={unitMode === 'berkas' ? String(totalInaktif) : String(totalInaktifBoks)}
               unit={unitMode === 'berkas' ? 'berkas' : 'box'}
-              foot="Record Center • referensi peminjaman"
+              foot="Klik untuk ajukan peminjaman berkas"
               href="/peminjaman"
               icon={Archive}
             />
