@@ -36,7 +36,9 @@ import {
   FolderOpen,
   FileStack,
   AlarmClock,
+  Archive,
   ArrowRight,
+  Clock,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -74,11 +76,11 @@ const blueprintKategori: Kategori[] = [
 ]
 
 const statusPill: Record<DokumenStatus, { label: string; className: string }> = {
-  aktif: { label: 'Aktif', className: 'bg-[#E7F6EC] text-[#2F9E5B]' },
-  menunggu_persetujuan: { label: 'Draft • Menunggu Hardcopy', className: 'bg-[#FFF4DE] text-[#C98A1B]' },
-  inaktif: { label: 'Inaktif', className: 'bg-[#EEF0F4] text-[#6B7185]' },
-  ditolak: { label: 'Ditolak', className: 'bg-[#FDECEC] text-[#D64545]' },
-  dibatalkan: { label: 'Dibatalkan', className: 'bg-[#FDECEC] text-[#800000]' },
+  aktif: { label: 'Dokumen Aktif', className: 'border border-[#A7F3D0] bg-[#E7F6EC] text-[#137333] font-bold shadow-2xs' },
+  menunggu_persetujuan: { label: 'Draft • Menunggu Hardcopy', className: 'border border-[#FDE68A] bg-[#FFF4DE] text-[#B45309] font-semibold' },
+  inaktif: { label: 'Dokumen Inaktif', className: 'border border-[#FDE68A] bg-[#FEF3C7] text-[#B45309] font-bold shadow-2xs' },
+  ditolak: { label: 'Ditolak', className: 'border border-[#F5C2C2] bg-[#FDECEC] text-[#D64545] font-semibold' },
+  dibatalkan: { label: 'Dibatalkan', className: 'border border-[#F5C2C2] bg-[#FDECEC] text-[#800000] font-semibold' },
 }
 
 const roleHeaderConfig: Record<
@@ -126,6 +128,35 @@ const roleHeaderConfig: Record<
 // ============================================================
 function todayISO() {
   return new Date().toISOString().slice(0, 10)
+}
+
+function AnimatedNumber({ value, durationMs = 950 }: { value: number; durationMs?: number }) {
+  const [display, setDisplay] = useState(0)
+
+  useEffect(() => {
+    let frameId = 0
+    const start = performance.now()
+    const target = Math.max(0, value)
+
+    if (target === 0) {
+      setDisplay(0)
+      return
+    }
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs)
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setDisplay(Math.round(target * eased))
+      if (progress < 1) {
+        frameId = requestAnimationFrame(step)
+      }
+    }
+
+    frameId = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frameId)
+  }, [value, durationMs])
+
+  return <>{display}</>
 }
 
 function formatTanggal(iso: string | null) {
@@ -248,13 +279,15 @@ function DaftarDokumenContent() {
   const [userUnitId, setUserUnitId] = useState<string | null>(null)
   const [userUnitName, setUserUnitName] = useState<string>('')
   const role: UserRole = roleParam || profileRole
-  // Arsip inaktif dikelola di sisi Inaktif; superadmin tetap melihat (akses darurat).
-  // Peran lain meminjamnya lewat menu peminjaman.
-  const bolehLihatInaktif = role === 'pic_inaktif' || role === 'atasan_inaktif' || role === 'superadmin'
-  const documents = useMemo(
-    () => (bolehLihatInaktif ? semuaDokumen : semuaDokumen.filter((d) => d.status !== 'inaktif')),
-    [semuaDokumen, bolehLihatInaktif]
-  )
+  // Arsip inaktif dikelola di sisi Inaktif; superadmin tetap melihat semua (akses darurat).
+  // Role Inaktif (PIC / Atasan Inaktif) hanya melihat arsip Inaktif; role Aktif/Staff tidak melihat Inaktif.
+  const isRoleInaktif = role === 'pic_inaktif' || role === 'atasan_inaktif'
+  const bolehLihatInaktif = isRoleInaktif || role === 'superadmin'
+  const documents = useMemo(() => {
+    if (isRoleInaktif) return semuaDokumen.filter((d) => d.status === 'inaktif')
+    if (bolehLihatInaktif) return semuaDokumen
+    return semuaDokumen.filter((d) => d.status !== 'inaktif')
+  }, [semuaDokumen, isRoleInaktif, bolehLihatInaktif])
   const isAtasanAktif = role === 'atasan_aktif'
   const defaultStatus = role === 'pic_aktif' ? 'aktif_dan_draft' : 'semua'
 
@@ -344,6 +377,9 @@ function DaftarDokumenContent() {
       } else {
         query = query.eq('unit_id', activeUnitId)
       }
+    } else if (activeRole === 'pic_inaktif' || activeRole === 'atasan_inaktif') {
+      // Role Inaktif hanya melihat & mengelola dokumen berstatus inaktif
+      query = query.eq('status', 'inaktif')
     }
 
     const [{ data, error }, lokasiRes] = await Promise.all([
@@ -504,9 +540,17 @@ function DaftarDokumenContent() {
           selectedStatus === 'semua' ||
           (selectedStatus === 'aktif_dan_draft'
             ? doc.status === 'aktif' || doc.status === 'menunggu_persetujuan'
-            : selectedStatus === 'akan_kadaluarsa'
-              ? doc.status === 'aktif' && sisa !== null && sisa < 90
-              : doc.status === selectedStatus)
+            : selectedStatus === 'menunggu_berkas_fisik'
+              ? doc.status === 'menunggu_persetujuan' || (doc.status === 'aktif' && !doc.isHardcopy)
+              : selectedStatus === 'belum_masuk_boks'
+                ? !doc.boks_id &&
+                  doc.lokasi_saat_ini !== 'Arsip Digital (Tanpa Fisik)' &&
+                  doc.status !== 'ditolak' &&
+                  doc.status !== 'dibatalkan' &&
+                  (isRoleInaktif ? doc.status === 'inaktif' : doc.status !== 'inaktif')
+                : selectedStatus === 'akan_kadaluarsa'
+                  ? doc.status === 'aktif' && sisa !== null && sisa < 90
+                  : doc.status === selectedStatus)
 
         // 4. Filter Pemegang
         const matchPemegang = selectedPemegang === 'semua' || doc.pemegang_nama === selectedPemegang
@@ -692,11 +736,23 @@ function DaftarDokumenContent() {
     semua: documents.length,
     aktif: documents.filter((d) => d.status === 'aktif').length,
     menunggu_persetujuan: documents.filter((d) => d.status === 'menunggu_persetujuan').length,
+    menunggu_berkas_fisik: documents.filter(
+      (d) => d.status === 'menunggu_persetujuan' || (d.status === 'aktif' && !d.isHardcopy)
+    ).length,
     akan_kadaluarsa: documents.filter((d) => {
       const s = sisaHari(d.tanggal_kadaluarsa)
       return d.status === 'aktif' && s !== null && s < 90
     }).length,
     inaktif: documents.filter((d) => d.status === 'inaktif').length,
+    inaktif_belum_boks: documents.filter((d) => d.status === 'inaktif' && !d.boks_id).length,
+    aktif_belum_boks: documents.filter(
+      (d) =>
+        !d.boks_id &&
+        d.lokasi_saat_ini !== 'Arsip Digital (Tanpa Fisik)' &&
+        d.status !== 'inaktif' &&
+        d.status !== 'ditolak' &&
+        d.status !== 'dibatalkan'
+    ).length,
     ditolak: documents.filter((d) => d.status === 'ditolak').length,
     dibatalkan: documents.filter((d) => d.status === 'dibatalkan').length,
   }
@@ -1041,32 +1097,18 @@ function DaftarDokumenContent() {
             </>
           )}
 
-          {/* Status: aktif -> Tombol Unduh & Tombol Batalkan Dokumen */}
+          {/* Status: aktif -> Tombol Unduh */}
           {doc.status === 'aktif' && (
-            <>
-              <a
-                href={`/api/dokumen/${doc.id}/download`}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Unduh Berkas PDF"
-                className="flex items-center gap-1 rounded-md border border-[#CBD7E3] bg-white px-2 py-1 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA] hover:text-[#1F2333] transition-colors"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Unduh</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setBatalDoc(doc)
-                  setAlasanInput('')
-                }}
-                title="Batalkan Dokumen Resmi"
-                className="flex items-center gap-1 rounded-md border border-[#FCA5A5] bg-[#FEF2F2] px-2 py-1 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2] transition-colors"
-              >
-                <Ban className="h-3.5 w-3.5 text-[#DC2626]" />
-                <span>Batalkan</span>
-              </button>
-            </>
+            <a
+              href={`/api/dokumen/${doc.id}/download`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Unduh Berkas PDF"
+              className="flex items-center gap-1 rounded-md border border-[#CBD7E3] bg-white px-2 py-1 text-xs font-semibold text-[#4B5163] hover:bg-[#F4F5FA] hover:text-[#1F2333] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Unduh</span>
+            </a>
           )}
 
           {/* Status lainnya (ditolak, inaktif, dibatalkan) -> Tombol Unduh PDF */}
@@ -1147,39 +1189,121 @@ function DaftarDokumenContent() {
   return (
     <AppLayout currentRole={role}>
       <div className="mx-auto max-w-7xl space-y-6">
-        {/* Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1F2333]">Daftar Dokumen</h1>
-              <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${roleHeader.badgeClass}`} suppressHydrationWarning>
-                {roleHeader.badge}
-              </span>
+        {/* Bagian Atas Sticky (Freeze): Header + Kartu Ringkasan + Rekomendasi Rak */}
+        <div className="sticky top-0 md:top-16 z-30 -mx-2 space-y-3 bg-[#F7F8FC] px-2 pt-2 pb-3">
+          {/* Header */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1F2333]">Daftar Dokumen</h1>
+                <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${roleHeader.badgeClass}`} suppressHydrationWarning>
+                  {roleHeader.badge}
+                </span>
+              </div>
+              <p className="mt-1 text-sm text-[#4B5163]" suppressHydrationWarning>{roleHeader.subtitle}</p>
             </div>
-            <p className="mt-1 text-sm text-[#4B5163]" suppressHydrationWarning>{roleHeader.subtitle}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              {filteredDocs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={exportExcel}
+                  title="Unduh tabel sesuai filter sebagai Excel (.xlsx)"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 text-xs font-semibold text-[#0284C7] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export Excel</span>
+                </button>
+              )}
+              {canUpload && (
+                <Link
+                  href="/dokumen/upload"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>Upload Dokumen</span>
+                </Link>
+              )}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {filteredDocs.length > 0 && (
-              <button
-                type="button"
-                onClick={exportExcel}
-                title="Unduh tabel sesuai filter sebagai Excel (.xlsx)"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 text-xs font-semibold text-[#0284C7] transition-colors hover:bg-[#E0F2FE] cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Export Excel</span>
-              </button>
-            )}
-            {canUpload && (
-              <Link
-                href="/dokumen/upload"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A92D6] active:scale-[0.98]"
-              >
-                <UploadCloud className="h-3.5 w-3.5" />
-                <span>Upload Dokumen</span>
-              </Link>
-            )}
-          </div>
+
+          {!isLoading && (
+            <>
+              {/* Kartu ringkasan */}
+              {(() => {
+                type SummaryCardItem = {
+                  label: string
+                  hint?: string
+                  value: number
+                  filterKey: string
+                  icon: React.ComponentType<{ className?: string }>
+                  color: string
+                  bar: string
+                  iconBox: string
+                }
+                const summaryCards: SummaryCardItem[] = isRoleInaktif
+                  ? [
+                      { label: 'Total Dokumen Arsip Inaktif', hint: 'Arsip gudang inaktif', value: counts.inaktif, filterKey: 'inaktif', icon: FileStack, color: 'text-[#1F2333]', bar: 'bg-[#3BA4E8]', iconBox: 'bg-[#EAF5FD] text-[#3BA4E8]' },
+                      { label: 'Belum Masuk Boks', hint: 'Perlu penempatan rak & boks', value: counts.inaktif_belum_boks, filterKey: 'belum_masuk_boks', icon: Archive, color: 'text-[#B06000]', bar: 'bg-[#F59E0B]', iconBox: 'bg-[#FEF7E0] text-[#B06000]' },
+                    ]
+                  : role === 'staff'
+                    ? [
+                        { label: 'Total Dokumen Arsip Aktif', value: counts.aktif, filterKey: 'aktif', icon: FileStack, color: 'text-[#1F2333]', bar: 'bg-[#3BA4E8]', iconBox: 'bg-[#EAF5FD] text-[#3BA4E8]' },
+                        { label: 'Akan Kadaluarsa', hint: 'Sisa masa aktif < 90 hari (dari 3 thn)', value: counts.akan_kadaluarsa, filterKey: 'akan_kadaluarsa', icon: AlarmClock, color: 'text-[#D64545]', bar: 'bg-[#EA4335]', iconBox: 'bg-[#FDECEC] text-[#D64545]' },
+                      ]
+                    : [
+                        { label: 'Total Dokumen Arsip Aktif', value: counts.aktif, filterKey: 'aktif', icon: FileStack, color: 'text-[#1F2333]', bar: 'bg-[#3BA4E8]', iconBox: 'bg-[#EAF5FD] text-[#3BA4E8]' },
+                        { label: 'Menunggu Berkas Fisik', hint: 'Dokumen digital / menunggu hardcopy', value: counts.menunggu_berkas_fisik, filterKey: 'menunggu_berkas_fisik', icon: Clock, color: 'text-[#7E3FBF]', bar: 'bg-[#8B5CF6]', iconBox: 'bg-[#F3E8FD] text-[#7E3FBF]' },
+                        { label: 'Belum Masuk Boks', hint: 'Perlu penempatan rak & boks', value: counts.aktif_belum_boks, filterKey: 'belum_masuk_boks', icon: Archive, color: 'text-[#B06000]', bar: 'bg-[#F59E0B]', iconBox: 'bg-[#FEF7E0] text-[#B06000]' },
+                        { label: 'Akan Kadaluarsa', hint: 'Sisa masa aktif < 90 hari (dari 3 thn)', value: counts.akan_kadaluarsa, filterKey: 'akan_kadaluarsa', icon: AlarmClock, color: 'text-[#D64545]', bar: 'bg-[#EA4335]', iconBox: 'bg-[#FDECEC] text-[#D64545]' },
+                      ]
+                return (
+                  <div className={`grid grid-cols-1 gap-3 sm:gap-4 ${summaryCards.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2'}`}>
+                    {summaryCards.map((s) => {
+                      const Icon = s.icon
+                      const isActiveCard = selectedStatus === s.filterKey
+                      return (
+                        <button
+                          type="button"
+                          key={s.label}
+                          onClick={() => {
+                            setSelectedStatus((prev) => (prev === s.filterKey ? defaultStatus : s.filterKey))
+                            setPage(1)
+                          }}
+                          title={isActiveCard ? 'Klik lagi untuk menampilkan semua dokumen' : `Klik untuk menampilkan daftar ${s.label}`}
+                          className={`group relative flex w-full items-start justify-between gap-2 overflow-hidden rounded-2xl border bg-white p-4 text-left sm:p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-md cursor-pointer ${
+                            isActiveCard
+                              ? 'border-[#3BA4E8] ring-2 ring-[#3BA4E8]/25'
+                              : 'border-[#ECEEF5] hover:border-[#D5E6F5]'
+                          }`}
+                        >
+                          <span className={`absolute left-0 top-0 bottom-0 transition-all duration-300 ${isActiveCard ? 'w-1.5' : 'w-1 group-hover:w-1.5'} ${s.bar}`} />
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-medium text-[#64748B] truncate">{s.label}</p>
+                            {s.hint && <p className="text-[11px] text-[#9AA0B2] truncate">{s.hint}</p>}
+                            <p className={`mt-1.5 sm:mt-2 text-2xl sm:text-[28px] font-bold tracking-tight tabular-nums ${s.color}`}>
+                              <AnimatedNumber value={s.value} durationMs={950} />
+                            </p>
+                          </div>
+                          <span className={`flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-rotate-3 ${s.iconBox}`}>
+                            <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+              })()}
+
+              {/* Rekomendasi Rak Penyimpanan (dipindah dari Master Lokasi agar langsung terlihat saat mengelola/menyimpan dokumen) */}
+              {role !== 'staff' && (
+                <RekomendasiRakPanel
+                  excludeInaktif={role === 'pic_aktif' || role === 'atasan_aktif'}
+                  canUpload={canUpload}
+                  canSimpanFisik={role === 'pic_aktif' || role === 'pic_inaktif' || role === 'superadmin'}
+                />
+              )}
+            </>
+          )}
         </div>
 
         {errorMessage && !isLoading && (
@@ -1204,37 +1328,6 @@ function DaftarDokumenContent() {
           </div>
         ) : (
           <>
-            {/* Kartu ringkasan */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-              {[
-                { label: 'Total Dokumen Arsip Aktif', value: counts.aktif, icon: FileStack, color: 'text-[#1F2333]', bar: 'bg-[#3BA4E8]', iconBox: 'bg-[#EAF5FD] text-[#3BA4E8]' },
-                { label: 'Akan Kadaluarsa', hint: '< 90 hari', value: counts.akan_kadaluarsa, icon: AlarmClock, color: 'text-[#D64545]', bar: 'bg-[#EA4335]', iconBox: 'bg-[#FDECEC] text-[#D64545]' },
-              ].map((s: { label: string; hint?: string; value: number; icon: React.ComponentType<{ className?: string }>; color: string; bar: string; iconBox: string }) => {
-                const Icon = s.icon
-                return (
-                  <div key={s.label} className="relative flex items-start justify-between gap-2 overflow-hidden rounded-2xl border border-[#ECEEF5] bg-white p-4 sm:p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all hover:shadow-sm">
-                    <span className={`absolute left-0 top-0 bottom-0 w-1 ${s.bar}`} />
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-medium text-[#64748B] truncate">{s.label}</p>
-                      {s.hint && <p className="text-[11px] text-[#9AA0B2] truncate">{s.hint}</p>}
-                      <p className={`mt-1.5 sm:mt-2 text-2xl sm:text-[28px] font-bold tracking-tight ${s.color}`}>{s.value}</p>
-                    </div>
-                    <span className={`flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl ${s.iconBox}`}>
-                      <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Rekomendasi Rak Penyimpanan (dipindah dari Master Lokasi agar langsung terlihat saat mengelola/menyimpan dokumen) */}
-            {role !== 'staff' && (
-              <RekomendasiRakPanel
-                excludeInaktif={role === 'pic_aktif' || role === 'atasan_aktif'}
-                canUpload={canUpload}
-                canSimpanFisik={role === 'pic_aktif' || role === 'pic_inaktif' || role === 'superadmin'}
-              />
-            )}
 
         {/* Daftar */}
         <div className={cardClass}>
@@ -1277,15 +1370,18 @@ function DaftarDokumenContent() {
                   className={`${inputClass} w-auto cursor-pointer`}
                 >
                   <option value="semua">Semua Status</option>
-                  <option value="aktif_dan_draft">Aktif &amp; Draft</option>
-                  {(isAtasanAktif || counts.menunggu_persetujuan > 0) && (
-                    <option value="menunggu_persetujuan">Draft • Menunggu Hardcopy</option>
+                  {!isRoleInaktif && (
+                    <>
+                      <option value="aktif_dan_draft">Aktif &amp; Draft</option>
+                      {(isAtasanAktif || counts.menunggu_persetujuan > 0) && (
+                        <option value="menunggu_persetujuan">Draft • Menunggu Hardcopy</option>
+                      )}
+                      <option value="aktif">Arsip Aktif</option>
+                      <option value="akan_kadaluarsa">Akan Kadaluarsa (&lt; 90 Hari)</option>
+                    </>
                   )}
-                  <option value="aktif">Arsip Aktif</option>
-                  <option value="akan_kadaluarsa">Akan Kadaluarsa (&lt; 90 Hari)</option>
                   {bolehLihatInaktif && <option value="inaktif">Inaktif</option>}
-                  {counts.ditolak > 0 && <option value="ditolak">Ditolak</option>}
-                  {counts.dibatalkan > 0 && <option value="dibatalkan">Dibatalkan</option>}
+                  {!isRoleInaktif && counts.ditolak > 0 && <option value="ditolak">Ditolak</option>}
                 </select>
 
                 {/* Filter Dropdown Kategori */}
@@ -1520,9 +1616,9 @@ function DaftarDokumenContent() {
                   </div>
                 </div>
               )}
-            <div className="overflow-x-auto max-h-[64vh] overflow-y-auto">
+            <div className="overflow-x-auto max-h-[48vh] overflow-y-auto">
               <table className="w-full text-left text-sm border-collapse">
-                <thead className="sticky top-0 z-20 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5]">
+                <thead className="sticky top-0 z-10 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5]">
                   <tr className="bg-[#F7F8FC] text-xs font-semibold text-[#4B5163]">
                     {canBulkDelete && (
                       <th className="w-10 bg-[#F7F8FC] px-3 py-2.5 text-center">
@@ -1593,15 +1689,18 @@ function DaftarDokumenContent() {
                       <FilterKolom label="Status" aktif={selectedStatus !== defaultStatus}>
                         {pilihan(selectedStatus, setSelectedStatus, [
                           ['semua', 'Semua Status'],
-                          ['aktif_dan_draft', 'Aktif & Draft'],
-                          ...((isAtasanAktif || counts.menunggu_persetujuan > 0)
-                            ? [['menunggu_persetujuan', 'Draft • Menunggu Hardcopy'] as [string, string]]
+                          ...(!isRoleInaktif
+                            ? ([
+                                ['aktif_dan_draft', 'Aktif & Draft'],
+                                ...((isAtasanAktif || counts.menunggu_persetujuan > 0)
+                                  ? [['menunggu_persetujuan', 'Draft • Menunggu Hardcopy'] as [string, string]]
+                                  : []),
+                                ['aktif', 'Arsip Aktif'],
+                                ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
+                              ] as [string, string][])
                             : []),
-                          ['aktif', 'Arsip Aktif'],
-                          ['akan_kadaluarsa', 'Akan Kadaluarsa (< 90 Hari)'],
                           ...(bolehLihatInaktif ? [['inaktif', 'Inaktif'] as [string, string]] : []),
-                          ...(counts.ditolak > 0 ? [['ditolak', 'Ditolak'] as [string, string]] : []),
-                          ...(counts.dibatalkan > 0 ? [['dibatalkan', 'Dibatalkan'] as [string, string]] : []),
+                          ...(!isRoleInaktif && counts.ditolak > 0 ? [['ditolak', 'Ditolak'] as [string, string]] : []),
                         ])}
                       </FilterKolom>
                     </th>
@@ -1939,7 +2038,6 @@ function DaftarDokumenContent() {
                 <option value="aktif">Aktif</option>
                 <option value="inaktif">Inaktif</option>
                 <option value="ditolak">Ditolak</option>
-                <option value="dibatalkan">Dibatalkan</option>
               </select>
             </Field>
           )}
