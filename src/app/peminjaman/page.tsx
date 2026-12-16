@@ -5,7 +5,13 @@ import Link from 'next/link'
 import { useSearchParams, usePathname } from 'next/navigation'
 import { AppLayout, useAppUser } from '@/components/layout/app-layout'
 import { UserRole, PeminjamanStatus } from '@/types'
-import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
+import {
+  hitungJumlahKata,
+  MIN_KATA_KEPERLUAN,
+  isKodeScanCocok,
+  normalisasiKodeScan,
+} from '@/lib/peminjaman-validasi'
+import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
 import {
   BookOpenCheck,
   Search,
@@ -29,6 +35,8 @@ import {
   Filter,
   ArrowUpDown,
   FileSpreadsheet,
+  ScanLine,
+  Camera,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -63,6 +71,7 @@ interface PeminjamanRow {
   pengembalian_diajukan_at?: string | null
   alasan_penolakan?: string | null
   alasan_pengembalian?: string | null
+  alasan_persetujuan?: string | null
   status: PeminjamanStatus
   keperluan: string
   created_at: string
@@ -114,6 +123,7 @@ function PeminjamanContent() {
   }, [appUserRole])
 
   const [loans, setLoans] = useState<PeminjamanRow[]>([])
+  const [activeDocLoans, setActiveDocLoans] = useState<Record<string, string>>({})
   const [inactiveDocs, setInactiveDocs] = useState<InactiveDocOption[]>([])
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -121,18 +131,20 @@ function PeminjamanContent() {
 
   // Filter, Sort & Search State
   const [filterStatus, setFilterStatus] = useState<string>('semua')
+  const [filterArsipStatus, setFilterArsipStatus] = useState<'semua' | 'aktif' | 'inaktif'>('semua')
+  const [filterArsipBentuk, setFilterArsipBentuk] = useState<'semua' | 'hardcopy' | 'digital'>('semua')
   const [filterTahun, setFilterTahun] = useState<string>('semua')
   const [filterPeminjam, setFilterPeminjam] = useState<string>('semua')
   const [filterTanggalDari, setFilterTanggalDari] = useState<string>('')
   const [filterTanggalSampai, setFilterTanggalSampai] = useState<string>('')
   const [sortBy, setSortBy] = useState<'terbaru' | 'terlama' | 'tahun_desc' | 'tahun_asc'>('terbaru')
-  const [openHeaderFilter, setOpenHeaderFilter] = useState<'tahun' | 'peminjam' | 'tanggal' | 'status' | null>(null)
+  const [openHeaderFilter, setOpenHeaderFilter] = useState<'tahun' | 'jenis_arsip' | 'peminjam' | 'tanggal' | 'status' | null>(null)
   const [filterPopoverPos, setFilterPopoverPos] = useState<{ top: number; left: number } | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const [searchQuery, setSearchQuery] = useState<string>('')
 
   const toggleHeaderFilter = (
-    key: 'tahun' | 'peminjam' | 'tanggal' | 'status',
+    key: 'tahun' | 'jenis_arsip' | 'peminjam' | 'tanggal' | 'status',
     e: React.MouseEvent<HTMLButtonElement>
   ) => {
     if (openHeaderFilter === key) {
@@ -176,6 +188,9 @@ function PeminjamanContent() {
   const [docPickerBentuk, setDocPickerBentuk] = useState<'semua' | 'hardcopy' | 'digital'>('semua')
   const [docPickerSort, setDocPickerSort] = useState<'terbaru' | 'terlama' | 'judul_asc'>('terbaru')
   const [tanggalPinjamInput, setTanggalPinjamInput] = useState<string>(() => new Date().toISOString().slice(0, 10))
+  const [tanggalKembaliInput, setTanggalKembaliInput] = useState<string>(() =>
+    new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
+  )
   const [keperluan, setKeperluan] = useState<string>('')
   const [submittingAjukan, setSubmittingAjukan] = useState(false)
 
@@ -184,6 +199,11 @@ function PeminjamanContent() {
   const [alasanTolak, setAlasanTolak] = useState('')
   const [submittingReject, setSubmittingReject] = useState(false)
 
+  // Modal Tolak Pengembalian (PIC Arsip)
+  const [rejectingReturnLoan, setRejectingReturnLoan] = useState<PeminjamanRow | null>(null)
+  const [alasanTolakKembali, setAlasanTolakKembali] = useState('')
+  const [submittingRejectReturn, setSubmittingRejectReturn] = useState(false)
+
   // Modal Konfirmasi Aksi (pengganti window.confirm browser default)
   const [confirmAction, setConfirmAction] = useState<{
     type: 'approve_atasan' | 'handover' | 'return_borrower' | 'return_pic'
@@ -191,6 +211,100 @@ function PeminjamanContent() {
   } | null>(null)
   const [tanggalPengembalianInput, setTanggalPengembalianInput] = useState<string>(() => new Date().toISOString().slice(0, 10))
   const [alasanPengembalianInput, setAlasanPengembalianInput] = useState<string>('')
+  const [alasanSetujuiInput, setAlasanSetujuiInput] = useState<string>('')
+
+  // State Scan Wajib untuk Serah Terima Peminjaman (PIC -> Peminjam)
+  const [handoverScanInput, setHandoverScanInput] = useState('')
+  const [handoverScanVerified, setHandoverScanVerified] = useState(false)
+  const [handoverVerifiedCode, setHandoverVerifiedCode] = useState('')
+  const [handoverScanError, setHandoverScanError] = useState<string | null>(null)
+  const [isHandoverCameraActive, setIsHandoverCameraActive] = useState(false)
+  const [handoverCameraError, setHandoverCameraError] = useState<string | null>(null)
+  const handoverVideoRef = useRef<HTMLVideoElement | null>(null)
+  const handoverStreamRef = useRef<MediaStream | null>(null)
+  const handoverStopQrLoopRef = useRef<(() => void) | null>(null)
+
+  const stopHandoverCamera = useCallback(() => {
+    handoverStopQrLoopRef.current?.()
+    handoverStopQrLoopRef.current = null
+    if (handoverStreamRef.current) {
+      handoverStreamRef.current.getTracks().forEach((t) => t.stop())
+      handoverStreamRef.current = null
+    }
+    setIsHandoverCameraActive(false)
+  }, [])
+
+  const resetHandoverScanState = useCallback(() => {
+    stopHandoverCamera()
+    setHandoverScanInput('')
+    setHandoverScanVerified(false)
+    setHandoverVerifiedCode('')
+    setHandoverScanError(null)
+    setHandoverCameraError(null)
+  }, [stopHandoverCamera])
+
+  useEffect(() => {
+    return () => {
+      stopHandoverCamera()
+    }
+  }, [stopHandoverCamera])
+
+  const handleVerifyHandoverScan = useCallback(
+    (rawCode: string, targetKodeArsip?: string | null) => {
+      const normalized = normalisasiKodeScan(rawCode)
+      if (!normalized) {
+        setHandoverScanVerified(false)
+        setHandoverVerifiedCode('')
+        setHandoverScanError('Masukkan atau pindai kode QR/Barcode berkas terlebih dahulu.')
+        return
+      }
+      if (isKodeScanCocok(rawCode, targetKodeArsip)) {
+        setHandoverScanVerified(true)
+        setHandoverVerifiedCode(normalized)
+        setHandoverScanInput(normalized)
+        setHandoverScanError(null)
+        stopHandoverCamera()
+      } else {
+        setHandoverScanVerified(false)
+        setHandoverVerifiedCode('')
+        setHandoverScanError(
+          `Kode hasil scan (${normalized}) tidak cocok dengan dokumen target (${targetKodeArsip || '-'}). Pastikan fisik berkas yang diserahkan benar.`
+        )
+      }
+    },
+    [stopHandoverCamera]
+  )
+
+  const startHandoverCamera = async (targetKodeArsip?: string | null) => {
+    stopHandoverCamera()
+    setIsHandoverCameraActive(true)
+    setHandoverCameraError(null)
+    try {
+      const stream = await openCameraStream([
+        { audio: false, video: { facingMode: { ideal: 'environment' } } },
+      ])
+      handoverStreamRef.current = stream
+      if (handoverVideoRef.current) {
+        handoverVideoRef.current.srcObject = stream
+        handoverVideoRef.current.play().catch(() => {})
+      }
+      handoverStopQrLoopRef.current = startQrDetectionLoop({
+        videoRef: handoverVideoRef,
+        streamRef: handoverStreamRef,
+        onDetected: (value) => {
+          stopHandoverCamera()
+          handleVerifyHandoverScan(value, targetKodeArsip)
+        },
+      })
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Kamera tidak dapat diakses atau diblokir oleh izin browser.'
+      stopHandoverCamera()
+      setHandoverCameraError(msg)
+    }
+  }
 
   // Processing state for direct actions
   const [processingId, setProcessingId] = useState<string | null>(null)
@@ -228,7 +342,16 @@ function PeminjamanContent() {
         throw new Error(errJson.error || 'Gagal memuat data peminjaman')
       }
       const json = await res.json()
-      setLoans(json.data || [])
+      const loadedLoans: PeminjamanRow[] = json.data || []
+      setLoans(loadedLoans)
+
+      const mergedActive: Record<string, string> = { ...(json.active_doc_loans || {}) }
+      for (const l of loadedLoans) {
+        if (l.dokumen_id && (l.status === 'Diajukan' || l.status === 'Disetujui' || l.status === 'Dipinjam')) {
+          mergedActive[l.dokumen_id] = l.status
+        }
+      }
+      setActiveDocLoans(mergedActive)
 
       // Fetch dokumen aktif & inaktif untuk pilihan modal ajukan
       const { data: docs } = await supabase
@@ -254,12 +377,12 @@ function PeminjamanContent() {
   useEffect(() => {
     if (preselectedDocId && inactiveDocs.length > 0) {
       const exists = inactiveDocs.some((d) => d.id === preselectedDocId)
-      if (exists) {
+      if (exists && !activeDocLoans[preselectedDocId]) {
         setSelectedDocId(preselectedDocId)
         setIsAjukanModalOpen(true)
       }
     }
-  }, [preselectedDocId, inactiveDocs])
+  }, [preselectedDocId, inactiveDocs, activeDocLoans])
 
   // Handle Ajukan Peminjaman
   const handleAjukanSubmit = async (e: React.FormEvent) => {
@@ -282,6 +405,14 @@ function PeminjamanContent() {
       showToast('error', 'Tanggal peminjaman wajib diisi.')
       return
     }
+    if (!tanggalKembaliInput) {
+      showToast('error', 'Tanggal pengembalian dokumen wajib diisi.')
+      return
+    }
+    if (tanggalKembaliInput < tanggalPinjamInput) {
+      showToast('error', 'Tanggal pengembalian tidak boleh lebih awal dari tanggal peminjaman.')
+      return
+    }
 
     setSubmittingAjukan(true)
     try {
@@ -291,6 +422,7 @@ function PeminjamanContent() {
         body: JSON.stringify({
           dokumen_id: selectedDocId,
           tanggal_pinjam: tanggalPinjamInput,
+          tanggal_kembali: tanggalKembaliInput,
           keperluan: keperluan.trim(),
         }),
       })
@@ -304,6 +436,7 @@ function PeminjamanContent() {
       setIsAjukanModalOpen(false)
       setSelectedDocId('')
       setTanggalPinjamInput(new Date().toISOString().slice(0, 10))
+      setTanggalKembaliInput(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10))
       setKeperluan('')
       loadData()
     } catch (err: unknown) {
@@ -315,13 +448,22 @@ function PeminjamanContent() {
   }
 
   // Handle Persetujuan Atasan (Diajukan -> Disetujui)
-  const executeAtasanApproveLoan = async (loanId: string) => {
+  const executeAtasanApproveLoan = async (loanId: string, alasanPersetujuan: string) => {
+    const trimmed = alasanPersetujuan.trim()
+    const jumlahKata = hitungJumlahKata(trimmed)
+    if (jumlahKata < MIN_KATA_KEPERLUAN) {
+      showToast(
+        'error',
+        `Penjelasan/alasan persetujuan minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKata} kata).`
+      )
+      return
+    }
     setProcessingId(loanId)
     try {
       const res = await fetch(`/api/peminjaman/${loanId}/verifikasi`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ aksi: 'setujui_atasan' }),
+        body: JSON.stringify({ aksi: 'setujui_atasan', alasan: trimmed }),
       })
 
       const data = await res.json()
@@ -329,6 +471,7 @@ function PeminjamanContent() {
 
       showToast('success', data.message || 'Peminjaman disetujui Atasan. Menunggu penyerahan berkas oleh PIC Arsip.')
       setConfirmAction(null)
+      setAlasanSetujuiInput('')
       loadData()
     } catch (err: unknown) {
       showToast('error', err instanceof Error ? err.message : 'Terjadi kesalahan')
@@ -337,20 +480,31 @@ function PeminjamanContent() {
     }
   }
 
-  // Handle Penyerahan Berkas oleh PIC Arsip (Disetujui -> Dipinjam + Terbit Berita Acara PDF)
-  const executeHandoverLoan = async (loanId: string) => {
+  // Handle Penyerahan Berkas oleh PIC Arsip (Wajib Scan QR/Barcode -> Status: Sedang Dipinjam + Terbit Berita Acara PDF)
+  const executeHandoverLoan = async (loanId: string, scannedCode: string) => {
+    if (!scannedCode) {
+      showToast('error', 'Wajib memindai (scan) QR/Barcode kode arsip berkas fisik terlebih dahulu.')
+      return
+    }
     setProcessingId(loanId)
     try {
       const res = await fetch(`/api/peminjaman/${loanId}/verifikasi`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ aksi: 'serahkan' }),
+        body: JSON.stringify({
+          aksi: 'serahkan',
+          scanned_kode_arsip: scannedCode,
+        }),
       })
 
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Gagal menyerahkan berkas peminjaman')
 
-      showToast('success', data.message || 'Berkas diserahkan (Status: Dipinjam). Berita Acara PDF siap diunduh.')
+      showToast(
+        'success',
+        data.message || 'Scan cocok! Berkas diserahkan (Status: Sedang Dipinjam) dan Berita Acara PDF resmi terbit.'
+      )
+      resetHandoverScanState()
       setConfirmAction(null)
       loadData()
     } catch (err: unknown) {
@@ -397,19 +551,24 @@ function PeminjamanContent() {
     }
   }
 
-  // Handle Pengembalian Dokumen (2 tahap: Peminjam ajukan kembali -> PIC terima & terbitkan BA Pengembalian)
-  const executeReturnLoan = async (loanId: string, isBorrowerSubmitting = false) => {
+  // Handle Pengembalian Dokumen (2 tahap: Peminjam ajukan kembali -> PIC scan ulang, terima & terbitkan BA Pengembalian)
+  const executeReturnLoan = async (loanId: string, isBorrowerSubmitting = false, scannedCode?: string) => {
     if (isBorrowerSubmitting && !alasanPengembalianInput.trim()) {
       showToast('error', 'Alasan pengembalian wajib diisi.')
       return
     }
-    const todayStr = new Date().toISOString().slice(0, 10)
     if (isBorrowerSubmitting && !tanggalPengembalianInput) {
       showToast('error', 'Tanggal pengembalian wajib dipilih.')
       return
     }
-    if (isBorrowerSubmitting && tanggalPengembalianInput > todayStr) {
-      showToast('error', 'Tanggal pengembalian tidak boleh melebihi hari ini.')
+    const targetLoan = loans.find((item) => item.id === loanId)
+    const minPinjamDate = targetLoan?.tanggal_pinjam ? targetLoan.tanggal_pinjam.slice(0, 10) : ''
+    if (isBorrowerSubmitting && minPinjamDate && tanggalPengembalianInput < minPinjamDate) {
+      showToast('error', 'Tanggal pengembalian tidak boleh lebih awal dari tanggal peminjaman.')
+      return
+    }
+    if (!isBorrowerSubmitting && !scannedCode) {
+      showToast('error', 'Wajib memindai (scan) ulang QR/Barcode kode arsip berkas fisik terlebih dahulu.')
       return
     }
 
@@ -424,7 +583,10 @@ function PeminjamanContent() {
                 tanggal_pengembalian: tanggalPengembalianInput,
                 alasan_pengembalian: alasanPengembalianInput.trim(),
               }
-            : {}
+            : {
+                aksi: 'terima',
+                scanned_kode_arsip: scannedCode,
+              }
         ),
       })
 
@@ -447,6 +609,8 @@ function PeminjamanContent() {
               : item
           )
         )
+      } else {
+        resetHandoverScanState()
       }
       setConfirmAction(null)
       setAlasanPengembalianInput('')
@@ -456,6 +620,42 @@ function PeminjamanContent() {
       showToast('error', msg)
     } finally {
       setProcessingId(null)
+    }
+  }
+
+  // Handle Tolak Pengembalian oleh PIC Arsip
+  const handleRejectReturnSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!rejectingReturnLoan) return
+    if (!alasanTolakKembali.trim()) {
+      showToast('error', 'Alasan penolakan pengembalian wajib diisi.')
+      return
+    }
+
+    setSubmittingRejectReturn(true)
+    try {
+      const res = await fetch(`/api/peminjaman/${rejectingReturnLoan.id}/kembali`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aksi: 'tolak_kembali',
+          alasan_tolak_kembali: alasanTolakKembali.trim(),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menolak pengembalian arsip')
+      }
+
+      showToast('success', data.message || 'Pengembalian arsip ditolak. Status kembali ke Sedang Dipinjam.')
+      setRejectingReturnLoan(null)
+      setAlasanTolakKembali('')
+      loadData()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan'
+      showToast('error', msg)
+    } finally {
+      setSubmittingRejectReturn(false)
     }
   }
 
@@ -527,6 +727,16 @@ function PeminjamanContent() {
         if (tahunItem !== filterTahun) return false
       }
 
+      // Filter status retensi arsip (Aktif / Inaktif) & bentuk arsip (Hardcopy / Dokumen Digital)
+      if (filterArsipStatus !== 'semua') {
+        if ((item.dokumen?.status || '').toLowerCase() !== filterArsipStatus) return false
+      }
+      if (filterArsipBentuk !== 'semua') {
+        const isHardcopy = Boolean(item.dokumen?.disetujui_oleh)
+        if (filterArsipBentuk === 'hardcopy' && !isHardcopy) return false
+        if (filterArsipBentuk === 'digital' && isHardcopy) return false
+      }
+
       // Filter peminjam
       if (filterPeminjam !== 'semua' && item.peminjam_id !== filterPeminjam) {
         return false
@@ -565,7 +775,7 @@ function PeminjamanContent() {
       const tb = new Date(b.tanggal_pinjam || b.created_at).getTime()
       return sortBy === 'terlama' ? ta - tb : tb - ta
     })
-  }, [loans, filterStatus, filterTahun, filterPeminjam, filterTanggalDari, filterTanggalSampai, sortBy, searchQuery])
+  }, [loans, filterStatus, filterArsipStatus, filterArsipBentuk, filterTahun, filterPeminjam, filterTanggalDari, filterTanggalSampai, sortBy, searchQuery])
 
   const exportExcel = async () => {
     try {
@@ -577,14 +787,17 @@ function PeminjamanContent() {
         { judul: 'No. Payment', lebar: 16, tengah: true },
         { judul: 'Doc Voucher', lebar: 16, tengah: true },
         { judul: 'Judul Dokumen', lebar: 40 },
-        { judul: 'Bentuk Arsip', lebar: 14, tengah: true },
+        { judul: 'Status Arsip', lebar: 14, tengah: true },
+        { judul: 'Jenis Arsip', lebar: 16, tengah: true },
         { judul: 'Lokasi Penyimpanan', lebar: 32 },
         { judul: 'Peminjam', lebar: 24 },
         { judul: 'Email Peminjam', lebar: 26 },
-        { judul: 'Keperluan', lebar: 34 },
         { judul: 'Tanggal Pinjam', lebar: 16, tengah: true },
         { judul: 'Tanggal Kembali', lebar: 16, tengah: true },
-        { judul: 'Status', lebar: 24, tengah: true },
+        { judul: 'Status Peminjaman', lebar: 24, tengah: true },
+        { judul: 'Alasan Meminjam', lebar: 34 },
+        { judul: 'Alasan Disetujui', lebar: 32 },
+        { judul: 'Alasan Pengembalian', lebar: 30 },
         { judul: 'Alasan Ditolak', lebar: 32 },
       ]
       const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
@@ -601,8 +814,13 @@ function PeminjamanContent() {
         const statusLabel =
           loan.status === 'Dipinjam' && loan.pengembalian_diajukan_at
             ? 'Menunggu Penerimaan PIC'
-            : loan.status
+            : loan.status === 'Dipinjam'
+              ? 'Sedang Dipinjam'
+              : loan.status
         const parsed = parseKodeArsip(loan.dokumen?.kode_arsip)
+        const docStatusRaw = (loan.dokumen?.status || '').toLowerCase()
+        const statusArsipLabel =
+          docStatusRaw === 'aktif' ? 'Aktif' : docStatusRaw === 'inaktif' ? 'Inaktif' : loan.dokumen?.status || '-'
         const values = [
           i + 1,
           parsed.tahun,
@@ -610,14 +828,17 @@ function PeminjamanContent() {
           parsed.noPayment,
           parsed.docVoucher,
           loan.dokumen?.judul || 'Dokumen telah dihapus',
-          loan.dokumen?.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital',
+          loan.dokumen ? statusArsipLabel : '-',
+          loan.dokumen ? (loan.dokumen.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital') : '-',
           loan.dokumen?.lokasi_saat_ini || '-',
           loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna',
           loan.peminjam?.email || '-',
-          loan.keperluan || '-',
           formatDate(loan.tanggal_pinjam) || '-',
           formatDate(loan.tanggal_kembali) || 'Belum kembali',
           statusLabel,
+          loan.keperluan || '-',
+          loan.alasan_persetujuan || '-',
+          loan.alasan_pengembalian || '-',
           loan.status === 'Ditolak' ? (loan.alasan_penolakan || '-') : '-',
         ]
         return values.map((value, c) => {
@@ -697,7 +918,10 @@ function parseKodeArsip(kode?: string | null) {
   const renderStatusBadge = (status: PeminjamanStatus, pengembalianDiajukanAt?: string | null) => {
     if (status === 'Dipinjam' && pengembalianDiajukanAt) {
       return (
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
+        <span
+          title="Peminjam sudah mengajukan pengembalian, menunggu PIC memindai (scan) & menerima fisik berkas"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#B45309]"
+        >
           <RotateCcw className="h-3.5 w-3.5" />
           Menunggu Penerimaan PIC
         </span>
@@ -705,11 +929,61 @@ function parseKodeArsip(kode?: string | null) {
     }
     const s = STATUS_STYLE[status] || STATUS_STYLE.Diajukan
     const Icon = s.icon
+    const displayLabel = status === 'Dipinjam' ? 'Sedang Dipinjam' : status
+    const tooltipMap: Record<string, string> = {
+      Diajukan: 'Pengajuan peminjaman baru dikirim dan menunggu persetujuan Atasan',
+      Disetujui: 'Sudah disetujui Atasan, menunggu PIC memindai QR & menyerahkan berkas fisik',
+      Dipinjam: 'Berkas fisik sedang dibawa oleh peminjam',
+      Dikembalikan: 'Berkas fisik sudah dikembalikan dan diterima kembali oleh PIC',
+      Ditolak: 'Pengajuan peminjaman ditolak',
+    }
     return (
-      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${s.className}`}>
+      <span
+        title={tooltipMap[status] || displayLabel}
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${s.className}`}
+      >
         <Icon className="h-3.5 w-3.5" />
-        {status}
+        {displayLabel}
       </span>
+    )
+  }
+
+  const renderJenisStatusArsipBadges = (doc?: PeminjamanRow['dokumen']) => {
+    if (!doc) return <span className="text-xs text-[#9AA0B2]">-</span>
+    const rawStatus = (doc.status || '').toLowerCase()
+    const isAktif = rawStatus === 'aktif'
+    const isInaktif = rawStatus === 'inaktif'
+    const statusLabel = isAktif ? 'Aktif' : isInaktif ? 'Inaktif' : doc.status || '-'
+    const statusClass = isAktif
+      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+      : isInaktif
+        ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+        : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+
+    const isHardcopy = Boolean(doc.disetujui_oleh)
+    const jenisClass = isHardcopy
+      ? 'border-[#CBD5E1] bg-[#F8FAFC] text-[#334155]'
+      : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span
+          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${statusClass}`}
+          title={isAktif ? 'Masa retensi Arsip Aktif' : isInaktif ? 'Masa retensi Arsip Inaktif' : 'Status retensi arsip'}
+        >
+          {statusLabel}
+        </span>
+        <span
+          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${jenisClass}`}
+          title={
+            isHardcopy
+              ? 'Berkas fisik (Hardcopy) tersimpan di rak/boks'
+              : 'Dokumen Digital (tersertifikasi, tanpa berkas fisik)'
+          }
+        >
+          {isHardcopy ? 'Hardcopy' : 'Dokumen Digital'}
+        </span>
+      </div>
     )
   }
 
@@ -732,7 +1006,10 @@ function parseKodeArsip(kode?: string | null) {
         <div className={`flex items-center gap-1.5 ${fullWidth ? 'w-full' : ''}`}>
           <button
             type="button"
-            onClick={() => setConfirmAction({ type: 'approve_atasan', loan })}
+            onClick={() => {
+              setAlasanSetujuiInput('')
+              setConfirmAction({ type: 'approve_atasan', loan })
+            }}
             disabled={busy}
             className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
           >
@@ -755,27 +1032,21 @@ function parseKodeArsip(kode?: string | null) {
     if (loan.status === 'Disetujui') {
       return (
         <div className={`flex items-center justify-end gap-1.5 ${fullWidth ? 'w-full flex-wrap' : ''}`}>
-          <a
-            href={`/api/peminjaman/${loan.id}/ba-pdf`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BAE6FD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF]"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            <span>BA Pinjam (PDF)</span>
-          </a>
           {canHandover ? (
             <button
               type="button"
-              onClick={() => setConfirmAction({ type: 'handover', loan })}
+              onClick={() => {
+                resetHandoverScanState()
+                setConfirmAction({ type: 'handover', loan })
+              }}
               disabled={busy}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3BA4E8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer ${w}`}
             >
-              {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
-              <span>Serahkan Arsip</span>
+              {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <ScanLine className="h-3.5 w-3.5 shrink-0" />}
+              <span>Scan &amp; Serahkan</span>
             </button>
           ) : (
-            <span className="whitespace-nowrap text-xs text-[#137333]">Menunggu penyerahan PIC</span>
+            <span className="whitespace-nowrap text-xs text-[#137333]">Menunggu scan serah terima PIC</span>
           )}
         </div>
       )
@@ -783,6 +1054,7 @@ function parseKodeArsip(kode?: string | null) {
 
     if (loan.status === 'Dipinjam') {
       const sudahAjukanKembali = Boolean(loan.pengembalian_diajukan_at)
+      const canBorrowerReturn = isBorrower && !isPicPengelola
       return (
         <div className={`flex items-center justify-end gap-1.5 ${fullWidth ? 'w-full flex-wrap' : ''}`}>
           <a
@@ -794,11 +1066,13 @@ function parseKodeArsip(kode?: string | null) {
             <Download className="h-3.5 w-3.5 shrink-0" />
             <span>BA Pinjam (PDF)</span>
           </a>
-          {!sudahAjukanKembali && isBorrower && currentUserRole === 'staff' && (
+          {!sudahAjukanKembali && canBorrowerReturn && (
             <button
               type="button"
               onClick={() => {
-                setTanggalPengembalianInput(new Date().toISOString().slice(0, 10))
+                setTanggalPengembalianInput(
+                  loan.tanggal_kembali ? loan.tanggal_kembali.slice(0, 10) : new Date().toISOString().slice(0, 10)
+                )
                 setAlasanPengembalianInput('')
                 setConfirmAction({ type: 'return_borrower', loan })
               }}
@@ -806,22 +1080,40 @@ function parseKodeArsip(kode?: string | null) {
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5 shrink-0" />}
-              <span>Kembalikan Arsip</span>
+              <span>Pengembalian</span>
             </button>
           )}
-          {!sudahAjukanKembali && !(isBorrower && currentUserRole === 'staff') && (
-            <span className="whitespace-nowrap text-xs text-[#64748B]">Dipinjam staff</span>
+          {!sudahAjukanKembali && !canBorrowerReturn && (
+            <span className="whitespace-nowrap text-xs text-[#64748B]">Dipinjam Staff</span>
           )}
           {sudahAjukanKembali && isPicPengelola && (
-            <button
-              type="button"
-              onClick={() => setConfirmAction({ type: 'return_pic', loan })}
-              disabled={busy}
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
-            >
-              {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
-              <span>Terima &amp; Simpan Kembali</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  resetHandoverScanState()
+                  setConfirmAction({ type: 'return_pic', loan })
+                }}
+                disabled={busy}
+                title="Scan ulang QR/Barcode untuk menerima pengembalian"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#2F9E5B] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#238148] disabled:opacity-50 cursor-pointer ${w}`}
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <ScanLine className="h-3.5 w-3.5 shrink-0" />}
+                <span>Terima</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAlasanTolakKembali('')
+                  setRejectingReturnLoan(loan)
+                }}
+                disabled={busy}
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#F5C2C2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#D64545] transition-colors hover:bg-[#FDECEC] disabled:opacity-50 cursor-pointer ${w}`}
+              >
+                <XCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>Tolak</span>
+              </button>
+            </>
           )}
           {sudahAjukanKembali && !isPicPengelola && (
             <span className="whitespace-nowrap text-xs font-medium text-[#B45309]">Menunggu penerimaan PIC</span>
@@ -939,7 +1231,7 @@ function parseKodeArsip(kode?: string | null) {
                 bar: 'bg-[#FBBC04]',
               },
               {
-                label: 'Disetujui (Siap Serah)',
+                label: 'Disetujui (Siap Scan)',
                 value: counts.disetujui,
                 color: 'text-[#15803D]',
                 bar: 'bg-[#22C55E]',
@@ -994,11 +1286,13 @@ function parseKodeArsip(kode?: string | null) {
                 </button>
               )}
             </div>
-            {(filterStatus !== 'semua' || filterTahun !== 'semua' || filterPeminjam !== 'semua' || filterTanggalDari || filterTanggalSampai || sortBy !== 'terbaru') && (
+            {(filterStatus !== 'semua' || filterArsipStatus !== 'semua' || filterArsipBentuk !== 'semua' || filterTahun !== 'semua' || filterPeminjam !== 'semua' || filterTanggalDari || filterTanggalSampai || sortBy !== 'terbaru') && (
               <button
                 type="button"
                 onClick={() => {
                   setFilterStatus('semua')
+                  setFilterArsipStatus('semua')
+                  setFilterArsipBentuk('semua')
                   setFilterTahun('semua')
                   setFilterPeminjam('semua')
                   setFilterTanggalDari('')
@@ -1066,6 +1360,24 @@ function parseKodeArsip(kode?: string | null) {
                       <th className="px-3 py-3 text-center whitespace-nowrap">Kode Perusahaan</th>
                       <th className="px-4 py-3 whitespace-nowrap">No. Payment &amp; Doc Voucher</th>
                       <th className="px-4 py-3 whitespace-nowrap">Dokumen Arsip</th>
+                      <th className="px-4 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          data-header-filter-btn="true"
+                          onClick={(e) => toggleHeaderFilter('jenis_arsip', e)}
+                          className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
+                          title="Filter status arsip (Aktif/Inaktif) & jenis berkas (Hardcopy/Digital)"
+                        >
+                          <span>JENIS &amp; STATUS ARSIP</span>
+                          <Filter
+                            className={`h-3.5 w-3.5 ${
+                              filterArsipStatus !== 'semua' || filterArsipBentuk !== 'semua'
+                                ? 'text-[#1E86C8] fill-[#1E86C8]/20'
+                                : 'text-[#94A3B8]'
+                            }`}
+                          />
+                        </button>
+                      </th>
                       <th className="px-4 py-3 whitespace-nowrap">Lokasi</th>
                       <th className="px-4 py-3 whitespace-nowrap">
                         <button
@@ -1079,7 +1391,6 @@ function parseKodeArsip(kode?: string | null) {
                           <Filter className={`h-3.5 w-3.5 ${filterPeminjam !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
                         </button>
                       </th>
-                      <th className="px-4 py-3 whitespace-nowrap">Keperluan</th>
                       <th className="px-4 py-3 whitespace-nowrap">
                         <button
                           type="button"
@@ -1099,12 +1410,15 @@ function parseKodeArsip(kode?: string | null) {
                           data-header-filter-btn="true"
                           onClick={(e) => toggleHeaderFilter('status', e)}
                           className="inline-flex items-center gap-1.5 hover:text-[#1E86C8] cursor-pointer"
-                          title="Filter status peminjaman"
+                          title="Filter status tahapan proses peminjaman"
                         >
-                          <span>STATUS</span>
+                          <span>STATUS PEMINJAMAN</span>
                           <Filter className={`h-3.5 w-3.5 ${filterStatus !== 'semua' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
                         </button>
                       </th>
+                      <th className="px-4 py-3 whitespace-nowrap">Alasan Meminjam</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Alasan Disetujui</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Alasan Pengembalian</th>
                       <th className="px-4 py-3 whitespace-nowrap">Alasan Ditolak</th>
                       <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
                     </tr>
@@ -1138,34 +1452,19 @@ function parseKodeArsip(kode?: string | null) {
                           })()}
                           <td className="px-4 py-3.5 whitespace-nowrap">
                             {doc ? (
-                              <div className="min-w-0 space-y-1">
-                                <Link
-                                  href={`/dokumen/${doc.id}`}
-                                  className="group inline-flex items-center gap-1 font-semibold text-[#1F2333] hover:text-[#1E86C8]"
-                                >
-                                  <span>{doc.judul}</span>
-                                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9AA0B2] group-hover:text-[#1E86C8]" />
-                                </Link>
-                                <div>
-                                  <span
-                                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                                      doc.disetujui_oleh
-                                        ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
-                                        : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
-                                    }`}
-                                    title={
-                                      doc.disetujui_oleh
-                                        ? 'Berkas fisik (Hardcopy) sudah dipindai & disetujui Atasan'
-                                        : 'Dokumen Digital (tersertifikasi, tanpa fisik)'
-                                    }
-                                  >
-                                    {doc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
-                                  </span>
-                                </div>
-                              </div>
+                              <Link
+                                href={`/dokumen/${doc.id}`}
+                                className="group inline-flex items-center gap-1 font-semibold text-[#1F2333] hover:text-[#1E86C8]"
+                              >
+                                <span>{doc.judul}</span>
+                                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#9AA0B2] group-hover:text-[#1E86C8]" />
+                              </Link>
                             ) : (
                               <span className="text-xs italic text-[#D64545]">Dokumen telah dihapus</span>
                             )}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            {renderJenisStatusArsipBadges(doc)}
                           </td>
                           <td className="px-4 py-3.5 whitespace-nowrap text-xs text-[#4B5163]">
                             {doc ? (
@@ -1197,9 +1496,6 @@ function parseKodeArsip(kode?: string | null) {
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap text-[#4B5163]">
-                            <p>{loan.keperluan}</p>
-                          </td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-xs">
                             <p className="flex items-center gap-1.5 text-[#4B5163]">
                               <Calendar className="h-3.5 w-3.5 text-[#3BA4E8]" />
@@ -1213,14 +1509,51 @@ function parseKodeArsip(kode?: string | null) {
                             )}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3.5 text-xs">
-                            <p className="flex items-center gap-1.5">
-                              <RotateCcw className={`h-3.5 w-3.5 ${loan.tanggal_kembali ? 'text-[#137333]' : 'text-[#9AA0B2]'}`} />
-                              <span className={loan.tanggal_kembali ? 'font-medium text-[#137333]' : 'text-[#9AA0B2]'}>
-                                {formatDate(loan.tanggal_kembali) || 'Belum kembali'}
-                              </span>
-                            </p>
+                            {loan.tanggal_kembali ? (
+                              <p className="flex items-center gap-1.5">
+                                <RotateCcw className="h-3.5 w-3.5 text-[#137333]" />
+                                <span className="font-medium text-[#137333]">
+                                  {formatDate(loan.tanggal_kembali)}
+                                </span>
+                              </p>
+                            ) : loan.status === 'Dipinjam' && loan.pengembalian_diajukan_at ? (
+                              <p className="flex items-center gap-1.5 text-[#B45309]">
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                <span className="font-medium">
+                                  Diajukan: {formatDate(loan.pengembalian_diajukan_at)}
+                                </span>
+                              </p>
+                            ) : (
+                              <p className="flex items-center gap-1.5">
+                                <RotateCcw className="h-3.5 w-3.5 text-[#9AA0B2]" />
+                                <span className="text-[#9AA0B2]">Belum kembali</span>
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">{renderStatusBadge(loan.status, loan.pengembalian_diajukan_at)}</td>
+                          <td className="px-4 py-3.5 text-xs text-[#4B5163] max-w-xs">
+                            <p className="line-clamp-2 whitespace-normal" title={loan.keperluan || '-'}>
+                              {loan.keperluan || '-'}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3.5 text-xs text-[#4B5163] max-w-[220px]">
+                            {loan.alasan_persetujuan ? (
+                              <span className="line-clamp-2 whitespace-normal" title={loan.alasan_persetujuan}>
+                                {loan.alasan_persetujuan}
+                              </span>
+                            ) : (
+                              <span className="text-[#9AA0B2]">-</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-xs text-[#4B5163] max-w-[220px]">
+                            {loan.alasan_pengembalian ? (
+                              <span className="line-clamp-2 whitespace-normal" title={loan.alasan_pengembalian}>
+                                {loan.alasan_pengembalian}
+                              </span>
+                            ) : (
+                              <span className="text-[#9AA0B2]">-</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3.5 whitespace-nowrap text-xs">
                             {loan.status === 'Ditolak' ? (
                               <span className="font-medium text-[#D64545]">
@@ -1409,15 +1742,85 @@ function parseKodeArsip(kode?: string | null) {
                     </div>
                   )}
 
+                  {openHeaderFilter === 'jenis_arsip' && (
+                    <div className="space-y-3">
+                      <div>
+                        <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Status Retensi Arsip</p>
+                        <div className="space-y-0.5">
+                          {(
+                            [
+                              { id: 'semua', label: 'Semua Status Arsip' },
+                              { id: 'aktif', label: 'Aktif' },
+                              { id: 'inaktif', label: 'Inaktif' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setFilterArsipStatus(opt.id)}
+                              className={`w-full rounded-md px-2 py-1.5 text-left hover:bg-[#EEF7FD] cursor-pointer ${
+                                filterArsipStatus === opt.id ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="border-t border-[#ECEEF5] pt-2">
+                        <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Jenis Wujud Arsip</p>
+                        <div className="space-y-0.5">
+                          {(
+                            [
+                              { id: 'semua', label: 'Semua Jenis' },
+                              { id: 'hardcopy', label: 'Hardcopy' },
+                              { id: 'digital', label: 'Dokumen Digital' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setFilterArsipBentuk(opt.id)}
+                              className={`w-full rounded-md px-2 py-1.5 text-left hover:bg-[#EEF7FD] cursor-pointer ${
+                                filterArsipBentuk === opt.id ? 'bg-[#EAF5FD] font-semibold text-[#1E86C8]' : ''
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex justify-between border-t border-[#ECEEF5] pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterArsipStatus('semua')
+                            setFilterArsipBentuk('semua')
+                          }}
+                          className="text-[#64748B] hover:text-[#1F2333] cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOpenHeaderFilter(null)}
+                          className="rounded-md bg-[#3BA4E8] px-3 py-1 font-semibold text-white cursor-pointer"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {openHeaderFilter === 'status' && (
                     <div>
-                      <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Filter Status</p>
+                      <p className="mb-1.5 px-1 font-semibold text-[#64748B]">Filter Status Peminjaman</p>
                       <div className="space-y-0.5">
                         {[
-                          { id: 'semua', label: 'Semua Status' },
+                          { id: 'semua', label: 'Semua Status Peminjaman' },
                           { id: 'diajukan', label: 'Diajukan' },
                           { id: 'disetujui', label: 'Disetujui' },
-                          { id: 'dipinjam', label: 'Dipinjam' },
+                          { id: 'dipinjam', label: 'Sedang Dipinjam' },
                           { id: 'menunggu_penerimaan_pic', label: 'Menunggu Penerimaan PIC' },
                           { id: 'dikembalikan', label: 'Dikembalikan' },
                           { id: 'ditolak', label: 'Ditolak' },
@@ -1457,6 +1860,7 @@ function parseKodeArsip(kode?: string | null) {
                               >
                                 {doc.judul}
                               </Link>
+                              <div className="mt-1.5">{renderJenisStatusArsipBadges(doc)}</div>
                             </>
                           ) : (
                             <span className="text-xs italic text-[#D64545]">Dokumen telah dihapus</span>
@@ -1491,9 +1895,15 @@ function parseKodeArsip(kode?: string | null) {
                         </div>
                         <div>
                           <p className="text-[#9AA0B2]">Tgl Kembali</p>
-                          <p className={loan.tanggal_kembali ? 'font-medium text-[#137333]' : 'text-[#9AA0B2]'}>
-                            {formatDate(loan.tanggal_kembali) || 'Belum kembali'}
-                          </p>
+                          {loan.tanggal_kembali ? (
+                            <p className="font-medium text-[#137333]">{formatDate(loan.tanggal_kembali)}</p>
+                          ) : loan.status === 'Dipinjam' && loan.pengembalian_diajukan_at ? (
+                            <p className="font-medium text-[#B45309]">
+                              Diajukan: {formatDate(loan.pengembalian_diajukan_at)}
+                            </p>
+                          ) : (
+                            <p className="text-[#9AA0B2]">Belum kembali</p>
+                          )}
                         </div>
                         {doc && (
                           <div className="col-span-2 flex items-center gap-1 text-[#8A90A2]">
@@ -1675,48 +2085,70 @@ function parseKodeArsip(kode?: string | null) {
                           Tidak ada dokumen yang cocok dengan filter Anda.
                         </p>
                       ) : (
-                        filteredPickerDocs.map((doc) => (
-                          <button
-                            key={doc.id}
-                            type="button"
-                            onClick={() => setSelectedDocId(doc.id)}
-                            className="w-full p-3 text-left transition-colors hover:bg-[#F0F9FF] cursor-pointer"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                                    doc.status === 'aktif'
-                                      ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
-                                      : 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]'
-                                  }`}
-                                >
-                                  {doc.status}
-                                </span>
-                                <span
-                                  className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                                    doc.disetujui_oleh
-                                      ? 'border-[#A7F3D0] bg-white text-[#137333]'
-                                      : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
-                                  }`}
-                                >
-                                  {doc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
-                                </span>
-                                <span className="font-mono text-[11px] font-semibold text-[#1E86C8]">
-                                  {doc.kode_arsip}
+                        filteredPickerDocs.map((doc) => {
+                          const activeLoanStatus = activeDocLoans[doc.id]
+                          const isLocked = Boolean(activeLoanStatus)
+                          return (
+                            <button
+                              key={doc.id}
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => {
+                                if (!isLocked) setSelectedDocId(doc.id)
+                              }}
+                              className={`w-full p-3 text-left transition-colors ${
+                                isLocked
+                                  ? 'bg-[#F8FAFC] opacity-70 cursor-not-allowed'
+                                  : 'hover:bg-[#F0F9FF] cursor-pointer'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                      doc.status === 'aktif'
+                                        ? 'border-[#A7F3D0] bg-[#E6F4EA] text-[#137333]'
+                                        : 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]'
+                                    }`}
+                                  >
+                                    {doc.status}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      doc.disetujui_oleh
+                                        ? 'border-[#A7F3D0] bg-white text-[#137333]'
+                                        : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
+                                    }`}
+                                  >
+                                    {doc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
+                                  </span>
+                                  {activeLoanStatus && (
+                                    <span
+                                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                        activeLoanStatus === 'Dipinjam'
+                                          ? 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'
+                                          : 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]'
+                                      }`}
+                                    >
+                                      {activeLoanStatus === 'Dipinjam' ? 'Sedang Dipinjam' : 'Sedang Proses Pinjam'}
+                                    </span>
+                                  )}
+                                  <span className="font-mono text-[11px] font-semibold text-[#1E86C8]">
+                                    {doc.kode_arsip}
+                                  </span>
+                                </div>
+                                <span className="text-[11px] text-[#8A90A2]">
+                                  {doc.created_at ? formatDate(doc.created_at) : ''}
                                 </span>
                               </div>
-                              <span className="text-[11px] text-[#8A90A2]">
-                                {doc.created_at ? formatDate(doc.created_at) : ''}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs font-semibold text-[#1F2333] line-clamp-1">{doc.judul}</p>
-                            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#64748B]">
-                              <MapPin className="h-3 w-3 shrink-0 text-[#3BA4E8]" />
-                              <span className="truncate">{doc.lokasi_saat_ini || 'Ruang Arsip'}</span>
-                            </p>
-                          </button>
-                        ))
+                              <p className="mt-1 text-xs font-semibold text-[#1F2333] line-clamp-1">{doc.judul}</p>
+                              <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#64748B]">
+                                <MapPin className="h-3 w-3 shrink-0 text-[#3BA4E8]" />
+                                <span className="truncate">{doc.lokasi_saat_ini || 'Ruang Arsip'}</span>
+                              </p>
+                            </button>
+                          )
+                        })
                       )}
                     </div>
                   </div>
@@ -1730,7 +2162,27 @@ function parseKodeArsip(kode?: string | null) {
                 <input
                   type="date"
                   value={tanggalPinjamInput}
-                  onChange={(e) => setTanggalPinjamInput(e.target.value)}
+                  onChange={(e) => {
+                    const nextPinjam = e.target.value
+                    setTanggalPinjamInput(nextPinjam)
+                    if (nextPinjam && tanggalKembaliInput && tanggalKembaliInput < nextPinjam) {
+                      setTanggalKembaliInput(nextPinjam)
+                    }
+                  }}
+                  required
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
+                  Tanggal Pengembalian Dokumen <span className="text-[#D64545]">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={tanggalKembaliInput}
+                  min={tanggalPinjamInput || undefined}
+                  onChange={(e) => setTanggalKembaliInput(e.target.value)}
                   required
                   className={inputClass}
                 />
@@ -1875,23 +2327,21 @@ function parseKodeArsip(kode?: string | null) {
         const config = {
           approve_atasan: {
             title: 'Setujui Pengajuan Peminjaman?',
-            desc: `Setelah disetujui, status berubah menjadi Disetujui, BA Pinjam (PDF) tersedia, dan PIC Arsip akan menyerahkan ${bentukLabel.toLowerCase()} ke peminjam.`,
+            desc: `Setelah disetujui, status berubah menjadi Disetujui. PIC Arsip wajib memindai (scan) QR/Barcode ${bentukLabel.toLowerCase()} saat serah terima ke peminjam agar status berubah menjadi Sedang Dipinjam dan Berita Acara (BA) Peminjaman terbit.`,
             btnLabel: 'Ya, Setujui Atasan',
             btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
             iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
             Icon: CheckCircle2,
-            onConfirm: () => executeAtasanApproveLoan(loan.id),
+            onConfirm: () => executeAtasanApproveLoan(loan.id, alasanSetujuiInput),
           },
           handover: {
-            title: isHardcopy ? 'Serahkan Berkas Fisik (Hardcopy)?' : 'Serahkan Dokumen Digital?',
-            desc: isHardcopy
-              ? 'Pastikan berkas fisik (Hardcopy) telah diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.'
-              : 'Pastikan akses Dokumen Digital siap diserahkan ke peminjam. Status peminjaman akan berubah menjadi Dipinjam dan Berita Acara Penyerahan resmi diterbitkan.',
-            btnLabel: isHardcopy ? 'Ya, Serahkan Berkas' : 'Ya, Serahkan Arsip',
+            title: 'Scan Serah Terima Peminjaman',
+            desc: 'Pindai (scan) label QR/Barcode pada berkas fisik sebelum diserahkan ke peminjam. Status baru berubah menjadi Sedang Dipinjam dan Berita Acara (BA) Peminjaman resmi terbit setelah scan cocok.',
+            btnLabel: 'Konfirmasi Serah Terima & Terbitkan BA',
             btnClass: 'bg-[#3BA4E8] hover:bg-[#2A92D6]',
             iconBg: 'bg-[#EAF5FD] text-[#1E86C8] border-[#BCE1F9]',
-            Icon: FileText,
-            onConfirm: () => executeHandoverLoan(loan.id),
+            Icon: ScanLine,
+            onConfirm: () => executeHandoverLoan(loan.id, handoverVerifiedCode),
           },
           return_borrower: {
             title: isHardcopy ? 'Kembalikan Berkas Fisik (Hardcopy)?' : 'Kembalikan Dokumen Digital?',
@@ -1903,22 +2353,31 @@ function parseKodeArsip(kode?: string | null) {
             onConfirm: () => executeReturnLoan(loan.id, true),
           },
           return_pic: {
-            title: isHardcopy ? 'Terima & Simpan Kembali Berkas (Hardcopy)?' : 'Konfirmasi Pengembalian Dokumen Digital?',
-            desc: isHardcopy
-              ? 'Pastikan berkas fisik (Hardcopy) sudah diterima dalam kondisi lengkap. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.'
-              : 'Konfirmasi pengembalian Dokumen Digital dari peminjam. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
-            btnLabel: 'Ya, Terima & Selesaikan',
+            title: 'Scan Ulang & Terima Pengembalian',
+            desc: 'Pindai (scan) ulang label QR/Barcode pada berkas yang dikembalikan untuk memastikan dokumen cocok sebelum diterima. Status peminjaman akan selesai (Dikembalikan) dan Berita Acara Pengembalian (PDF) diterbitkan.',
+            btnLabel: 'Konfirmasi Terima & Terbitkan BA',
             btnClass: 'bg-[#2F9E5B] hover:bg-[#238148]',
             iconBg: 'bg-[#E7F6EC] text-[#2F9E5B] border-[#A7F3D0]',
-            Icon: CheckCircle2,
-            onConfirm: () => executeReturnLoan(loan.id, false),
+            Icon: ScanLine,
+            onConfirm: () => executeReturnLoan(loan.id, false, handoverVerifiedCode),
           },
         }[type]
         const ActionIcon = config.Icon
+        const needsScan = type === 'handover' || type === 'return_pic'
+        const needsApproveReason = type === 'approve_atasan'
+        const approveWordsCount = hitungJumlahKata(alasanSetujuiInput)
+        const confirmDisabled =
+          isBusy ||
+          (needsScan && !handoverScanVerified) ||
+          (needsApproveReason && approveWordsCount < MIN_KATA_KEPERLUAN)
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F2333]/50 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="w-full max-w-md rounded-2xl border border-[#E3E6F0] bg-white shadow-2xl overflow-hidden">
+            <div
+              className={`w-full ${
+                needsScan ? 'max-w-lg' : 'max-w-md'
+              } max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E3E6F0] bg-white shadow-2xl`}
+            >
               <div className="p-6 space-y-4">
                 <div className="flex items-start gap-3.5">
                   <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${config.iconBg}`}>
@@ -1941,6 +2400,12 @@ function parseKodeArsip(kode?: string | null) {
                       {loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna'}
                     </span>
                   </p>
+                  {type === 'handover' && loan.dokumen?.lokasi_saat_ini && (
+                    <p className="text-[#64748B]">
+                      Lokasi Penyimpanan:{' '}
+                      <span className="font-medium text-[#1F2333]">{loan.dokumen.lokasi_saat_ini}</span>
+                    </p>
+                  )}
                   {type === 'return_pic' && (
                     <div className="mt-2 border-t border-[#E3E6F0] pt-2 space-y-1">
                       <p className="text-[#64748B]">
@@ -1959,6 +2424,187 @@ function parseKodeArsip(kode?: string | null) {
                   )}
                 </div>
 
+                {needsScan && (
+                  <div className="space-y-3 rounded-xl border border-[#BAE6FD] bg-[#F8FCFF] p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-[#1F2333]">
+                        {type === 'return_pic'
+                          ? 'Scan Ulang QR / Barcode Berkas Pengembalian'
+                          : 'Verifikasi Scan QR / Barcode Berkas Fisik'}{' '}
+                        <span className="text-[#D64545]">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isHandoverCameraActive
+                            ? stopHandoverCamera()
+                            : startHandoverCamera(loan.dokumen?.kode_arsip)
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          isHandoverCameraActive
+                            ? 'bg-[#D64545] text-white hover:bg-[#B91C1C]'
+                            : 'border border-[#3BA4E8] bg-white text-[#1E86C8] hover:bg-[#EAF5FD]'
+                        }`}
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>{isHandoverCameraActive ? 'Tutup Kamera' : 'Pindai Kamera QR'}</span>
+                      </button>
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        handleVerifyHandoverScan(handoverScanInput, loan.dokumen?.kode_arsip)
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <div className="relative flex-1">
+                        <ScanLine className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#1E86C8]" />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={handoverScanInput}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            setHandoverScanInput(val)
+                            if (handoverScanVerified && !isKodeScanCocok(val, loan.dokumen?.kode_arsip)) {
+                              setHandoverScanVerified(false)
+                              setHandoverVerifiedCode('')
+                            }
+                            if (handoverScanError) setHandoverScanError(null)
+                          }}
+                          placeholder={
+                            type === 'return_pic'
+                              ? 'Scan ulang QR/Barcode berkas yang dikembalikan lalu tekan Enter...'
+                              : 'Scan QR/Barcode berkas fisik lalu tekan Enter...'
+                          }
+                          className="w-full h-9 rounded-lg border border-[#BAE6FD] bg-white pl-9 pr-3 font-mono text-xs text-[#1F2333] placeholder:text-[#94A3B8] focus:border-[#3BA4E8] focus:outline-none focus:ring-2 focus:ring-[#3BA4E8]/15"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="h-9 shrink-0 rounded-lg bg-[#1E86C8] px-3 text-xs font-semibold text-white hover:bg-[#176CA4] cursor-pointer"
+                      >
+                        Cocokkan
+                      </button>
+                    </form>
+
+                    {isHandoverCameraActive && (
+                      <div className="rounded-xl border border-[#3BA4E8] bg-black p-3 text-white space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-white/80">
+                          <span>Arahkan kamera ke label QR / Barcode pada fisik berkas</span>
+                          <button
+                            type="button"
+                            onClick={stopHandoverCamera}
+                            className="text-white/70 hover:text-white cursor-pointer"
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                        <div className="relative aspect-video max-h-52 w-full overflow-hidden rounded-lg bg-neutral-900 flex items-center justify-center">
+                          <video
+                            ref={handoverVideoRef}
+                            className="h-full w-full object-cover"
+                            autoPlay
+                            playsInline
+                            muted
+                          />
+                          <div className="pointer-events-none absolute inset-0 m-5 rounded-lg border-2 border-dashed border-[#3BA4E8]/70" />
+                        </div>
+                      </div>
+                    )}
+
+                    {handoverCameraError && (
+                      <div className="rounded-lg border border-[#F5C2C2] bg-[#FDECEC] px-3 py-2 text-[11px] text-[#B91C1C]">
+                        {handoverCameraError}
+                      </div>
+                    )}
+
+                    {handoverScanVerified ? (
+                      <div className="flex items-start gap-2 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-3 py-2 text-xs text-[#137333]">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2F9E5B]" />
+                        <div>
+                          <p className="font-semibold">
+                            {type === 'return_pic'
+                              ? 'Scan Ulang Cocok — Berkas Siap Diterima'
+                              : 'Fisik Berkas Terverifikasi via Scan'}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[11px]">{handoverVerifiedCode}</p>
+                        </div>
+                      </div>
+                    ) : handoverScanError ? (
+                      <div className="flex items-start gap-2 rounded-lg border border-[#F5C2C2] bg-[#FDECEC] px-3 py-2 text-xs text-[#B91C1C]">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>{handoverScanError}</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-2 rounded-lg border border-[#FCD34D] bg-[#FEF3C7] px-3 py-2 text-[11px] text-[#92400E]">
+                        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {type === 'return_pic' ? (
+                            <>
+                              Pengembalian belum dapat diterima dan BA Pengembalian belum terbit sebelum kode QR/Barcode berkas fisik <strong>dipindai ulang dan cocok</strong>.
+                            </>
+                          ) : (
+                            <>
+                              Status belum dapat diubah menjadi <strong>Sedang Dipinjam</strong> dan BA belum terbit sebelum kode QR/Barcode berkas fisik dipindai dan cocok.
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {type === 'approve_atasan' && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-[#1F2333]">
+                        Penjelasan / Alasan Persetujuan <span className="text-[#D64545]">*</span>
+                      </label>
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                          approveWordsCount >= MIN_KATA_KEPERLUAN
+                            ? 'bg-[#E6F4EA] text-[#137333]'
+                            : 'bg-[#FEF3C7] text-[#B45309]'
+                        }`}
+                      >
+                        {approveWordsCount} / {MIN_KATA_KEPERLUAN} kata
+                      </span>
+                    </div>
+                    <textarea
+                      value={alasanSetujuiInput}
+                      onChange={(e) => setAlasanSetujuiInput(e.target.value)}
+                      required
+                      rows={3}
+                      placeholder="Jelaskan alasan persetujuan peminjaman dokumen ini (minimal 5 kata, misal: Disetujui untuk keperluan audit internal keuangan)..."
+                      className={`${inputClass} resize-none`}
+                    />
+                    {(() => {
+                      const sisaKata = Math.max(0, MIN_KATA_KEPERLUAN - approveWordsCount)
+                      if (approveWordsCount === 0) {
+                        return (
+                          <p className="text-[11px] text-[#D64545]">
+                            Penjelasan/alasan persetujuan wajib diisi minimal {MIN_KATA_KEPERLUAN} kata sebelum menyetujui.
+                          </p>
+                        )
+                      }
+                      if (sisaKata > 0) {
+                        return (
+                          <p className="text-[11px] text-[#B45309]">
+                            Masih kurang <strong>{sisaKata} kata</strong> lagi untuk mencapai batas minimal {MIN_KATA_KEPERLUAN} kata.
+                          </p>
+                        )
+                      }
+                      return (
+                        <p className="text-[11px] font-medium text-[#137333]">
+                          ✓ Penjelasan/alasan persetujuan sudah memenuhi batas minimal {MIN_KATA_KEPERLUAN} kata.
+                        </p>
+                      )
+                    })()}
+                  </div>
+                )}
+
                 {type === 'return_borrower' && (
                   <div className="space-y-3 pt-1">
                     <div>
@@ -1968,7 +2614,7 @@ function parseKodeArsip(kode?: string | null) {
                       <input
                         type="date"
                         value={tanggalPengembalianInput}
-                        max={new Date().toISOString().slice(0, 10)}
+                        min={loan.tanggal_pinjam ? loan.tanggal_pinjam.slice(0, 10) : undefined}
                         onChange={(e) => setTanggalPengembalianInput(e.target.value)}
                         required
                         className={inputClass}
@@ -1995,16 +2641,20 @@ function parseKodeArsip(kode?: string | null) {
                 <button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => setConfirmAction(null)}
+                  onClick={() => {
+                    if (needsScan) resetHandoverScanState()
+                    if (needsApproveReason) setAlasanSetujuiInput('')
+                    setConfirmAction(null)
+                  }}
                   className="rounded-lg border border-[#E3E6F0] bg-white px-4 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] disabled:opacity-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
-                  disabled={isBusy}
+                  disabled={confirmDisabled}
                   onClick={config.onConfirm}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer ${config.btnClass}`}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${config.btnClass}`}
                 >
                   {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
                   <span>{isBusy ? 'Memproses...' : config.btnLabel}</span>
@@ -2014,6 +2664,73 @@ function parseKodeArsip(kode?: string | null) {
           </div>
         )
       })()}
+
+      {/* ================= MODAL TOLAK PENGEMBALIAN ================= */}
+      {rejectingReturnLoan && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs sm:items-center sm:p-4"
+          onClick={() => !submittingRejectReturn && setRejectingReturnLoan(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl animate-in fade-in slide-in-from-bottom-4 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3 border-b border-[#ECEEF5] p-5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDECEC] text-[#D64545]">
+                <XCircle className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-[#1F2333]">Tolak Pengembalian Arsip</h3>
+                <p className="mt-0.5 break-all text-xs text-[#6B7185]">
+                  Dokumen:{' '}
+                  <span className="font-mono font-medium text-[#1F2333]">
+                    {rejectingReturnLoan.dokumen?.kode_arsip}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleRejectReturnSubmit} className="space-y-4 p-5">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
+                  Alasan Penolakan Pengembalian <span className="text-[#D64545]">*</span>
+                </label>
+                <textarea
+                  value={alasanTolakKembali}
+                  onChange={(e) => setAlasanTolakKembali(e.target.value)}
+                  required
+                  rows={3}
+                  placeholder="Contoh: Berkas fisik tidak lengkap / halaman lampiran kurang..."
+                  className={`${inputClass} resize-none focus:border-[#D64545] focus:ring-[#D64545]/15`}
+                />
+              </div>
+
+              <div className="flex flex-col-reverse gap-2 border-t border-[#ECEEF5] pt-4 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  disabled={submittingRejectReturn}
+                  onClick={() => setRejectingReturnLoan(null)}
+                  className="rounded-lg border border-[#E3E6F0] bg-white px-4 py-2 text-sm font-medium text-[#4B5163] hover:bg-[#F7F8FC] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingRejectReturn}
+                  className="flex items-center justify-center gap-2 rounded-lg bg-[#D64545] px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#C03A3A] disabled:opacity-50 cursor-pointer"
+                >
+                  {submittingRejectReturn ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <XCircle className="h-4 w-4" />
+                  )}
+                  Tolak Pengembalian
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppLayout>
   )
 }
