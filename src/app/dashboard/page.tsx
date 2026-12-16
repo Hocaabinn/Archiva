@@ -5841,7 +5841,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                                 </span>
                               </td>
                               <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                                <Link href="/peminjaman/pengembalian" onClick={() => setPriorityModalOpen(false)} className="text-[#0284C7] font-semibold hover:underline">
+                                <Link href="/peminjaman" onClick={() => setPriorityModalOpen(false)} className="text-[#0284C7] font-semibold hover:underline">
                                   Kelola
                                 </Link>
                               </td>
