@@ -36,7 +36,6 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
-import { DocumentQR } from '@/components/documents/qr-code'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
@@ -232,9 +231,11 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const [previewItem, setPreviewItem] = useState<TransferQueueItem | null>(null)
   const [openModalSections, setOpenModalSections] = useState<{
     detail: boolean
-    qr: boolean
     verifikasi: boolean
-  }>({ detail: true, qr: false, verifikasi: false })
+  }>({ detail: true, verifikasi: false })
+  const lastScanKeyTimeRef = useRef<number>(0)
+  const isManualTypingRef = useRef<boolean>(false)
+  const [isVerifyingQr, setIsVerifyingQr] = useState(false)
   const [draftLengkap, setDraftLengkap] = useState(false)
   const [draftTanpaFoto, setDraftTanpaFoto] = useState(false)
   const [draftAlasanTanpaFoto, setDraftAlasanTanpaFoto] = useState('')
@@ -712,7 +713,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       setDraftFotoFileName(existing?.fotoFileName)
       setOpenModalSections({
         detail: focusSection === 'detail',
-        qr: false,
         verifikasi: focusSection === 'verifikasi',
       })
     },
@@ -771,41 +771,82 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     setPreviewItem(null)
   }
 
-  // Scanner QR / Input Manual untuk Terima Dokumen (PIC Inaktif)
+  // Scanner QR / Alat Scanner USB untuk Terima Dokumen (PIC Inaktif)
   const handleProcessScan = useCallback(
-    (rawCode: string) => {
+    async (rawCode: string, fromCamera = false) => {
       const code = rawCode.trim()
       if (!code) return
-      const match = queueItems.find(
-        (it) =>
-          it.tahap === 'siap_verifikasi_inaktif' &&
-          it.dokumen.kode_arsip.toUpperCase() === code.toUpperCase()
-      )
-      if (match) {
-        openPreviewModal(match, 'verifikasi', true)
-        setScanInput('')
-      } else {
-        const waitingAtasan = queueItems.find(
-          (it) =>
-            it.tahap === 'menunggu_atasan' &&
-            it.dokumen.kode_arsip.toUpperCase() === code.toUpperCase()
+
+      if (!fromCamera && isManualTypingRef.current) {
+        showToast(
+          'reject',
+          'Ketik Manual Dinonaktifkan',
+          'Gunakan Pindai Kamera QR atau Alat Scanner fisik pada stiker QR berkas.'
         )
-        if (waitingAtasan) {
+        setScanInput('')
+        isManualTypingRef.current = false
+        lastScanKeyTimeRef.current = 0
+        return
+      }
+
+      setIsVerifyingQr(true)
+      try {
+        const res = await fetch('/api/transfer-arsip/verify-qr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qrPayload: code }),
+        })
+        const data = await res.json()
+        if (!res.ok || !data.valid) {
           showToast(
             'reject',
-            'Belum Disetujui Atasan',
-            `Berkas ${code} masih berstatus Menunggu Persetujuan Atasan.`
+            'QR Verifikasi Tidak Valid',
+            data.error || 'Token verifikasi fisik tidak ditemukan. Wajib scan stiker QR asli pada berkas fisik.'
           )
-        } else {
-          showToast(
-            'reject',
-            'Kode Tidak Ditemukan di Antrean Terima',
-            `Kode "${code}" tidak cocok dengan berkas berstatus Menunggu Penerima.`
-          )
+          setScanInput('')
+          isManualTypingRef.current = false
+          lastScanKeyTimeRef.current = 0
+          return
         }
+
+        const verifiedKode = String(data.kodeArsip || '').toUpperCase()
+        const match = queueItems.find(
+          (it) =>
+            it.tahap === 'siap_verifikasi_inaktif' &&
+            it.dokumen.kode_arsip.toUpperCase() === verifiedKode
+        )
+        if (match) {
+          openPreviewModal(match, 'verifikasi', true)
+          setScanInput('')
+          isManualTypingRef.current = false
+          lastScanKeyTimeRef.current = 0
+        } else {
+          const waitingAtasan = queueItems.find(
+            (it) =>
+              it.tahap === 'menunggu_atasan' &&
+              it.dokumen.kode_arsip.toUpperCase() === verifiedKode
+          )
+          if (waitingAtasan) {
+            showToast(
+              'reject',
+              'Belum Disetujui Atasan',
+              `Berkas ${verifiedKode} masih berstatus Menunggu Persetujuan Atasan.`
+            )
+          } else {
+            showToast(
+              'reject',
+              'Kode Tidak Ditemukan di Antrean Terima',
+              `Kode "${verifiedKode}" tidak cocok dengan berkas berstatus Menunggu Penerima.`
+            )
+          }
+        }
+      } catch {
+        showToast('reject', 'Gagal Memverifikasi QR', 'Terjadi gangguan jaringan saat memeriksa token QR.')
+      } finally {
+        setIsVerifyingQr(false)
       }
     },
-    [queueItems]
+    [queueItems, openPreviewModal]
   )
 
   const stopCamera = () => {
@@ -848,7 +889,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         streamRef,
         onDetected: (value) => {
           stopCamera()
-          handleProcessScan(value)
+          void handleProcessScan(value, true)
         },
       })
     } catch (err: unknown) {
@@ -1365,19 +1406,43 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 className="flex flex-1 max-w-xl items-center gap-2"
               >
                 <div className="relative flex-1">
-                  <Scan className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1E86C8]" />
                   <input
                     type="text"
                     value={scanInput}
-                    onChange={(e) => setScanInput(e.target.value)}
-                    placeholder="Scan QR / ketik Kode Arsip berkas yang diterima lalu tekan Enter..."
-                    className="w-full h-9 pl-9 pr-3 text-xs border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#3BA4E8] font-mono bg-[#F8FCFF]"
+                    onPaste={(e) => {
+                      e.preventDefault()
+                      showToast(
+                        'reject',
+                        'Paste Dinonaktifkan',
+                        'Gunakan Pindai Kamera QR atau Alat Scanner fisik untuk memindai stiker QR.'
+                      )
+                    }}
+                    onChange={(e) => {
+                      const nextVal = e.target.value
+                      const now = Date.now()
+                      if (!nextVal) {
+                        isManualTypingRef.current = false
+                        lastScanKeyTimeRef.current = 0
+                      } else if (nextVal.length === scanInput.length + 1) {
+                        if (lastScanKeyTimeRef.current > 0 && now - lastScanKeyTimeRef.current > 90) {
+                          isManualTypingRef.current = true
+                        }
+                        lastScanKeyTimeRef.current = now
+                      } else if (nextVal.length > scanInput.length + 1 && !nextVal.includes('|')) {
+                        isManualTypingRef.current = true
+                      }
+                      setScanInput(nextVal)
+                    }}
+                    placeholder="Arahkan alat scanner QR ke stiker fisik (ketik manual & paste dinonaktifkan)..."
+                    className="w-full h-9 px-3 text-xs border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#3BA4E8] font-mono bg-[#F8FCFF]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="h-9 px-3.5 rounded-lg bg-[#3BA4E8] text-white text-xs font-semibold hover:bg-[#2A92D6] cursor-pointer"
+                  disabled={isVerifyingQr}
+                  className="h-9 px-3.5 rounded-lg bg-[#3BA4E8] text-white text-xs font-semibold hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5"
                 >
+                  {isVerifyingQr && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Verifikasi Scan
                 </button>
               </form>
@@ -2408,39 +2473,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   )}
                 </div>
 
-                {/* Dropdown 2: Kode QR Dokumen */}
-                <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setOpenModalSections((prev) => ({ ...prev, qr: !prev.qr }))
-                    }
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer"
-                  >
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#334155]">
-                      Kode QR Dokumen
-                    </span>
-                    <ChevronDown
-                      className={`h-4 w-4 text-[#64748B] transition-transform ${
-                        openModalSections.qr ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {openModalSections.qr && (
-                    <div className="px-3.5 pb-3.5 pt-2 border-t border-[#F1F5F9]">
-                      <DocumentQR
-                        kodeArsip={previewItem.dokumen.kode_arsip}
-                        judul={previewItem.dokumen.judul}
-                        nomorDokumen={previewItem.dokumen.nomor_dokumen || undefined}
-                        nomorPpl={previewItem.dokumen.nomor_ppl || undefined}
-                        size={132}
-                        showActions={true}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Dropdown 3: Verifikasi Fisik */}
+                {/* Dropdown 2: Verifikasi Fisik */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
                   <button
                     type="button"

@@ -31,17 +31,44 @@ export function DocumentQR({
 
   useEffect(() => {
     if (!kodeArsip) return
-    QRCode.toDataURL(kodeArsip, {
-      width: size * 2,
-      margin: 1,
-      color: {
-        dark: '#1F2333',
-        light: '#FFFFFF',
-      },
-      errorCorrectionLevel: 'M',
-    })
-      .then((url) => setDataUrl(url))
-      .catch((err) => console.error('Gagal generate QR Code:', err))
+    let cancelled = false
+
+    const renderQr = async () => {
+      let qrPayload = kodeArsip
+      if (!kodeArsip.toUpperCase().startsWith('BOX-')) {
+        try {
+          const res = await fetch(`/api/dokumen/qr-token?kode=${encodeURIComponent(kodeArsip)}`)
+          if (res.ok) {
+            const json = await res.json()
+            if (typeof json.payload === 'string' && json.payload) {
+              qrPayload = json.payload
+            }
+          }
+        } catch {
+          // Fallback ke kodeArsip polos jika jaringan gagal
+        }
+      }
+      if (cancelled) return
+      try {
+        const url = await QRCode.toDataURL(qrPayload, {
+          width: size * 2,
+          margin: 1,
+          color: {
+            dark: '#1F2333',
+            light: '#FFFFFF',
+          },
+          errorCorrectionLevel: 'M',
+        })
+        if (!cancelled) setDataUrl(url)
+      } catch (err) {
+        console.error('Gagal generate QR Code:', err)
+      }
+    }
+
+    void renderQr()
+    return () => {
+      cancelled = true
+    }
   }, [kodeArsip, size])
 
   const handleCopyCode = () => {
