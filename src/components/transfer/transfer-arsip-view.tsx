@@ -2623,125 +2623,166 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       }`}
                     />
                   </button>
-                  {openModalSections.verifikasi && (
-                    <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F1F5F9] space-y-3">
-                      {!scanMatchedKode && previewItem.tahap === 'siap_verifikasi_inaktif' ? (
-                        <div className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-3 text-[11px] text-[#64748B] space-y-1.5">
-                          <p className="font-semibold text-[#334155]">Wajib Scan QR Terlebih Dahulu</p>
-                          <p>
-                            Scan atau masukkan Kode Arsip pada kotak <strong>Verifikasi Scan</strong> di halaman Terima Dokumen untuk membuka form verifikasi fisik berkas ini.
-                          </p>
-                        </div>
-                      ) : (
-                        <>
-                          <label className="flex items-start gap-2 rounded-lg border border-[#DCE3EE] bg-[#F8FAFC] p-2.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={draftLengkap}
-                              onChange={(e) => setDraftLengkap(e.target.checked)}
-                              className="mt-0.5 h-3.5 w-3.5 accent-[#137333] cursor-pointer"
-                            />
-                            <span className="text-[11px] font-medium text-[#1F2333] leading-snug">
-                              Berkas fisik lengkap ({previewItem.dokumen.jumlah_halaman || 1} lembar) &amp; sesuai isi PDF
-                            </span>
-                          </label>
-
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-[#334155]">
-                                Foto Bukti Berkas Fisik
-                              </span>
-                              <span className="rounded-full bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-semibold text-[#DC2626]">
-                                Wajib
-                              </span>
-                            </div>
-                            {!draftTanpaFoto && (
-                              <div className="space-y-2">
-                                <label className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
-                                  <ImagePlus className="h-3.5 w-3.5" />
-                                  <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Ambil / Unggah Foto Fisik'}</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    capture="environment"
-                                    onChange={handlePhotoUpload}
-                                    className="hidden"
-                                  />
-                                </label>
-                                {draftFotoDataUrl && (
-                                  <div className="relative rounded-lg border border-[#DCE3EE] overflow-hidden bg-white">
-                                    <img
-                                      src={draftFotoDataUrl}
-                                      alt="Bukti foto berkas fisik"
-                                      className="w-full h-28 object-cover"
-                                    />
-                                    <div className="flex items-center justify-between px-2 py-1 bg-[#F8FAFC] border-t border-[#ECEEF5] text-[10px] text-[#475569]">
-                                      <span className="truncate">{draftFotoFileName || 'Foto berkas fisik'}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setDraftFotoDataUrl(undefined)
-                                          setDraftFotoFileName(undefined)
-                                        }}
-                                        className="text-[#D64545] font-semibold hover:underline cursor-pointer"
-                                      >
-                                        Hapus
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            <label className="flex items-center gap-2 text-[11px] text-[#92400E] font-medium cursor-pointer pt-1">
+                  {openModalSections.verifikasi && (() => {
+                    const isVerificationLocked = previewItem.tahap !== 'siap_verifikasi_inaktif'
+                    return (
+                      <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F1F5F9] space-y-3">
+                        {!scanMatchedKode && previewItem.tahap === 'siap_verifikasi_inaktif' ? (
+                          <div className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-3 text-[11px] text-[#64748B] space-y-1.5">
+                            <p className="font-semibold text-[#334155]">Wajib Scan QR Terlebih Dahulu</p>
+                            <p>
+                              Pindai stiker QR fisik menggunakan <strong>Kamera QR</strong> atau <strong>Alat Scanner USB</strong> di halaman Terima Dokumen untuk membuka form verifikasi fisik berkas ini.
+                            </p>
+                          </div>
+                        ) : (
+                          <>
+                            <label
+                              className={`flex items-start gap-2 rounded-lg border border-[#DCE3EE] bg-[#F8FAFC] p-2.5 ${
+                                isVerificationLocked ? 'cursor-default opacity-85' : 'cursor-pointer'
+                              }`}
+                            >
                               <input
                                 type="checkbox"
-                                checked={draftTanpaFoto}
-                                onChange={(e) => {
-                                  const checked = e.target.checked
-                                  setDraftTanpaFoto(checked)
-                                  if (checked) {
-                                    setDraftFotoDataUrl(undefined)
-                                    setDraftFotoFileName(undefined)
-                                  }
-                                }}
-                                className="h-3.5 w-3.5 accent-[#D97706] cursor-pointer"
+                                checked={draftLengkap}
+                                disabled={isVerificationLocked}
+                                onChange={(e) => setDraftLengkap(e.target.checked)}
+                                className="mt-0.5 h-3.5 w-3.5 accent-[#137333] disabled:cursor-default cursor-pointer"
                               />
-                              <span>Lanjut tanpa foto fisik</span>
+                              <span className="text-[11px] font-medium text-[#1F2333] leading-snug">
+                                Berkas fisik lengkap ({previewItem.dokumen.jumlah_halaman || 1} lembar) &amp; sesuai isi PDF
+                              </span>
                             </label>
 
-                            {draftTanpaFoto && (
-                              <div className="rounded-lg border border-[#DCE3EE] bg-white p-2.5 space-y-2">
-                                <span className="text-[11px] font-semibold text-[#334155] block">
-                                  Alasan Tanpa Foto
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-[#334155]">
+                                  Foto Bukti Berkas Fisik
                                 </span>
-                                <textarea
-                                  rows={2}
-                                  value={draftAlasanTanpaFoto}
-                                  onChange={(e) => setDraftAlasanTanpaFoto(e.target.value)}
-                                  placeholder="Tuliskan alasan tidak menyertakan foto fisik..."
-                                  className="w-full rounded-md border border-[#DCE3EE] bg-white p-2 text-[11px] text-[#1F2333] focus:outline-none focus:border-[#3BA4E8]"
-                                />
-                                <p className="text-[10px] text-[#64748B] leading-snug">
-                                  Catatan: Jika dokumen fisik tidak ada/hilang, bisa klik <strong>Tolak</strong> / bisa <strong>Simpan</strong>.
-                                </p>
+                                {!isVerificationLocked && (
+                                  <span className="rounded-full bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-semibold text-[#DC2626]">
+                                    Wajib
+                                  </span>
+                                )}
                               </div>
-                            )}
-                          </div>
+                              {!draftTanpaFoto && (
+                                <div className="space-y-2">
+                                  {!isVerificationLocked && (
+                                    <label className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
+                                      <ImagePlus className="h-3.5 w-3.5" />
+                                      <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Ambil / Unggah Foto Fisik'}</span>
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        onChange={handlePhotoUpload}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                  )}
+                                  {draftFotoDataUrl && (
+                                    <div className="relative rounded-lg border border-[#DCE3EE] overflow-hidden bg-white">
+                                      <img
+                                        src={draftFotoDataUrl}
+                                        alt="Bukti foto berkas fisik"
+                                        className="w-full h-28 object-cover"
+                                      />
+                                      <div className="flex items-center justify-between px-2 py-1 bg-[#F8FAFC] border-t border-[#ECEEF5] text-[10px] text-[#475569]">
+                                        <span className="truncate">{draftFotoFileName || 'Foto berkas fisik'}</span>
+                                        {!isVerificationLocked && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setDraftFotoDataUrl(undefined)
+                                              setDraftFotoFileName(undefined)
+                                            }}
+                                            className="text-[#D64545] font-semibold hover:underline cursor-pointer"
+                                          >
+                                            Hapus
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
 
-                          <button
-                            type="button"
-                            disabled={isSavingScan}
-                            onClick={handleSaveScanVerification}
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] disabled:opacity-60 cursor-pointer"
-                          >
-                            {isSavingScan && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            Simpan Verifikasi Scan
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
+                              <label
+                                className={`flex items-center gap-2 text-[11px] text-[#92400E] font-medium pt-1 ${
+                                  isVerificationLocked ? 'cursor-default opacity-85' : 'cursor-pointer'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={draftTanpaFoto}
+                                  disabled={isVerificationLocked}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked
+                                    setDraftTanpaFoto(checked)
+                                    if (checked) {
+                                      setDraftFotoDataUrl(undefined)
+                                      setDraftFotoFileName(undefined)
+                                    }
+                                  }}
+                                  className="h-3.5 w-3.5 accent-[#D97706] disabled:cursor-default cursor-pointer"
+                                />
+                                <span>Lanjut tanpa foto fisik</span>
+                              </label>
+
+                              {draftTanpaFoto && (
+                                <div className="rounded-lg border border-[#DCE3EE] bg-white p-2.5 space-y-2">
+                                  <span className="text-[11px] font-semibold text-[#334155] block">
+                                    Alasan Tanpa Foto
+                                  </span>
+                                  <textarea
+                                    rows={2}
+                                    value={draftAlasanTanpaFoto}
+                                    readOnly={isVerificationLocked}
+                                    disabled={isVerificationLocked}
+                                    onChange={(e) => setDraftAlasanTanpaFoto(e.target.value)}
+                                    placeholder="Tuliskan alasan tidak menyertakan foto fisik..."
+                                    className={`w-full rounded-md border border-[#DCE3EE] p-2 text-[11px] focus:outline-none ${
+                                      isVerificationLocked
+                                        ? 'bg-[#F8FAFC] text-[#475569] cursor-default'
+                                        : 'bg-white text-[#1F2333] focus:border-[#3BA4E8]'
+                                    }`}
+                                  />
+                                  {!isVerificationLocked && (
+                                    <p className="text-[10px] text-[#64748B] leading-snug">
+                                      Catatan: Jika dokumen fisik tidak ada/hilang, bisa klik <strong>Tolak</strong> / bisa <strong>Simpan</strong>.
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {isVerificationLocked ? (
+                              previewItem.tahap === 'diterima' ? (
+                                <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-3 py-2 text-xs font-semibold text-[#137333]">
+                                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                  <span>Sudah Diterima &amp; Terverifikasi</span>
+                                </div>
+                              ) : (
+                                <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FDECEC] px-3 py-2 text-xs font-semibold text-[#D64545]">
+                                  <XCircle className="h-4 w-4 shrink-0" />
+                                  <span>Berkas Ditolak</span>
+                                </div>
+                              )
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isSavingScan}
+                                onClick={handleSaveScanVerification}
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] disabled:opacity-60 cursor-pointer"
+                              >
+                                {isSavingScan && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                                Simpan Verifikasi Scan
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
               </div>
 
