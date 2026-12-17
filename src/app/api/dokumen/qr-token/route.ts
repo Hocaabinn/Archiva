@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { buildQrPayload } from '@/lib/qr-token'
 
 export const dynamic = 'force-dynamic'
@@ -30,29 +29,6 @@ export async function GET(request: NextRequest) {
 
     if (authErr || !user) {
       return NextResponse.json({ error: 'Akses Ditolak: Anda belum login.' }, { status: 401 })
-    }
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-
-    if (!profile) {
-      return NextResponse.json({ error: 'Profil pengguna tidak ditemukan.' }, { status: 403 })
-    }
-
-    if (profile.role === 'pic_inaktif' || profile.role === 'atasan_inaktif' || profile.role === 'staff') {
-      const admin = createAdminClient()
-      const { data: doc } = await admin
-        .from('dokumen')
-        .select('status')
-        .eq('kode_arsip', kode)
-        .maybeSingle()
-
-      if (!doc || doc.status !== 'inaktif') {
-        return NextResponse.json({ payload: kode, restricted: true })
-      }
     }
 
     return NextResponse.json({ payload: buildQrPayload(kode) })
