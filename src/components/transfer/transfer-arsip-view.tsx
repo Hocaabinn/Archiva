@@ -215,7 +215,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const [isRejectingBatch, setIsRejectingBatch] = useState(false)
 
   // Terima Dokumen (PIC Inaktif) — Scan, Filter & Konfirmasi
-  const [scanInput, setScanInput] = useState('')
   const [verifiedScans, setVerifiedScans] = useState<Record<string, ScanVerificationRecord>>({})
   const [terimaSearch, setTerimaSearch] = useState('')
   const [terimaKategoriFilter, setTerimaKategoriFilter] = useState('semua')
@@ -241,9 +240,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     qr: boolean
     verifikasi: boolean
   }>({ detail: true, qr: false, verifikasi: false })
-  const lastScanKeyTimeRef = useRef<number>(0)
-  const isManualTypingRef = useRef<boolean>(false)
-  const [isVerifyingQr, setIsVerifyingQr] = useState(false)
   const [draftLengkap, setDraftLengkap] = useState(false)
   const [draftTanpaFoto, setDraftTanpaFoto] = useState(false)
   const [draftAlasanTanpaFoto, setDraftAlasanTanpaFoto] = useState('')
@@ -879,25 +875,12 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     }
   }
 
-  // Scanner QR / Alat Scanner USB untuk Terima Dokumen (PIC Inaktif)
+  // Scanner QR (Kamera / Alat Scanner USB) untuk Terima Dokumen (PIC Inaktif)
   const handleProcessScan = useCallback(
-    async (rawCode: string, fromCamera = false) => {
+    async (rawCode: string) => {
       const code = rawCode.trim()
       if (!code) return
 
-      if (!fromCamera && isManualTypingRef.current) {
-        showToast(
-          'reject',
-          'Ketik Manual Dinonaktifkan',
-          'Gunakan Pindai Kamera QR atau Alat Scanner fisik pada stiker QR berkas.'
-        )
-        setScanInput('')
-        isManualTypingRef.current = false
-        lastScanKeyTimeRef.current = 0
-        return
-      }
-
-      setIsVerifyingQr(true)
       try {
         const res = await fetch('/api/transfer-arsip/verify-qr', {
           method: 'POST',
@@ -911,9 +894,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             'QR Verifikasi Tidak Valid',
             data.error || 'Token verifikasi fisik tidak ditemukan. Wajib scan stiker QR asli pada berkas fisik.'
           )
-          setScanInput('')
-          isManualTypingRef.current = false
-          lastScanKeyTimeRef.current = 0
           return
         }
 
@@ -925,9 +905,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         )
         if (match) {
           openPreviewModal(match, 'verifikasi', true)
-          setScanInput('')
-          isManualTypingRef.current = false
-          lastScanKeyTimeRef.current = 0
         } else {
           const waitingAtasan = queueItems.find(
             (it) =>
@@ -950,12 +927,47 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         }
       } catch {
         showToast('reject', 'Gagal Memverifikasi QR', 'Terjadi gangguan jaringan saat memeriksa token QR.')
-      } finally {
-        setIsVerifyingQr(false)
       }
     },
     [queueItems, openPreviewModal]
   )
+
+  // Dukungan Alat Scanner QR USB (membaca input kilat dari scanner fisik saat tidak mengetik di input)
+  useEffect(() => {
+    if (activeTab !== 'terima' || !canReceiveTransfer) return
+    let buffer = ''
+    let lastTime = 0
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return
+      }
+      const now = Date.now()
+      if (now - lastTime > 120) {
+        buffer = ''
+      }
+      lastTime = now
+
+      if (e.key === 'Enter') {
+        if (buffer.length >= 10) {
+          const scanned = buffer
+          buffer = ''
+          void handleProcessScan(scanned)
+        } else {
+          buffer = ''
+        }
+        return
+      }
+
+      if (e.key.length === 1) {
+        buffer += e.key
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeTab, canReceiveTransfer, handleProcessScan])
 
   const stopCamera = () => {
     stopQrLoopRef.current?.()
@@ -997,7 +1009,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         streamRef,
         onDetected: (value) => {
           stopCamera()
-          void handleProcessScan(value, true)
+          void handleProcessScan(value)
         },
       })
     } catch (err: unknown) {
@@ -1481,7 +1493,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   1
                 </span>
                 <p className="leading-relaxed">
-                  <strong>Scan / Ketik Kode Arsip</strong> tiap dokumen (bukan Nomor BA) di kotak scan, lalu klik <strong>Verifikasi Scan</strong>.
+                  Klik <strong>Pindai Kamera QR</strong> atau arahkan <strong>Alat Scanner QR</strong> ke stiker fisik dokumen untuk verifikasi.
                 </p>
               </div>
               <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
@@ -1503,62 +1515,27 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             </div>
           </div>
 
-          {/* Scanner Bar */}
+          {/* Info Scan QR & Tombol Kamera */}
           <div className="bg-white rounded-xl border border-[#ECEEF5] p-4 shadow-xs space-y-3">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  handleProcessScan(scanInput)
-                }}
-                className="flex flex-1 max-w-xl items-center gap-2"
-              >
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    value={scanInput}
-                    onPaste={(e) => {
-                      e.preventDefault()
-                      showToast(
-                        'reject',
-                        'Paste Dinonaktifkan',
-                        'Gunakan Pindai Kamera QR atau Alat Scanner fisik untuk memindai stiker QR.'
-                      )
-                    }}
-                    onChange={(e) => {
-                      const nextVal = e.target.value
-                      const now = Date.now()
-                      if (!nextVal) {
-                        isManualTypingRef.current = false
-                        lastScanKeyTimeRef.current = 0
-                      } else if (nextVal.length === scanInput.length + 1) {
-                        if (lastScanKeyTimeRef.current > 0 && now - lastScanKeyTimeRef.current > 90) {
-                          isManualTypingRef.current = true
-                        }
-                        lastScanKeyTimeRef.current = now
-                      } else if (nextVal.length > scanInput.length + 1 && !nextVal.includes('|')) {
-                        isManualTypingRef.current = true
-                      }
-                      setScanInput(nextVal)
-                    }}
-                    placeholder="Arahkan alat scanner QR ke stiker fisik (ketik manual & paste dinonaktifkan)..."
-                    className="w-full h-9 px-3 text-xs border border-[#BAE6FD] rounded-lg focus:outline-none focus:border-[#3BA4E8] font-mono bg-[#F8FCFF]"
-                  />
+              <div className="flex items-start gap-2.5 text-xs text-[#475569]">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1E86C8]">
+                  <Scan className="h-4 w-4" />
                 </div>
-                <button
-                  type="submit"
-                  disabled={isVerifyingQr}
-                  className="h-9 px-3.5 rounded-lg bg-[#3BA4E8] text-white text-xs font-semibold hover:bg-[#2A92D6] disabled:opacity-60 cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  {isVerifyingQr && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Verifikasi Scan
-                </button>
-              </form>
+                <div className="space-y-0.5">
+                  <p className="font-semibold text-[#1F2333]">
+                    Verifikasi Berlaku Hanya via Scan QR Fisik
+                  </p>
+                  <p className="text-[11px] text-[#64748B]">
+                    Pindai stiker QR pada berkas fisik menggunakan <strong>Kamera QR</strong> atau <strong>Alat Scanner USB</strong>. Ketik manual &amp; tempel kode dinonaktifkan.
+                  </p>
+                </div>
+              </div>
 
               <button
                 type="button"
                 onClick={isCameraActive ? stopCamera : startCamera}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer ${isCameraActive
+                className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer shrink-0 ${isCameraActive
                     ? 'bg-[#D64545] text-white hover:bg-[#B91C1C]'
                     : 'bg-white border border-[#3BA4E8] text-[#1E86C8] hover:bg-[#EEF7FD]'
                   }`}
