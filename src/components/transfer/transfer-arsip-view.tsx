@@ -1739,7 +1739,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
                             <th className="py-2.5 px-4">Lokasi Asal</th>
                             <th className="py-2.5 px-4 text-center whitespace-nowrap">Status Scan</th>
-                            <th className="py-2.5 px-4 text-right whitespace-nowrap">Aksi</th>
+                            <th className="py-2.5 px-4 text-left whitespace-nowrap">Aksi</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#F1F2F7]">
@@ -1818,8 +1818,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                       </span>
                                     )}
                                   </td>
-                                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                  <td className="py-3 px-4 text-left whitespace-nowrap">
+                                    <div className="inline-flex items-center justify-start gap-1.5">
                                       <button
                                         type="button"
                                         onClick={() => openPreviewModal(item, 'detail', false)}
@@ -1850,7 +1850,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                                 ? 'Konfirmasi penerimaan fisik'
                                                 : 'Scan kode arsip berkas ini terlebih dahulu'
                                             }
-                                            className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${isScanned
+                                            className={`inline-flex min-w-[118px] items-center justify-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${isScanned
                                                 ? 'bg-[#2F9E5B] text-white hover:bg-[#238148] cursor-pointer'
                                                 : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
                                               }`}
