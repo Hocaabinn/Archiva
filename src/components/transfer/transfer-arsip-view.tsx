@@ -2665,6 +2665,12 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   {openModalSections.verifikasi && (() => {
                     const isVerificationLocked =
                       previewItem.tahap !== 'siap_verifikasi_inaktif' || !canOperateTerima
+                    const canUploadFollowUpPhoto =
+                      isVerificationLocked &&
+                      previewItem.tahap === 'diterima' &&
+                      canOperateTerima &&
+                      (draftTanpaFoto || !previewItem.scan_verifikasi?.adaFoto)
+                    const hasNewFollowUpPhoto = Boolean(canUploadFollowUpPhoto && draftFotoDataUrl && !draftTanpaFoto)
                     return (
                       <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F1F5F9] space-y-3">
                         {!scanMatchedKode && previewItem.tahap === 'siap_verifikasi_inaktif' ? (
@@ -2715,9 +2721,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                   </span>
                                 )}
                               </div>
-                              {!draftTanpaFoto && (
+                              {(!draftTanpaFoto || canUploadFollowUpPhoto) && (
                                 <div className="space-y-2">
-                                  {!isVerificationLocked && (
+                                  {(!isVerificationLocked || canUploadFollowUpPhoto) && (
                                     <label className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
                                       <ImagePlus className="h-3.5 w-3.5" />
                                       <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Ambil / Unggah Foto Fisik'}</span>
@@ -2725,7 +2731,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                         type="file"
                                         accept="image/*"
                                         capture="environment"
-                                        onChange={handlePhotoUpload}
+                                        onChange={(e) => {
+                                          if (canUploadFollowUpPhoto) setDraftLengkap(true)
+                                          handlePhotoUpload(e)
+                                        }}
                                         className="hidden"
                                       />
                                     </label>
@@ -2739,7 +2748,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                       />
                                       <div className="flex items-center justify-between px-2 py-1 bg-[#F8FAFC] border-t border-[#ECEEF5] text-[10px] text-[#475569]">
                                         <span className="truncate">{draftFotoFileName || 'Foto berkas fisik'}</span>
-                                        {!isVerificationLocked && (
+                                        {(!isVerificationLocked || canUploadFollowUpPhoto) && (
                                           <button
                                             type="button"
                                             onClick={() => {
@@ -2808,44 +2817,22 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
                             {isVerificationLocked ? (
                               previewItem.tahap === 'diterima' ? (
-                                <div className="space-y-2.5">
+                                hasNewFollowUpPhoto ? (
+                                  <button
+                                    type="button"
+                                    disabled={isSavingScan}
+                                    onClick={handleSaveScanVerification}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] disabled:opacity-60 cursor-pointer"
+                                  >
+                                    {isSavingScan && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                                    Simpan Perubahan Foto
+                                  </button>
+                                ) : (
                                   <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-3 py-2 text-xs font-semibold text-[#137333]">
                                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                                     <span>Sudah Diterima &amp; Terverifikasi</span>
                                   </div>
-                                  {canOperateTerima && (draftTanpaFoto || !previewItem.scan_verifikasi?.adaFoto) && (
-                                    <div className="rounded-lg border border-dashed border-[#93C5FD] bg-[#F8FCFF] p-2.5 space-y-2">
-                                      <p className="text-[11px] font-semibold text-[#1E3A5F]">
-                                        Berkas fisik sudah diterima? Lengkapi fotonya:
-                                      </p>
-                                      <label className="flex items-center justify-center gap-1.5 rounded-lg border border-[#93C5FD] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer">
-                                        <ImagePlus className="h-3.5 w-3.5" />
-                                        <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Lengkapi Foto Berkas Fisik'}</span>
-                                        <input
-                                          type="file"
-                                          accept="image/*"
-                                          capture="environment"
-                                          onChange={(e) => {
-                                            setDraftLengkap(true)
-                                            handlePhotoUpload(e)
-                                          }}
-                                          className="hidden"
-                                        />
-                                      </label>
-                                      {draftFotoDataUrl && !draftTanpaFoto && (
-                                        <button
-                                          type="button"
-                                          disabled={isSavingScan}
-                                          onClick={handleSaveScanVerification}
-                                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] disabled:opacity-60 cursor-pointer"
-                                        >
-                                          {isSavingScan && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                                          Simpan Foto Susulan
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
+                                )
                               ) : previewItem.tahap === 'ditolak' ? (
                                 <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FDECEC] px-3 py-2 text-xs font-semibold text-[#D64545]">
                                   <XCircle className="h-4 w-4 shrink-0" />
