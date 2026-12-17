@@ -36,6 +36,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { DocumentQR } from '@/components/documents/qr-code'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
@@ -231,8 +232,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const [previewItem, setPreviewItem] = useState<TransferQueueItem | null>(null)
   const [openModalSections, setOpenModalSections] = useState<{
     detail: boolean
+    qr: boolean
     verifikasi: boolean
-  }>({ detail: true, verifikasi: false })
+  }>({ detail: true, qr: false, verifikasi: false })
   const lastScanKeyTimeRef = useRef<number>(0)
   const isManualTypingRef = useRef<boolean>(false)
   const [isVerifyingQr, setIsVerifyingQr] = useState(false)
@@ -713,6 +715,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       setDraftFotoFileName(existing?.fotoFileName)
       setOpenModalSections({
         detail: focusSection === 'detail',
+        qr: false,
         verifikasi: focusSection === 'verifikasi',
       })
     },
@@ -2473,7 +2476,39 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   )}
                 </div>
 
-                {/* Dropdown 2: Verifikasi Fisik */}
+                {/* Dropdown 2: Kode QR Dokumen */}
+                <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenModalSections((prev) => ({ ...prev, qr: !prev.qr }))
+                    }
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#334155]">
+                      Kode QR Dokumen
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-[#64748B] transition-transform ${
+                        openModalSections.qr ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openModalSections.qr && (
+                    <div className="px-3.5 pb-3.5 pt-2 border-t border-[#F1F5F9]">
+                      <DocumentQR
+                        kodeArsip={previewItem.dokumen.kode_arsip}
+                        judul={previewItem.dokumen.judul}
+                        nomorDokumen={previewItem.dokumen.nomor_dokumen || undefined}
+                        nomorPpl={previewItem.dokumen.nomor_ppl || undefined}
+                        size={132}
+                        showActions={true}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Dropdown 3: Verifikasi Fisik */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
                   <button
                     type="button"
