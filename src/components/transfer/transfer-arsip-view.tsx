@@ -31,9 +31,12 @@ import {
   PackageCheck,
   Filter,
   FileSpreadsheet,
+  ChevronDown,
+  ImagePlus,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { DocumentQR } from '@/components/documents/qr-code'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
@@ -58,6 +61,14 @@ function formatTglWaktu(iso: string | null | undefined): string {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+interface ScanVerificationRecord {
+  lengkap: boolean
+  tanpaFoto: boolean
+  alasanTanpaFoto: string
+  fotoDataUrl?: string
+  fotoFileName?: string
 }
 
 interface HardcopyDoc {
@@ -199,7 +210,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
   // Terima Dokumen (PIC Inaktif) — Scan, Filter & Konfirmasi
   const [scanInput, setScanInput] = useState('')
-  const [verifiedScans, setVerifiedScans] = useState<Set<string>>(new Set())
+  const [verifiedScans, setVerifiedScans] = useState<Record<string, ScanVerificationRecord>>({})
   const [terimaSearch, setTerimaSearch] = useState('')
   const [terimaKategoriFilter, setTerimaKategoriFilter] = useState('semua')
   const [terimaScanFilter, setTerimaScanFilter] = useState<'semua' | 'belum_scan' | 'ter_scan' | 'selesai'>('semua')
@@ -218,6 +229,18 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const [rejectItem, setRejectItem] = useState<TransferQueueItem | null>(null)
   const [alasanTolak, setAlasanTolak] = useState('')
   const [isRejecting, setIsRejecting] = useState(false)
+  const [previewItem, setPreviewItem] = useState<TransferQueueItem | null>(null)
+  const [openModalSections, setOpenModalSections] = useState<{
+    detail: boolean
+    qr: boolean
+    verifikasi: boolean
+  }>({ detail: true, qr: false, verifikasi: false })
+  const [draftLengkap, setDraftLengkap] = useState(false)
+  const [draftTanpaFoto, setDraftTanpaFoto] = useState(false)
+  const [draftAlasanTanpaFoto, setDraftAlasanTanpaFoto] = useState('')
+  const [draftFotoDataUrl, setDraftFotoDataUrl] = useState<string | undefined>(undefined)
+  const [draftFotoFileName, setDraftFotoFileName] = useState<string | undefined>(undefined)
+  const [scanMatchedKode, setScanMatchedKode] = useState<string | null>(null)
 
   // Feedback & Toast
   const [successBanner, setSuccessBanner] = useState<{
@@ -677,6 +700,77 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     }
   }
 
+  const openPreviewModal = useCallback(
+    (item: TransferQueueItem, focusSection: 'detail' | 'verifikasi' = 'detail', fromScan = false) => {
+      const existing = verifiedScans[item.dokumen.kode_arsip.toUpperCase()]
+      setPreviewItem(item)
+      setScanMatchedKode(fromScan || existing ? item.dokumen.kode_arsip.toUpperCase() : null)
+      setDraftLengkap(existing?.lengkap ?? false)
+      setDraftTanpaFoto(existing?.tanpaFoto ?? false)
+      setDraftAlasanTanpaFoto(existing?.alasanTanpaFoto ?? '')
+      setDraftFotoDataUrl(existing?.fotoDataUrl)
+      setDraftFotoFileName(existing?.fotoFileName)
+      setOpenModalSections({
+        detail: focusSection === 'detail',
+        qr: false,
+        verifikasi: focusSection === 'verifikasi',
+      })
+    },
+    [verifiedScans]
+  )
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      showToast('reject', 'Format Tidak Didukung', 'Pilih file foto/gambar (JPG, PNG, WEBP).')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setDraftFotoDataUrl(typeof reader.result === 'string' ? reader.result : undefined)
+      setDraftFotoFileName(file.name)
+      setDraftTanpaFoto(false)
+      setDraftAlasanTanpaFoto('')
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleSaveScanVerification = () => {
+    if (!previewItem) return
+    const kodeKey = previewItem.dokumen.kode_arsip.toUpperCase()
+    if (!draftLengkap) {
+      showToast('reject', 'Ceklis Kelengkapan Wajib', 'Centang konfirmasi kelengkapan berkas fisik terlebih dahulu.')
+      return
+    }
+    if (!draftFotoDataUrl && (!draftTanpaFoto || !draftAlasanTanpaFoto.trim())) {
+      showToast(
+        'reject',
+        'Bukti Fisik Wajib Diisi',
+        'Unggah foto berkas fisik atau centang "Lanjut tanpa foto" beserta alasannya.'
+      )
+      return
+    }
+    setVerifiedScans((prev) => ({
+      ...prev,
+      [kodeKey]: {
+        lengkap: draftLengkap,
+        tanpaFoto: draftTanpaFoto,
+        alasanTanpaFoto: draftTanpaFoto ? draftAlasanTanpaFoto.trim() : '',
+        fotoDataUrl: draftTanpaFoto ? undefined : draftFotoDataUrl,
+        fotoFileName: draftTanpaFoto ? undefined : draftFotoFileName,
+      },
+    }))
+    showToast(
+      'success',
+      `Verifikasi Scan Tersimpan: ${previewItem.dokumen.kode_arsip}`,
+      draftTanpaFoto
+        ? `Status menjadi Ter-scan (Tanpa Foto). Alasan: ${draftAlasanTanpaFoto.trim()}`
+        : 'Berkas fisik terverifikasi dengan foto. Klik "Terima Fisik" untuk menyelesaikan penerimaan.'
+    )
+    setPreviewItem(null)
+  }
+
   // Scanner QR / Input Manual untuk Terima Dokumen (PIC Inaktif)
   const handleProcessScan = useCallback(
     (rawCode: string) => {
@@ -688,16 +782,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
           it.dokumen.kode_arsip.toUpperCase() === code.toUpperCase()
       )
       if (match) {
-        setVerifiedScans((prev) => {
-          const next = new Set(prev)
-          next.add(match.dokumen.kode_arsip.toUpperCase())
-          return next
-        })
-        showToast(
-          'success',
-          `Scan Cocok: ${match.dokumen.kode_arsip}`,
-          `Berkas "${match.dokumen.judul}" (${match.nomor_ba}) terverifikasi. Klik "Terima Fisik" untuk menyelesaikan penerimaan.`
-        )
+        openPreviewModal(match, 'verifikasi', true)
         setScanInput('')
       } else {
         const waitingAtasan = queueItems.find(
@@ -755,7 +840,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        videoRef.current.play().catch(() => {})
+        videoRef.current.play().catch(() => { })
       }
 
       stopQrLoopRef.current = startQrDetectionLoop({
@@ -779,6 +864,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   // Konfirmasi Terima Fisik (PIC Inaktif)
   const handleConfirmTerima = async () => {
     if (!acceptItem) return
+    const scanRecord = verifiedScans[acceptItem.dokumen.kode_arsip.toUpperCase()]
     setIsAccepting(true)
     try {
       const res = await fetch(`/api/transfer-arsip/${acceptItem.id}/verifikasi`, {
@@ -792,6 +878,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
           lokasi_label: acceptLokasi?.lokasiString || '',
           boks_id: acceptBoks?.mode === 'boks_lama' ? acceptBoks.boksId || '' : '',
           mode_boks: acceptBoks?.mode || '',
+          tanpa_foto: scanRecord?.tanpaFoto ?? false,
+          alasan_tanpa_foto: scanRecord?.alasanTanpaFoto ?? '',
+          ada_foto_fisik: Boolean(scanRecord?.fotoDataUrl),
         }),
       })
       const data = await res.json()
@@ -881,11 +970,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-[60] flex items-start gap-3 rounded-xl border p-4 shadow-xl max-w-md ${
-            toast.type === 'success'
+          className={`fixed bottom-6 right-6 z-[60] flex items-start gap-3 rounded-xl border p-4 shadow-xl max-w-md ${toast.type === 'success'
               ? 'border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]'
               : 'border-[#FAD2CF] bg-[#FDECEC] text-[#D64545]'
-          }`}
+            }`}
         >
           {toast.type === 'success' ? (
             <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" />
@@ -1147,8 +1235,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
                             {/* PDF BA di sebelah Lihat (ikon PDF) */}
                             {batch.status !== 'menunggu_persetujuan' &&
-                            batch.status !== 'ditolak' &&
-                            batch.bukti_pdf_path ? (
+                              batch.status !== 'ditolak' &&
+                              batch.bukti_pdf_path ? (
                               <a
                                 href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
                                 target="_blank"
@@ -1297,11 +1385,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               <button
                 type="button"
                 onClick={isCameraActive ? stopCamera : startCamera}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer ${
-                  isCameraActive
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer ${isCameraActive
                     ? 'bg-[#D64545] text-white hover:bg-[#B91C1C]'
                     : 'bg-white border border-[#3BA4E8] text-[#1E86C8] hover:bg-[#EEF7FD]'
-                }`}
+                  }`}
               >
                 <Camera className="h-4 w-4" />
                 {isCameraActive ? 'Tutup Kamera' : 'Pindai Kamera QR'}
@@ -1346,14 +1433,14 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               {pendingReceiveBatches.map((batch) => {
                 const pendingItems = batch.items.filter((it) => it.tahap === 'siap_verifikasi_inaktif')
                 const scannedCount = pendingItems.filter((it) =>
-                  verifiedScans.has(it.dokumen.kode_arsip.toUpperCase())
+                  Boolean(verifiedScans[it.dokumen.kode_arsip.toUpperCase()])
                 ).length
                 const batchKategoriList = Array.from(
                   new Set(batch.items.map((it) => it.dokumen.kategori_nama).filter(Boolean))
                 ).sort()
 
                 const filteredBatchItems = batch.items.filter((it) => {
-                  const isScanned = verifiedScans.has(it.dokumen.kode_arsip.toUpperCase())
+                  const isScanned = Boolean(verifiedScans[it.dokumen.kode_arsip.toUpperCase()])
                   if (terimaKategoriFilter !== 'semua' && it.dokumen.kategori_nama !== terimaKategoriFilter) {
                     return false
                   }
@@ -1390,7 +1477,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             {batch.nomor_ba}
                           </span>
                           <span className="text-xs font-semibold text-[#1F2333]">
-                            {pendingItems.length} berkas menunggu terima
+                            {pendingItems.length} berkas menunggu Anda terima
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF5FD] border border-[#BCE1F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E86C8] whitespace-nowrap">
                             <Scan className="h-3 w-3 shrink-0" /> Ter-scan: {scannedCount} / {pendingItems.length}
@@ -1404,7 +1491,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           <span>Tgl: {formatTglSlash(batch.tanggal_pengajuan)}</span>
                           {batch.disetujui_atasan_oleh && (
                             <span className="text-[#137333] font-medium">
-                              Disetujui Atasan: {batch.disetujui_atasan_oleh}
+                              Disetujui Atasan Arsip Aktif
                             </span>
                           )}
                         </p>
@@ -1495,17 +1582,19 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             </tr>
                           ) : (
                             filteredBatchItems.map((item, idx) => {
-                              const isScanned = verifiedScans.has(item.dokumen.kode_arsip.toUpperCase())
+                              const scanRecord = verifiedScans[item.dokumen.kode_arsip.toUpperCase()]
+                              const isScanned = Boolean(scanRecord)
                               return (
                                 <tr
                                   key={item.id}
-                                  className={`transition-colors ${
-                                    item.tahap === 'diterima'
+                                  className={`transition-colors ${item.tahap === 'diterima'
                                       ? 'bg-[#F8FAFC] opacity-75'
                                       : isScanned
-                                        ? 'bg-[#F0FDF4]'
+                                        ? scanRecord.tanpaFoto
+                                          ? 'bg-[#FFFBEB]'
+                                          : 'bg-[#F0FDF4]'
                                         : 'hover:bg-[#F9FBFE]'
-                                  }`}
+                                    }`}
                                 >
                                   <td className="py-3 px-3 text-center font-mono text-[#64748B] font-semibold">
                                     {idx + 1}
@@ -1535,9 +1624,25 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                         <XCircle className="h-3 w-3 shrink-0" /> Ditolak
                                       </span>
                                     ) : isScanned ? (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#A7F3D0] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
-                                        <CheckCircle2 className="h-3 w-3 shrink-0" /> Ter-scan
-                                      </span>
+                                      scanRecord.tanpaFoto ? (
+                                        <div className="inline-flex flex-col items-center gap-0.5">
+                                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#FCD34D] px-2.5 py-0.5 font-semibold text-[#B45309] whitespace-nowrap">
+                                            <AlertTriangle className="h-3 w-3 shrink-0" /> Ter-scan • Tanpa Foto
+                                          </span>
+                                          {scanRecord.alasanTanpaFoto && (
+                                            <span
+                                              className="max-w-[170px] truncate text-[10px] text-[#92400E]"
+                                              title={scanRecord.alasanTanpaFoto}
+                                            >
+                                              {scanRecord.alasanTanpaFoto}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#A7F3D0] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
+                                          <CheckCircle2 className="h-3 w-3 shrink-0" /> Ter-scan • Ada Foto
+                                        </span>
+                                      )
                                     ) : (
                                       <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-medium text-[#64748B] whitespace-nowrap">
                                         <Lock className="h-3 w-3 shrink-0" /> Belum di-scan
@@ -1546,16 +1651,15 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                   </td>
                                   <td className="py-3 px-4 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center justify-end gap-1.5">
-                                      <Link
-                                        href={`/dokumen/${item.dokumen.id}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title="Lihat detail & berkas dokumen"
-                                        className="inline-flex items-center gap-1 rounded-md border border-[#DCE3EE] bg-white px-2.5 py-1 font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#1E86C8] whitespace-nowrap"
+                                      <button
+                                        type="button"
+                                        onClick={() => openPreviewModal(item, 'detail', false)}
+                                        title="Lihat detail, QR, & verifikasi fisik"
+                                        className="inline-flex items-center gap-1 rounded-md border border-[#DCE3EE] bg-white px-2.5 py-1 font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#1E86C8] cursor-pointer whitespace-nowrap"
                                       >
                                         <Eye className="h-3.5 w-3.5 text-[#3BA4E8] shrink-0" />
                                         <span>Lihat</span>
-                                      </Link>
+                                      </button>
                                       {item.tahap === 'siap_verifikasi_inaktif' && (
                                         <>
                                           <button
@@ -1577,11 +1681,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                                 ? 'Konfirmasi penerimaan fisik'
                                                 : 'Scan kode arsip berkas ini terlebih dahulu'
                                             }
-                                            className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${
-                                              isScanned
+                                            className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${isScanned
                                                 ? 'bg-[#2F9E5B] text-white hover:bg-[#238148] cursor-pointer'
                                                 : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
-                                            }`}
+                                              }`}
                                           >
                                             {isScanned ? (
                                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -1642,22 +1745,20 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   <button
                     type="button"
                     onClick={() => setDocTab('semua')}
-                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
-                      docTab === 'semua'
+                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${docTab === 'semua'
                         ? 'bg-white text-[#1F2333] shadow-xs'
                         : 'text-[#6B7185] hover:text-[#1F2333]'
-                    }`}
+                      }`}
                   >
                     Semua Hardcopy Aktif ({hardcopyDocs.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setDocTab('retensi')}
-                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${
-                      docTab === 'retensi'
+                    className={`rounded-md px-2.5 py-1 transition-all cursor-pointer ${docTab === 'retensi'
                         ? 'bg-white text-[#1F2333] shadow-xs'
                         : 'text-[#6B7185] hover:text-[#1F2333]'
-                    }`}
+                      }`}
                   >
                     Mendekati Retensi (&le; 90 Hari)
                   </button>
@@ -1733,13 +1834,12 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           onClick={() => {
                             if (!isPending) handleToggleSelect(doc.id)
                           }}
-                          className={`transition-colors ${
-                            isPending
+                          className={`transition-colors ${isPending
                               ? 'opacity-55 bg-gray-50 cursor-not-allowed'
                               : isChecked
                                 ? 'bg-[#EEF7FD]/60 cursor-pointer'
                                 : 'hover:bg-[#F7F8FC] cursor-pointer'
-                          }`}
+                            }`}
                         >
                           <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                             <input
@@ -2194,6 +2294,324 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         </div>
       )}
 
+      {/* Modal Pratinjau & Detail Dokumen (Tetap di halaman Terima Dokumen) */}
+      {previewItem && (
+        <div
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-black/45 backdrop-blur-xs p-4"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="w-full max-w-5xl h-[86vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 px-5 py-3.5 bg-[#F8FAFC] border-b border-[#ECEEF5]">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <KodeArsip kode={previewItem.dokumen.kode_arsip} className="text-xs" />
+                  <span className="rounded bg-[#EEF0F4] px-2 py-0.5 text-[11px] font-medium text-[#4B5163]">
+                    {previewItem.dokumen.kategori_nama}
+                  </span>
+                  <span className="text-[11px] text-[#64748B] font-medium">
+                    {previewItem.dokumen.jumlah_halaman || 1} lembar
+                  </span>
+                </div>
+                <h3 className="text-sm font-bold text-[#1F2333] truncate">
+                  {previewItem.dokumen.judul}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={`/api/dokumen/${previewItem.dokumen.id}/download`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE3EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#1E86C8] hover:bg-[#EEF7FD]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Unduh PDF
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(null)}
+                  className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-[#DCE3EE] bg-white text-[#64748B] hover:text-[#1F2333] cursor-pointer"
+                  aria-label="Tutup pratinjau"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+              <div className="lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-[#ECEEF5] bg-[#FCFDFF] p-3 overflow-y-auto space-y-2.5 text-xs">
+                {/* Dropdown 1: Detail Dokumen */}
+                <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenModalSections((prev) => ({ ...prev, detail: !prev.detail }))
+                    }
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#334155]">
+                      Detail Dokumen
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-[#64748B] transition-transform ${
+                        openModalSections.detail ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openModalSections.detail && (
+                    <div className="px-3.5 pb-3.5 pt-1 border-t border-[#F1F5F9] space-y-2.5">
+                      <div>
+                        <span className="text-[11px] text-[#64748B] block">No. Payment (PPL)</span>
+                        <span className="font-mono font-semibold text-[#1F2333]">
+                          {previewItem.dokumen.nomor_ppl || '-'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#64748B] block">Doc Voucher / No. Dokumen</span>
+                        <span className="font-mono font-semibold text-[#1F2333]">
+                          {previewItem.dokumen.nomor_dokumen || '-'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#64748B] block">Tanggal Dokumen</span>
+                        <span className="font-semibold text-[#1F2333]">
+                          {formatTglSlash(previewItem.dokumen.tanggal_dokumen)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#64748B] block">Batas Retensi Aktif</span>
+                        <span className="font-semibold text-[#1F2333]">
+                          {formatTglSlash(previewItem.dokumen.tanggal_kadaluarsa)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#64748B] block">Lokasi Asal</span>
+                        <span className="font-medium text-[#1F2333]">{previewItem.dari_lokasi}</span>
+                      </div>
+                      <div className="pt-2 border-t border-[#ECEEF5]">
+                        <span className="text-[11px] text-[#64748B] block">Nomor BA / BST</span>
+                        <span className="font-mono font-semibold text-[#1E86C8]">{previewItem.nomor_ba}</span>
+                      </div>
+                      <div>
+                        <span className="text-[11px] text-[#64748B] block">Penyerah (PIC Aktif)</span>
+                        <span className="font-semibold text-[#1F2333]">{previewItem.penyerah.nama_lengkap}</span>
+                      </div>
+                      {previewItem.disetujui_atasan_oleh && (
+                        <div>
+                          <span className="text-[11px] text-[#64748B] block">Disetujui Oleh</span>
+                          <span className="font-semibold text-[#137333]">
+                            Atasan Arsip Aktif
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dropdown 2: Kode QR Dokumen */}
+                <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenModalSections((prev) => ({ ...prev, qr: !prev.qr }))
+                    }
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#334155]">
+                      Kode QR Dokumen
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-[#64748B] transition-transform ${
+                        openModalSections.qr ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openModalSections.qr && (
+                    <div className="px-3.5 pb-3.5 pt-2 border-t border-[#F1F5F9]">
+                      <DocumentQR
+                        kodeArsip={previewItem.dokumen.kode_arsip}
+                        judul={previewItem.dokumen.judul}
+                        nomorDokumen={previewItem.dokumen.nomor_dokumen || undefined}
+                        nomorPpl={previewItem.dokumen.nomor_ppl || undefined}
+                        size={132}
+                        showActions={true}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Dropdown 3: Verifikasi Fisik */}
+                <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenModalSections((prev) => ({ ...prev, verifikasi: !prev.verifikasi }))
+                    }
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#334155]">
+                        Verifikasi Fisik
+                      </span>
+                      {verifiedScans[previewItem.dokumen.kode_arsip.toUpperCase()] && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            verifiedScans[previewItem.dokumen.kode_arsip.toUpperCase()].tanpaFoto
+                              ? 'bg-[#FEF3C7] text-[#B45309]'
+                              : 'bg-[#E6F4EA] text-[#137333]'
+                          }`}
+                        >
+                          {verifiedScans[previewItem.dokumen.kode_arsip.toUpperCase()].tanpaFoto
+                            ? 'Tanpa Foto'
+                            : 'Terverifikasi'}
+                        </span>
+                      )}
+                    </div>
+                    <ChevronDown
+                      className={`h-4 w-4 text-[#64748B] transition-transform ${
+                        openModalSections.verifikasi ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {openModalSections.verifikasi && (
+                    <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F1F5F9] space-y-3">
+                      {!scanMatchedKode && previewItem.tahap === 'siap_verifikasi_inaktif' ? (
+                        <div className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-3 text-[11px] text-[#64748B] space-y-1.5">
+                          <p className="font-semibold text-[#334155]">Wajib Scan QR Terlebih Dahulu</p>
+                          <p>
+                            Scan atau masukkan Kode Arsip pada kotak <strong>Verifikasi Scan</strong> di halaman Terima Dokumen untuk membuka form verifikasi fisik berkas ini.
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          <label className="flex items-start gap-2 rounded-lg border border-[#DCE3EE] bg-[#F8FAFC] p-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={draftLengkap}
+                              onChange={(e) => setDraftLengkap(e.target.checked)}
+                              className="mt-0.5 h-3.5 w-3.5 accent-[#137333] cursor-pointer"
+                            />
+                            <span className="text-[11px] font-medium text-[#1F2333] leading-snug">
+                              Berkas fisik lengkap ({previewItem.dokumen.jumlah_halaman || 1} lembar) &amp; sesuai isi PDF
+                            </span>
+                          </label>
+
+                          <div className="space-y-2">
+                            <span className="text-[11px] font-semibold text-[#334155] block">
+                              Foto Bukti Berkas Fisik
+                            </span>
+                            {!draftTanpaFoto && (
+                              <div className="space-y-2">
+                                <label className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
+                                  <ImagePlus className="h-3.5 w-3.5" />
+                                  <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Ambil / Unggah Foto Fisik'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    onChange={handlePhotoUpload}
+                                    className="hidden"
+                                  />
+                                </label>
+                                {draftFotoDataUrl && (
+                                  <div className="relative rounded-lg border border-[#DCE3EE] overflow-hidden bg-white">
+                                    <img
+                                      src={draftFotoDataUrl}
+                                      alt="Bukti foto berkas fisik"
+                                      className="w-full h-28 object-cover"
+                                    />
+                                    <div className="flex items-center justify-between px-2 py-1 bg-[#F8FAFC] border-t border-[#ECEEF5] text-[10px] text-[#475569]">
+                                      <span className="truncate">{draftFotoFileName || 'Foto berkas fisik'}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDraftFotoDataUrl(undefined)
+                                          setDraftFotoFileName(undefined)
+                                        }}
+                                        className="text-[#D64545] font-semibold hover:underline cursor-pointer"
+                                      >
+                                        Hapus
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            <label className="flex items-center gap-2 text-[11px] text-[#92400E] font-medium cursor-pointer pt-1">
+                              <input
+                                type="checkbox"
+                                checked={draftTanpaFoto}
+                                onChange={(e) => {
+                                  const checked = e.target.checked
+                                  setDraftTanpaFoto(checked)
+                                  if (checked) {
+                                    setDraftFotoDataUrl(undefined)
+                                    setDraftFotoFileName(undefined)
+                                  }
+                                }}
+                                className="h-3.5 w-3.5 accent-[#D97706] cursor-pointer"
+                              />
+                              <span>Lanjut tanpa foto fisik</span>
+                            </label>
+
+                            {draftTanpaFoto && (
+                              <div className="rounded-lg border border-[#FCD34D] bg-[#FFFBEB] p-2.5 space-y-2">
+                                <span className="text-[11px] font-semibold text-[#92400E] block">
+                                  Alasan Tanpa Foto (Wajib)
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  {['Kamera bermasalah', 'Berkas tersegel', 'Kendala perangkat'].map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => setDraftAlasanTanpaFoto(preset)}
+                                      className="rounded-full border border-[#F59E0B]/40 bg-white px-2 py-0.5 text-[10px] font-medium text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
+                                    >
+                                      {preset}
+                                    </button>
+                                  ))}
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  value={draftAlasanTanpaFoto}
+                                  onChange={(e) => setDraftAlasanTanpaFoto(e.target.value)}
+                                  placeholder="Tuliskan alasan tidak menyertakan foto fisik..."
+                                  className="w-full rounded-md border border-[#FCD34D] bg-white p-2 text-[11px] text-[#1F2333] focus:outline-none focus:border-[#D97706]"
+                                />
+                                <p className="text-[10px] text-[#92400E] leading-snug">
+                                  Jika fisik berkas tidak ada/hilang, tutup modal ini lalu klik tombol <strong>Tolak</strong> pada tabel.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleSaveScanVerification}
+                            className="w-full rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] cursor-pointer"
+                          >
+                            Simpan Verifikasi Scan
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-[360px] bg-[#F1F5F9] p-3">
+                <iframe
+                  src={`/api/dokumen/${previewItem.dokumen.id}/download?preview=true`}
+                  title={`Pratinjau ${previewItem.dokumen.judul}`}
+                  className="w-full h-full rounded-lg border border-[#DCE3EE] bg-white"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* POPOVER FILTER HEADER TABEL */}
       {openHeaderFilter && filterPopoverPos && (
         <div
@@ -2210,9 +2628,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   setBaSortOrder('terbaru')
                   setOpenHeaderFilter(null)
                 }}
-                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
-                  baSortOrder === 'terbaru' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
-                }`}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${baSortOrder === 'terbaru' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                  }`}
               >
                 Terbaru
               </button>
@@ -2222,9 +2639,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   setBaSortOrder('terlama')
                   setOpenHeaderFilter(null)
                 }}
-                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
-                  baSortOrder === 'terlama' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
-                }`}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${baSortOrder === 'terlama' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                  }`}
               >
                 Terlama
               </button>
@@ -2240,9 +2656,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   setBaPenyerahFilter('semua')
                   setOpenHeaderFilter(null)
                 }}
-                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
-                  baPenyerahFilter === 'semua' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
-                }`}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${baPenyerahFilter === 'semua' ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                  }`}
               >
                 Semua Penyerah
               </button>
@@ -2254,9 +2669,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     setBaPenyerahFilter(nama)
                     setOpenHeaderFilter(null)
                   }}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer truncate ${
-                    baPenyerahFilter === nama ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
-                  }`}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer truncate ${baPenyerahFilter === nama ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                    }`}
                 >
                   {nama}
                 </button>
@@ -2283,9 +2697,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     setBaStatusFilter(opt.key)
                     setOpenHeaderFilter(null)
                   }}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${
-                    baStatusFilter === opt.key ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
-                  }`}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-md cursor-pointer ${baStatusFilter === opt.key ? 'bg-[#E0F2FE] font-semibold text-[#0369A1]' : 'hover:bg-[#F8FAFC]'
+                    }`}
                 >
                   {opt.label}
                 </button>

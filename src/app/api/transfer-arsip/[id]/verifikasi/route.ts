@@ -61,6 +61,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const boksIdInput = typeof body.boks_id === 'string' ? body.boks_id.trim() : ''
     const modeBoksInput = typeof body.mode_boks === 'string' ? body.mode_boks.trim().toLowerCase() : ''
     const lokasiLabelInput = typeof body.lokasi_label === 'string' ? body.lokasi_label.trim() : ''
+    const tanpaFoto = Boolean(body.tanpa_foto)
+    const alasanTanpaFoto = typeof body.alasan_tanpa_foto === 'string' ? body.alasan_tanpa_foto.trim() : ''
+    const adaFotoFisik = Boolean(body.ada_foto_fisik)
 
     if (!aksi || (aksi !== 'terima' && aksi !== 'tolak')) {
       return NextResponse.json({ error: "Aksi tidak valid. Pilih 'terima' atau 'tolak'." }, { status: 400 })
@@ -303,6 +306,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       ? detailAlokasiInaktif.map((d) => `BOX-${d.boks.nomor_boks}`).join(', ')
       : 'Box Inaktif'
 
+    const catatanBuktiFisik = adaFotoFisik
+      ? 'Verifikasi fisik lengkap dengan foto.'
+      : tanpaFoto
+        ? `Verifikasi fisik tanpa foto (Alasan: ${alasanTanpaFoto || '-'}).`
+        : 'Verifikasi fisik terkonfirmasi.'
+
     // 4. Update status serah terima menjadi 'Diterima' & simpan lokasi + boks inaktif final
     await admin
       .from('serah_terima')
@@ -310,6 +319,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         status_serah: 'Diterima',
         tanggal_terima: nowISO,
         ke_lokasi: `${lokasiInaktifStr}${detailAlokasiInaktif.length > 0 ? ` (${boksLabel})` : ''}`,
+        keterangan: `${st.keterangan || ''} | ${catatanBuktiFisik}`,
       })
       .eq('id', st.id)
 
@@ -318,7 +328,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       dokumen_id: doc.id,
       user_id: user.id,
       aksi: 'pindah_inaktif',
-      keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr} (${boksLabel}).`,
+      keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. ${catatanBuktiFisik} Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr} (${boksLabel}).`,
     })
 
     // 6. Notifikasi ke pemilik dokumen, penyerah (PIC Aktif), dan PIC Inaktif
