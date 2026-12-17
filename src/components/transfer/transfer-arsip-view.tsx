@@ -2497,9 +2497,14 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           </label>
 
                           <div className="space-y-2">
-                            <span className="text-[11px] font-semibold text-[#334155] block">
-                              Foto Bukti Berkas Fisik
-                            </span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#334155]">
+                                Foto Bukti Berkas Fisik
+                              </span>
+                              <span className="rounded-full bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 text-[10px] font-semibold text-[#DC2626]">
+                                Wajib
+                              </span>
+                            </div>
                             {!draftTanpaFoto && (
                               <div className="space-y-2">
                                 <label className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
@@ -2556,31 +2561,19 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             </label>
 
                             {draftTanpaFoto && (
-                              <div className="rounded-lg border border-[#FCD34D] bg-[#FFFBEB] p-2.5 space-y-2">
-                                <span className="text-[11px] font-semibold text-[#92400E] block">
-                                  Alasan Tanpa Foto (Wajib)
+                              <div className="rounded-lg border border-[#DCE3EE] bg-white p-2.5 space-y-2">
+                                <span className="text-[11px] font-semibold text-[#334155] block">
+                                  Alasan Tanpa Foto
                                 </span>
-                                <div className="flex flex-wrap gap-1">
-                                  {['Kamera bermasalah', 'Berkas tersegel', 'Kendala perangkat'].map((preset) => (
-                                    <button
-                                      key={preset}
-                                      type="button"
-                                      onClick={() => setDraftAlasanTanpaFoto(preset)}
-                                      className="rounded-full border border-[#F59E0B]/40 bg-white px-2 py-0.5 text-[10px] font-medium text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
-                                    >
-                                      {preset}
-                                    </button>
-                                  ))}
-                                </div>
                                 <textarea
                                   rows={2}
                                   value={draftAlasanTanpaFoto}
                                   onChange={(e) => setDraftAlasanTanpaFoto(e.target.value)}
                                   placeholder="Tuliskan alasan tidak menyertakan foto fisik..."
-                                  className="w-full rounded-md border border-[#FCD34D] bg-white p-2 text-[11px] text-[#1F2333] focus:outline-none focus:border-[#D97706]"
+                                  className="w-full rounded-md border border-[#DCE3EE] bg-white p-2 text-[11px] text-[#1F2333] focus:outline-none focus:border-[#3BA4E8]"
                                 />
-                                <p className="text-[10px] text-[#92400E] leading-snug">
-                                  Jika fisik berkas tidak ada/hilang, tutup modal ini lalu klik tombol <strong>Tolak</strong> pada tabel.
+                                <p className="text-[10px] text-[#64748B] leading-snug">
+                                  Catatan: Jika dokumen fisik tidak ada/hilang, bisa klik <strong>Tolak</strong> / bisa <strong>Simpan</strong>.
                                 </p>
                               </div>
                             )}
