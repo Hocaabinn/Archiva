@@ -5,7 +5,30 @@ import { createAdminClient } from '@/lib/supabase/admin'
 export const dynamic = 'force-dynamic'
 
 function parseKeteranganTransfer(ket: string | null | undefined) {
-  const parts = (ket || '').split('|').map((s) => s.trim())
+  const rawParts = (ket || '').split('|').map((s) => s.trim())
+  const scanToken = rawParts.find((p) => p.startsWith('SCAN_VERIFIED:'))
+  let scanVerifikasi: {
+    lengkap: boolean
+    tanpaFoto: boolean
+    alasanTanpaFoto: string
+    adaFoto: boolean
+  } | null = null
+
+  if (scanToken) {
+    try {
+      const parsedJson = JSON.parse(scanToken.slice('SCAN_VERIFIED:'.length))
+      scanVerifikasi = {
+        lengkap: Boolean(parsedJson.lengkap),
+        tanpaFoto: Boolean(parsedJson.tanpaFoto),
+        alasanTanpaFoto: String(parsedJson.alasanTanpaFoto || ''),
+        adaFoto: Boolean(parsedJson.adaFoto),
+      }
+    } catch {
+      scanVerifikasi = null
+    }
+  }
+
+  const parts = rawParts.filter((p) => !p.startsWith('SCAN_VERIFIED:'))
   const nomorBa = parts[1] || 'BAST-TRANSFER'
   let tahapAtasan: 'menunggu_atasan' | 'disetujui_atasan' | 'ditolak_atasan' = 'disetujui_atasan'
   let disetujuiAtasanOleh: string | null = null
@@ -28,7 +51,7 @@ function parseKeteranganTransfer(ket: string | null | undefined) {
     catatan = parts.slice(2).join(' | ')
   }
 
-  return { nomorBa, tahapAtasan, disetujuiAtasanOleh, catatan }
+  return { nomorBa, tahapAtasan, disetujuiAtasanOleh, catatan, scanVerifikasi }
 }
 
 /**
@@ -79,6 +102,7 @@ export async function GET(request: NextRequest) {
           tahap,
           disetujui_atasan_oleh: parsed.disetujuiAtasanOleh,
           catatan: parsed.catatan,
+          scan_verifikasi: parsed.scanVerifikasi,
           // PDF BA hanya tersedia untuk diunduh setelah disetujui Atasan
           bukti_pdf_path: tahap === 'menunggu_atasan' ? null : (st.bukti_pdf_path || null),
           dari_lokasi: st.dari_lokasi || st.dokumen?.lokasi_saat_ini || '-',

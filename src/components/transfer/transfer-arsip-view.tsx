@@ -94,6 +94,12 @@ interface TransferQueueItem {
   tahap: 'menunggu_atasan' | 'siap_verifikasi_inaktif' | 'diterima' | 'ditolak'
   disetujui_atasan_oleh: string | null
   catatan: string
+  scan_verifikasi?: {
+    lengkap: boolean
+    tanpaFoto: boolean
+    alasanTanpaFoto: string
+    adaFoto: boolean
+  } | null
   bukti_pdf_path: string | null
   dari_lokasi: string
   ke_lokasi: string
@@ -302,6 +308,22 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       }
       const loadedQueue: TransferQueueItem[] = antreanJson.antrean || antreanJson.data || []
       setQueueItems(loadedQueue)
+      setVerifiedScans((prev) => {
+        const next: Record<string, ScanVerificationRecord> = { ...prev }
+        for (const item of loadedQueue) {
+          if (item.scan_verifikasi?.lengkap) {
+            const key = item.dokumen.kode_arsip.toUpperCase()
+            next[key] = {
+              lengkap: item.scan_verifikasi.lengkap,
+              tanpaFoto: item.scan_verifikasi.tanpaFoto,
+              alasanTanpaFoto: item.scan_verifikasi.alasanTanpaFoto,
+              fotoDataUrl: prev[key]?.fotoDataUrl,
+              fotoFileName: prev[key]?.fotoFileName,
+            }
+          }
+        }
+        return next
+      })
 
       // 2. Ambil daftar dokumen Aktif berstatus HARDCOPY (disetujui_oleh NOT NULL)
       if (role === 'pic_aktif' || role === 'superadmin') {
@@ -379,6 +401,60 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   useEffect(() => {
     fetchAllData()
   }, [fetchAllData])
+
+  // Sinkronisasi realtime antar perangkat (mis. scan di HP langsung update di Laptop)
+  useEffect(() => {
+    const supabase = createClient()
+    const syncQueueOnly = async () => {
+      try {
+        const res = await fetch('/api/transfer-arsip/antrean')
+        if (!res.ok) return
+        const json = await res.json()
+        const loadedQueue: TransferQueueItem[] = json.antrean || json.data || []
+        setQueueItems(loadedQueue)
+        setVerifiedScans((prev) => {
+          const next: Record<string, ScanVerificationRecord> = { ...prev }
+          for (const item of loadedQueue) {
+            if (item.scan_verifikasi?.lengkap) {
+              const key = item.dokumen.kode_arsip.toUpperCase()
+              next[key] = {
+                lengkap: item.scan_verifikasi.lengkap,
+                tanpaFoto: item.scan_verifikasi.tanpaFoto,
+                alasanTanpaFoto: item.scan_verifikasi.alasanTanpaFoto,
+                fotoDataUrl: prev[key]?.fotoDataUrl,
+                fotoFileName: prev[key]?.fotoFileName,
+              }
+            }
+          }
+          return next
+        })
+      } catch {
+        // Abaikan error polling latar belakang
+      }
+    }
+
+    const channel = supabase
+      .channel('transfer-serah-terima-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'serah_terima' },
+        () => {
+          void syncQueueOnly()
+        }
+      )
+      .subscribe()
+
+    const intervalId = setInterval(() => {
+      if (mode === 'terima') {
+        void syncQueueOnly()
+      }
+    }, 5000)
+
+    return () => {
+      clearInterval(intervalId)
+      supabase.removeChannel(channel)
+    }
+  }, [mode])
 
   // Kelompokkan seluruh item menjadi Daftar Berita Acara (per Nomor BA)
   const allBatches = useMemo<TransferBatch[]>(() => {
@@ -739,7 +815,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     reader.readAsDataURL(file)
   }
 
-  const handleSaveScanVerification = () => {
+  const [isSavingScan, setIsSavingScan] = useState(false)
+
+  const handleSaveScanVerification = async () => {
     if (!previewItem) return
     const kodeKey = previewItem.dokumen.kode_arsip.toUpperCase()
     if (!draftLengkap) {
@@ -754,24 +832,51 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       )
       return
     }
-    setVerifiedScans((prev) => ({
-      ...prev,
-      [kodeKey]: {
-        lengkap: draftLengkap,
-        tanpaFoto: draftTanpaFoto,
-        alasanTanpaFoto: draftTanpaFoto ? draftAlasanTanpaFoto.trim() : '',
-        fotoDataUrl: draftTanpaFoto ? undefined : draftFotoDataUrl,
-        fotoFileName: draftTanpaFoto ? undefined : draftFotoFileName,
-      },
-    }))
-    showToast(
-      'success',
-      `Verifikasi Scan Tersimpan: ${previewItem.dokumen.kode_arsip}`,
-      draftTanpaFoto
-        ? `Status menjadi Ter-scan (Tanpa Foto). Alasan: ${draftAlasanTanpaFoto.trim()}`
-        : 'Berkas fisik terverifikasi dengan foto. Klik "Terima Fisik" untuk menyelesaikan penerimaan.'
-    )
-    setPreviewItem(null)
+
+    setIsSavingScan(true)
+    try {
+      const res = await fetch(`/api/transfer-arsip/${previewItem.id}/scan-verifikasi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lengkap: draftLengkap,
+          tanpaFoto: draftTanpaFoto,
+          alasanTanpaFoto: draftTanpaFoto ? draftAlasanTanpaFoto.trim() : '',
+          adaFoto: Boolean(draftFotoDataUrl),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menyimpan verifikasi scan.')
+      }
+
+      setVerifiedScans((prev) => ({
+        ...prev,
+        [kodeKey]: {
+          lengkap: draftLengkap,
+          tanpaFoto: draftTanpaFoto,
+          alasanTanpaFoto: draftTanpaFoto ? draftAlasanTanpaFoto.trim() : '',
+          fotoDataUrl: draftTanpaFoto ? undefined : draftFotoDataUrl,
+          fotoFileName: draftTanpaFoto ? undefined : draftFotoFileName,
+        },
+      }))
+      showToast(
+        'success',
+        `Verifikasi Scan Tersimpan: ${previewItem.dokumen.kode_arsip}`,
+        draftTanpaFoto
+          ? `Status menjadi Ter-scan (Tanpa Foto). Alasan: ${draftAlasanTanpaFoto.trim()}`
+          : 'Berkas fisik terverifikasi dengan foto. Klik "Terima Fisik" untuk menyelesaikan penerimaan.'
+      )
+      setPreviewItem(null)
+    } catch (err: unknown) {
+      showToast(
+        'reject',
+        'Gagal Menyimpan Verifikasi',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan ke server.'
+      )
+    } finally {
+      setIsSavingScan(false)
+    }
   }
 
   // Scanner QR / Alat Scanner USB untuk Terima Dokumen (PIC Inaktif)
@@ -2649,9 +2754,11 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
                           <button
                             type="button"
+                            disabled={isSavingScan}
                             onClick={handleSaveScanVerification}
-                            className="w-full rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] cursor-pointer"
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] disabled:opacity-60 cursor-pointer"
                           >
+                            {isSavingScan && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                             Simpan Verifikasi Scan
                           </button>
                         </>
