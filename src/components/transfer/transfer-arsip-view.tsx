@@ -269,6 +269,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const canCreateTransfer = isPicAktif || isSuperadmin
   const canApproveAtasan = isAtasanAktif || isSuperadmin
   const canReceiveTransfer = isPicInaktif || isAtasanInaktif || isSuperadmin
+  const canOperateTerima = isPicInaktif || isSuperadmin
 
   const fetchAllData = useCallback(async () => {
     try {
@@ -934,7 +935,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
   // Dukungan Alat Scanner QR USB (membaca input kilat dari scanner fisik saat tidak mengetik di input)
   useEffect(() => {
-    if (activeTab !== 'terima' || !canReceiveTransfer) return
+    if (activeTab !== 'terima' || !canOperateTerima) return
     let buffer = ''
     let lastTime = 0
 
@@ -967,7 +968,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeTab, canReceiveTransfer, handleProcessScan])
+  }, [activeTab, canOperateTerima, handleProcessScan])
 
   const stopCamera = () => {
     stopQrLoopRef.current?.()
@@ -1481,91 +1482,109 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       {/* ===================================================================== */}
       {activeTab === 'terima' && canReceiveTransfer && (
         <div className="space-y-4">
-          {/* Panduan Step-by-Step Penerimaan Fisik untuk PIC Inaktif */}
-          <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/80 p-4 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#0369A1]">
-              <ShieldCheck className="h-4 w-4 text-[#0284C7] shrink-0" />
-              <span>Cara Terima Dokumen (3 Langkah Mudah)</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-[#334155]">
-              <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-white">
-                  1
-                </span>
-                <p className="leading-relaxed">
-                  Klik <strong>Pindai Kamera QR</strong> atau arahkan <strong>Alat Scanner QR</strong> ke stiker fisik dokumen untuk verifikasi.
-                </p>
-              </div>
-              <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-white">
-                  2
-                </span>
-                <p className="leading-relaxed">
-                  Setelah status berubah jadi <strong>Ter-scan</strong>, klik tombol hijau <strong>Terima Fisik</strong> pada baris dokumen.
-                </p>
-              </div>
-              <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-white">
-                  3
-                </span>
-                <p className="leading-relaxed">
-                  Pilih <strong>Rak Inaktif &amp; Rekomendasi Boks</strong>, lalu konfirmasi <strong>Terima &amp; Pindahkan ke Inaktif</strong>.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Info Scan QR & Tombol Kamera */}
-          <div className="bg-white rounded-xl border border-[#ECEEF5] p-4 shadow-xs space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5 text-xs text-[#475569]">
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1E86C8]">
-                  <Scan className="h-4 w-4" />
+          {canOperateTerima ? (
+            <>
+              {/* Panduan Step-by-Step Penerimaan Fisik untuk PIC Inaktif */}
+              <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/80 p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0369A1]">
+                  <ShieldCheck className="h-4 w-4 text-[#0284C7] shrink-0" />
+                  <span>Cara Terima Dokumen (3 Langkah Mudah)</span>
                 </div>
-                <div className="space-y-0.5">
-                  <p className="font-semibold text-[#1F2333]">
-                    Verifikasi Berlaku Hanya via Scan QR Fisik
-                  </p>
-                  <p className="text-[11px] text-[#64748B]">
-                    Pindai stiker QR pada berkas fisik menggunakan <strong>Kamera QR</strong> atau <strong>Alat Scanner USB</strong>. Ketik manual &amp; tempel kode dinonaktifkan.
-                  </p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-[#334155]">
+                  <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-white">
+                      1
+                    </span>
+                    <p className="leading-relaxed">
+                      Klik <strong>Pindai Kamera QR</strong> atau arahkan <strong>Alat Scanner QR</strong> ke stiker fisik dokumen untuk verifikasi.
+                    </p>
+                  </div>
+                  <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-white">
+                      2
+                    </span>
+                    <p className="leading-relaxed">
+                      Setelah status berubah jadi <strong>Ter-scan</strong>, klik tombol hijau <strong>Terima Fisik</strong> pada baris dokumen.
+                    </p>
+                  </div>
+                  <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0284C7] text-[10px] font-bold text-white">
+                      3
+                    </span>
+                    <p className="leading-relaxed">
+                      Pilih <strong>Rak Inaktif &amp; Rekomendasi Boks</strong>, lalu konfirmasi <strong>Terima &amp; Pindahkan ke Inaktif</strong>.
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={isCameraActive ? stopCamera : startCamera}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer shrink-0 ${isCameraActive
-                    ? 'bg-[#D64545] text-white hover:bg-[#B91C1C]'
-                    : 'bg-white border border-[#3BA4E8] text-[#1E86C8] hover:bg-[#EEF7FD]'
-                  }`}
-              >
-                <Camera className="h-4 w-4" />
-                {isCameraActive ? 'Tutup Kamera' : 'Pindai Kamera QR'}
-              </button>
-            </div>
+              {/* Info Scan QR & Tombol Kamera */}
+              <div className="bg-white rounded-xl border border-[#ECEEF5] p-4 shadow-xs space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 text-xs text-[#475569]">
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1E86C8]">
+                      <Scan className="h-4 w-4" />
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-[#1F2333]">
+                        Verifikasi Berlaku Hanya via Scan QR Fisik
+                      </p>
+                      <p className="text-[11px] text-[#64748B]">
+                        Pindai stiker QR pada berkas fisik menggunakan <strong>Kamera QR</strong> atau <strong>Alat Scanner USB</strong>. Ketik manual &amp; tempel kode dinonaktifkan.
+                      </p>
+                    </div>
+                  </div>
 
-            {isCameraActive && (
-              <div className="rounded-xl border border-[#3BA4E8] bg-black p-4 text-white space-y-2">
-                <div className="flex items-center justify-between text-xs text-white/80">
-                  <span>Arahkan kamera ke label QR / Barcode pada fisik berkas yang diserahterimakan</span>
-                  <button type="button" onClick={stopCamera} className="text-white/70 hover:text-white">
-                    Tutup
+                  <button
+                    type="button"
+                    onClick={isCameraActive ? stopCamera : startCamera}
+                    className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer shrink-0 ${isCameraActive
+                        ? 'bg-[#D64545] text-white hover:bg-[#B91C1C]'
+                        : 'bg-white border border-[#3BA4E8] text-[#1E86C8] hover:bg-[#EEF7FD]'
+                      }`}
+                  >
+                    <Camera className="h-4 w-4" />
+                    {isCameraActive ? 'Tutup Kamera' : 'Pindai Kamera QR'}
                   </button>
                 </div>
-                <div className="relative aspect-video max-h-64 w-full overflow-hidden rounded-lg bg-neutral-900 flex items-center justify-center">
-                  <video ref={videoRef} className="h-full w-full object-cover" autoPlay playsInline muted />
-                  <div className="absolute inset-0 border-2 border-dashed border-[#3BA4E8]/60 pointer-events-none rounded-lg m-6" />
-                </div>
-              </div>
-            )}
 
-            {cameraError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                {cameraError}
+                {isCameraActive && (
+                  <div className="rounded-xl border border-[#3BA4E8] bg-black p-4 text-white space-y-2">
+                    <div className="flex items-center justify-between text-xs text-white/80">
+                      <span>Arahkan kamera ke label QR / Barcode pada fisik berkas yang diserahterimakan</span>
+                      <button type="button" onClick={stopCamera} className="text-white/70 hover:text-white">
+                        Tutup
+                      </button>
+                    </div>
+                    <div className="relative aspect-video max-h-64 w-full overflow-hidden rounded-lg bg-neutral-900 flex items-center justify-center">
+                      <video ref={videoRef} className="h-full w-full object-cover" autoPlay playsInline muted />
+                      <div className="absolute inset-0 border-2 border-dashed border-[#3BA4E8]/60 pointer-events-none rounded-lg m-6" />
+                    </div>
+                  </div>
+                )}
+
+                {cameraError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {cameraError}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          ) : (
+            <div className="rounded-xl border border-[#DCE3EE] bg-[#F8FAFC] p-4 flex items-start gap-3 text-xs">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1E86C8]">
+                <Eye className="h-4 w-4" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-semibold text-[#1F2333]">
+                  Mode Pantau — Atasan Arsip Inaktif
+                </p>
+                <p className="text-[11px] text-[#64748B]">
+                  Anda dapat memantau daftar Berita Acara, progres verifikasi scan, detail dokumen, dan mengunduh BA (PDF). Proses scan QR, penerimaan fisik, dan penolakan dilakukan oleh <strong>PIC Arsip Inaktif</strong>.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Daftar BA Menunggu Penerima */}
           {pendingReceiveBatches.length === 0 ? (
@@ -1810,7 +1829,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                         <Eye className="h-3.5 w-3.5 text-[#3BA4E8] shrink-0" />
                                         <span>Lihat</span>
                                       </button>
-                                      {item.tahap === 'siap_verifikasi_inaktif' && (
+                                      {item.tahap === 'siap_verifikasi_inaktif' && canOperateTerima && (
                                         <>
                                           <button
                                             type="button"
@@ -2624,14 +2643,26 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     />
                   </button>
                   {openModalSections.verifikasi && (() => {
-                    const isVerificationLocked = previewItem.tahap !== 'siap_verifikasi_inaktif'
+                    const isVerificationLocked =
+                      previewItem.tahap !== 'siap_verifikasi_inaktif' || !canOperateTerima
                     return (
                       <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F1F5F9] space-y-3">
                         {!scanMatchedKode && previewItem.tahap === 'siap_verifikasi_inaktif' ? (
                           <div className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-3 text-[11px] text-[#64748B] space-y-1.5">
-                            <p className="font-semibold text-[#334155]">Wajib Scan QR Terlebih Dahulu</p>
+                            <p className="font-semibold text-[#334155]">
+                              {canOperateTerima
+                                ? 'Wajib Scan QR Terlebih Dahulu'
+                                : 'Menunggu Verifikasi PIC Arsip Inaktif'}
+                            </p>
                             <p>
-                              Pindai stiker QR fisik menggunakan <strong>Kamera QR</strong> atau <strong>Alat Scanner USB</strong> di halaman Terima Dokumen untuk membuka form verifikasi fisik berkas ini.
+                              {canOperateTerima ? (
+                                <>
+                                  Pindai stiker QR fisik menggunakan <strong>Kamera QR</strong> atau{' '}
+                                  <strong>Alat Scanner USB</strong> di halaman Terima Dokumen untuk membuka form verifikasi fisik berkas ini.
+                                </>
+                              ) : (
+                                'Berkas ini belum dipindai dan diverifikasi oleh PIC Arsip Inaktif.'
+                              )}
                             </p>
                           </div>
                         ) : (
@@ -2761,10 +2792,15 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                                   <span>Sudah Diterima &amp; Terverifikasi</span>
                                 </div>
-                              ) : (
+                              ) : previewItem.tahap === 'ditolak' ? (
                                 <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FDECEC] px-3 py-2 text-xs font-semibold text-[#D64545]">
                                   <XCircle className="h-4 w-4 shrink-0" />
                                   <span>Berkas Ditolak</span>
+                                </div>
+                              ) : (
+                                <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs font-semibold text-[#0369A1]">
+                                  <Scan className="h-4 w-4 shrink-0" />
+                                  <span>Ter-scan • Menunggu Terima Fisik PIC</span>
                                 </div>
                               )
                             ) : (
