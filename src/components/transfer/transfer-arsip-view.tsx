@@ -791,6 +791,17 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         qr: false,
         verifikasi: focusSection === 'verifikasi',
       })
+      if (item.scan_verifikasi?.adaFoto && !existing?.fotoDataUrl) {
+        fetch(`/api/transfer-arsip/${item.id}/scan-verifikasi`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((json) => {
+            if (json?.fotoUrl) {
+              setDraftFotoDataUrl(json.fotoUrl)
+              setDraftFotoFileName('Foto berkas fisik tersimpan')
+            }
+          })
+          .catch(() => {})
+      }
     },
     [verifiedScans]
   )
@@ -840,6 +851,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
           tanpaFoto: draftTanpaFoto,
           alasanTanpaFoto: draftTanpaFoto ? draftAlasanTanpaFoto.trim() : '',
           adaFoto: Boolean(draftFotoDataUrl),
+          fotoDataUrl: draftTanpaFoto ? '' : (draftFotoDataUrl || ''),
         }),
       })
       const data = await res.json()
@@ -857,13 +869,21 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
           fotoFileName: draftTanpaFoto ? undefined : draftFotoFileName,
         },
       }))
+      const isSusulan = previewItem.tahap === 'diterima'
       showToast(
         'success',
-        `Verifikasi Scan Tersimpan: ${previewItem.dokumen.kode_arsip}`,
-        draftTanpaFoto
-          ? `Status menjadi Ter-scan (Tanpa Foto). Alasan: ${draftAlasanTanpaFoto.trim()}`
-          : 'Berkas fisik terverifikasi dengan foto. Klik "Terima Fisik" untuk menyelesaikan penerimaan.'
+        isSusulan
+          ? `Foto Susulan Tersimpan: ${previewItem.dokumen.kode_arsip}`
+          : `Verifikasi Scan Tersimpan: ${previewItem.dokumen.kode_arsip}`,
+        isSusulan
+          ? 'Bukti foto berkas fisik berhasil dilengkapi.'
+          : draftTanpaFoto
+            ? `Status menjadi Ter-scan (Tanpa Foto). Alasan: ${draftAlasanTanpaFoto.trim()}`
+            : 'Berkas fisik terverifikasi dengan foto. Klik "Terima Fisik" untuk menyelesaikan penerimaan.'
       )
+      if (isSusulan) {
+        await fetchAllData()
+      }
       setPreviewItem(null)
     } catch (err: unknown) {
       showToast(
@@ -2788,9 +2808,43 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
                             {isVerificationLocked ? (
                               previewItem.tahap === 'diterima' ? (
-                                <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-3 py-2 text-xs font-semibold text-[#137333]">
-                                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                                  <span>Sudah Diterima &amp; Terverifikasi</span>
+                                <div className="space-y-2.5">
+                                  <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-3 py-2 text-xs font-semibold text-[#137333]">
+                                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                    <span>Sudah Diterima &amp; Terverifikasi</span>
+                                  </div>
+                                  {canOperateTerima && (draftTanpaFoto || !previewItem.scan_verifikasi?.adaFoto) && (
+                                    <div className="rounded-lg border border-dashed border-[#93C5FD] bg-[#F8FCFF] p-2.5 space-y-2">
+                                      <p className="text-[11px] font-semibold text-[#1E3A5F]">
+                                        Berkas fisik sudah diterima? Lengkapi fotonya:
+                                      </p>
+                                      <label className="flex items-center justify-center gap-1.5 rounded-lg border border-[#93C5FD] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer">
+                                        <ImagePlus className="h-3.5 w-3.5" />
+                                        <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Lengkapi Foto Berkas Fisik'}</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          capture="environment"
+                                          onChange={(e) => {
+                                            setDraftLengkap(true)
+                                            handlePhotoUpload(e)
+                                          }}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                      {draftFotoDataUrl && !draftTanpaFoto && (
+                                        <button
+                                          type="button"
+                                          disabled={isSavingScan}
+                                          onClick={handleSaveScanVerification}
+                                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#137333] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0F5C29] disabled:opacity-60 cursor-pointer"
+                                        >
+                                          {isSavingScan && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                                          Simpan Foto Susulan
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               ) : previewItem.tahap === 'ditolak' ? (
                                 <div className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FDECEC] px-3 py-2 text-xs font-semibold text-[#D64545]">
