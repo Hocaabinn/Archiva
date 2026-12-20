@@ -1189,8 +1189,8 @@ function DaftarDokumenContent() {
   return (
     <AppLayout currentRole={role}>
       <div className="mx-auto max-w-7xl space-y-6">
-        {/* Bagian Atas Sticky (Freeze): Header + Kartu Ringkasan + Rekomendasi Rak */}
-        <div className="sticky top-0 md:top-16 z-30 -mx-2 space-y-3 bg-[#F7F8FC] px-2 pt-2 pb-3">
+        {/* Bagian Atas Sticky (Freeze hanya di desktop agar tidak menutupi daftar di HP) */}
+        <div className="lg:sticky lg:top-16 lg:z-30 -mx-2 space-y-3 bg-[#F7F8FC] px-2 pt-2 pb-3">
           {/* Header */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -1257,7 +1257,7 @@ function DaftarDokumenContent() {
                         { label: 'Akan Kadaluarsa', hint: 'Sisa masa aktif < 90 hari (dari 3 thn)', value: counts.akan_kadaluarsa, filterKey: 'akan_kadaluarsa', icon: AlarmClock, color: 'text-[#D64545]', bar: 'bg-[#EA4335]', iconBox: 'bg-[#FDECEC] text-[#D64545]' },
                       ]
                 return (
-                  <div className={`grid grid-cols-1 gap-3 sm:gap-4 ${summaryCards.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2'}`}>
+                  <div className={`grid grid-cols-2 gap-2.5 sm:gap-4 ${summaryCards.length === 4 ? 'lg:grid-cols-4' : 'sm:grid-cols-2'}`}>
                     {summaryCards.map((s) => {
                       const Icon = s.icon
                       const isActiveCard = selectedStatus === s.filterKey
@@ -1270,7 +1270,7 @@ function DaftarDokumenContent() {
                             setPage(1)
                           }}
                           title={isActiveCard ? 'Klik lagi untuk menampilkan semua dokumen' : `Klik untuk menampilkan daftar ${s.label}`}
-                          className={`group relative flex w-full items-start justify-between gap-2 overflow-hidden rounded-2xl border bg-white p-4 text-left sm:p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-md cursor-pointer ${
+                          className={`group relative flex w-full items-start justify-between gap-2 overflow-hidden rounded-2xl border bg-white p-3 text-left sm:p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-md cursor-pointer ${
                             isActiveCard
                               ? 'border-[#3BA4E8] ring-2 ring-[#3BA4E8]/25'
                               : 'border-[#ECEEF5] hover:border-[#D5E6F5]'
