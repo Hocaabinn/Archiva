@@ -77,6 +77,7 @@ export function ensureDocAlignerLoaded(): Promise<boolean> {
       const modelBytes = new Uint8Array(await resp.arrayBuffer())
       const sess = await ort.InferenceSession.create(modelBytes, {
         executionProviders: ['wasm'],
+        graphOptimizationLevel: 'all',
       })
       ortMod = ort
       session = sess
@@ -217,7 +218,7 @@ export async function detectDocumentWithAI(
     }
 
     const avgScore = (scores[0] + scores[1] + scores[2] + scores[3]) / 4
-    const strongCorners = scores.filter((s) => s >= 0.28).length
+    const strongCorners = scores.filter((s) => s >= 0.25).length
     // Non-dokumen (meja, botol, tembok, dsb.) menghasilkan skor ~0.00–0.05; dokumen asli 0.55–0.95
     if (avgScore < 0.34 || strongCorners < 3) return empty
 
