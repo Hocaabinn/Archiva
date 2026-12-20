@@ -600,7 +600,7 @@ export default function PenyimpananDokumenPage() {
 
   return (
     <AppLayout>
-      <div className="mx-auto max-w-7xl flex flex-col gap-4 h-[calc(100vh-7.5rem)]">
+      <div className="mx-auto max-w-7xl flex flex-col gap-4 lg:h-[calc(100vh-7.5rem)]">
         <div className="shrink-0 space-y-4">
         {/* Toast Notifikasi */}
         {toast && (
@@ -812,7 +812,7 @@ export default function PenyimpananDokumenPage() {
           <button
             type="button"
             onClick={() => setActiveTab('browse')}
-            className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+            className={`flex flex-1 sm:flex-none items-center justify-center sm:justify-start gap-2 border-b-2 px-3 py-2.5 sm:px-5 sm:py-3 text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
               activeTab === 'browse'
                 ? 'border-[#1E3A5F] text-[#1E3A5F]'
                 : 'border-transparent text-[#64748B] hover:text-[#1E3A5F]'
@@ -833,7 +833,7 @@ export default function PenyimpananDokumenPage() {
           <button
             type="button"
             onClick={() => setActiveTab('scan')}
-            className={`flex items-center gap-2 border-b-2 px-5 py-3 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+            className={`flex flex-1 sm:flex-none items-center justify-center sm:justify-start gap-2 border-b-2 px-3 py-2.5 sm:px-5 sm:py-3 text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
               activeTab === 'scan'
                 ? 'border-[#1E3A5F] text-[#1E3A5F]'
                 : 'border-transparent text-[#64748B] hover:text-[#1E3A5F]'
@@ -845,8 +845,8 @@ export default function PenyimpananDokumenPage() {
         </div>
         </div>
 
-        {/* Konten Tab yang Bisa Di-scroll Independen */}
-        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-4">
+        {/* Konten Tab (scroll independen hanya di desktop agar tidak terjepit di HP) */}
+        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-0.5 space-y-4">
         {/* ======================================================== */}
         {/* TAB 1: BROWSE PENYIMPANAN DOKUMEN (SUMBER DATA TUNGGAL)  */}
         {/* ======================================================== */}
