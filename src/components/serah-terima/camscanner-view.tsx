@@ -66,8 +66,8 @@ const DEFAULT_QUAD: NormalizedQuad = [
   { x: 0.08, y: 0.92 },
 ]
 
-/** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,5 detik) */
-const AUTO_CAPTURE_FRAMES = 4
+/** Jumlah frame terkunci berturut-turut sebelum jepret otomatis (~0,9 detik, cepat & tetap stabil) */
+const AUTO_CAPTURE_FRAMES = 3
 /** Luas minimum dokumen (relatif frame) agar objek jauh tetap auto-detect & auto-capture seperti CamScanner */
 const AUTO_MIN_AREA = 0.055
 
@@ -613,6 +613,7 @@ export function CamScannerView({
           }
           return
         }
+        const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
         const res = docAiReady
           ? await detectDocumentWithAI(video, {
               cropZoom: zoomStateRef.current.digitalZoom,
@@ -622,13 +623,16 @@ export function CamScannerView({
               zoomed: zoomStateRef.current.zoomLevel > 1.05,
               cropZoom: zoomStateRef.current.digitalZoom,
             })
+        const inferMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0
         if (!active) return
         const tracked = tracker.update(res)
         setDetectedQuad(tracked.quad)
         setIsLocked(tracked.isLocked)
         setLockProgress(tracked.progress)
         setQuadArea(tracked.areaRatio)
-        nextDelay = tracked.isLocked ? 280 : 200
+        // Beri napas proporsional ke main thread agar pratinjau kamera & tombol tetap mulus 60fps
+        const baseDelay = tracked.isLocked ? 340 : 260
+        nextDelay = Math.max(baseDelay, Math.min(650, Math.round(inferMs * 1.45)))
 
         // Auto-capture seperti CamScanner: dokumen cukup besar + terkunci stabil
         if (
