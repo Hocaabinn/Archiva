@@ -23,6 +23,7 @@ export interface RekomendasiBoksAPI {
   kapasitas_maks_lembar: number
   jumlah_halaman: number
   sisa_setelah_simpan: number
+  jumlah_boks_dibutuhkan?: number
   alasan: string
 }
 
@@ -360,11 +361,9 @@ export function RekomendasiBoksPicker({
               )}
             </div>
             <p className="mt-1 text-[10px] text-[#64748B]">
-              Buat boks baru kosong ({kapasitasMaks} lembar) di rak ini. Sisa setelah simpan:{' '}
-              <span className="font-mono font-semibold text-[#0F172A]">
-                {Math.max(0, kapasitasMaks - lembarEfektif)} lbr
-              </span>
-              .
+              {lembarEfektif > kapasitasMaks
+                ? `Dokumen dipecah berurutan ke ${Math.ceil(lembarEfektif / kapasitasMaks)} boks baru mulai boks ini (maks ${kapasitasMaks} lembar/boks).`
+                : `Buat boks baru kosong (${kapasitasMaks} lembar) di rak ini. Sisa setelah simpan: ${Math.max(0, kapasitasMaks - lembarEfektif)} lbr.`}
             </p>
           </button>
         </div>

@@ -821,10 +821,13 @@ export default function UploadDokumenPage() {
       // Bunyikan suara notifikasi saat upload berhasil
       playNotifSound()
 
-      setSuccessMsg(data.message || `Dokumen "${data.dokumen?.kode_arsip}" berhasil didaftarkan. Mengalihkan...`)
+      // Peringatan reservasi boks (bila ada) wajib terlihat user, bukan
+      // ditelan: tampilkan bersama pesan sukses dan beri waktu membaca.
+      const pesanSukses = data.message || `Dokumen "${data.dokumen?.kode_arsip}" berhasil didaftarkan. Mengalihkan...`
+      setSuccessMsg(data.peringatan_boks ? `${pesanSukses} Perhatian: ${data.peringatan_boks}` : pesanSukses)
       setTimeout(() => {
         router.push(`/dokumen/${data.dokumen.id}`)
-      }, 500)
+      }, data.peringatan_boks ? 4000 : 500)
     } catch (err: unknown) {
       console.error('Error submit dokumen:', err)
       const msg = err instanceof Error ? err.message : 'Terjadi kesalahan sistem yang tidak terduga.'

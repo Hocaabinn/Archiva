@@ -8,7 +8,7 @@ import {
   catatLogAktivitas,
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
-import { alokasiBoks, simpanDokumenBoks } from '@/lib/server-boks'
+import { alokasiBoks, validasiPilihanBoks, BoksPilihanError, RESERVASI_DRAFT_HARI } from '@/lib/server-boks'
 import {
   BUCKET_UNGGAH,
   MAKS_BERKAS_UTAMA,
@@ -367,21 +367,31 @@ export async function POST(request: NextRequest) {
       console.warn('Peringatan: Gagal membuat/mengunggah gambar QR ke bucket barcode:', qrErr)
     }
 
-    // 8.5 Alokasi Box Otomatis / Rekomendasi:
-    // - Dokumen Digital: tidak memakai boks fisik (boks_id = null).
-    // - Hardcopy: jika Rak dipilih saat upload, langsung alokasikan ke Boks rekomendasi / pilihan PIC
-    //   (boks lama yang cukup atau buat boks baru) sehingga saat Scan/Simpan Hardcopy langsung mengarah ke boks tersebut.
-    let allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>> | null = null
-    if (isHardcopy && rakIdInput) {
+    // 8.5 Validasi pilihan boks eksplisit PIC sebelum dokumen dibuat:
+    // boks pilihan yang penuh/tidak muat/tidak ada ditolak jelas di sini,
+    // tidak pernah diam-diam diganti rekomendasi lain (Rekaman 1 poin 2).
+    // Reservasi boksnya sendiri dialokasikan atomik SETELAH dokumen
+    // tersimpan (langkah 9.1) agar relasi dokumen_boks satu transaksi.
+    if (isHardcopy && rakIdInput && modeBoksInput === 'boks_lama' && boksIdInput) {
       try {
-        allocatedBoks = await alokasiBoks(jumlahHalaman, rakIdInput, {
-          pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
-          buatBoksBaru: modeBoksInput === 'boks_baru',
+        await validasiPilihanBoks({
+          rakId: rakIdInput,
+          pilihanBoksId: boksIdInput,
+          jumlahLembar: jumlahHalaman,
         })
       } catch (boksErr) {
-        console.warn('Peringatan alokasi box saat upload:', boksErr)
+        if (boksErr instanceof BoksPilihanError) {
+          await adminClient.storage.from('arsip-aktif').remove([filePath])
+          if (barcodeStoragePath) {
+            await adminClient.storage.from('barcode').remove([barcodeStoragePath])
+          }
+          return NextResponse.json({ error: boksErr.message }, { status: 409 })
+        }
+        throw boksErr
       }
     }
+    let allocatedBoks: Awaited<ReturnType<typeof alokasiBoks>> | null = null
+    let peringatanBoks: string | null = null
 
     // 9. Simpan Dokumen via Authenticated Client (memvalidasi policy RLS dokumen_insert)
     const now = new Date()
@@ -398,7 +408,7 @@ export async function POST(request: NextRequest) {
       penandatangan: penandatangan || null,
       kategori_id: kategoriId,
       unit_id: unitId,
-      boks_id: allocatedBoks?.id || null,
+      boks_id: null, // diisi setelah reservasi boks atomik (langkah 9.1)
       jumlah_halaman: jumlahHalaman,
       status: isHardcopy ? 'menunggu_persetujuan' : 'aktif',
       disetujui_oleh: null,
@@ -456,18 +466,36 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 9.1 & 10. Simpan relasi dokumen_boks & Lampiran secara paralel agar upload lebih cepat
-    const postInsertTasks: Promise<unknown>[] = []
-
-    if (allocatedBoks?.detailAlokasi && allocatedBoks.detailAlokasi.length > 0) {
-      // Reservasi boks draft: kegagalan dicatat, tidak membatalkan upload.
-      // Konfirmasi simpan fisik nanti tetap wajib alokasi berhasil.
-      postInsertTasks.push(
-        simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi).catch((boksErr) => {
-          console.error('Gagal menyimpan reservasi dokumen_boks saat upload:', boksErr)
+    // 9.1 Reservasi boks draft (hardcopy + rak dipilih): dialokasikan
+    // atomik sekarang dokumennya sudah ada, berjenis 'reservasi' dan
+    // kedaluwarsa RESERVASI_DRAFT_HARI hari bila fisik tidak kunjung
+    // disimpan. Kegagalan TIDAK ditelan: dokumen tetap Draft, tetapi
+    // peringatannya dikembalikan ke user agar memilih rak/boks ulang
+    // saat konfirmasi simpan fisik.
+    if (isHardcopy && rakIdInput) {
+      try {
+        allocatedBoks = await alokasiBoks(jumlahHalaman, rakIdInput, {
+          pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
+          buatBoksBaru: modeBoksInput === 'boks_baru',
+          dokumenId: newDoc.id,
+          jenisAlokasi: 'reservasi',
         })
-      )
+        const { error: updateBoksErr } = await adminClient
+          .from('dokumen')
+          .update({ boks_id: allocatedBoks.id })
+          .eq('id', newDoc.id)
+        if (updateBoksErr) {
+          peringatanBoks = `Reservasi boks tersimpan, tetapi rencana boks dokumen gagal diperbarui: ${updateBoksErr.message}`
+        }
+      } catch (boksErr) {
+        const msg = boksErr instanceof Error ? boksErr.message : 'Alokasi boks gagal.'
+        console.error('Gagal reservasi boks saat upload:', boksErr)
+        peringatanBoks = `Dokumen tersimpan sebagai Draft, tetapi reservasi boks gagal: ${msg} Pilih rak/boks lagi saat konfirmasi penyimpanan fisik di menu Penyimpanan Dokumen.`
+      }
     }
+
+    // 10. Lampiran diproses paralel agar upload lebih cepat
+    const postInsertTasks: Promise<unknown>[] = []
 
     for (const lamp of lampiranInfo) {
       postInsertTasks.push(
@@ -505,8 +533,13 @@ export async function POST(request: NextRequest) {
 
     // 11 & 12. Catat log aktivitas dan kirim notifikasi secara non-blocking agar tidak menunda respons upload
     const pengunggahNama = profile.nama_lengkap || profile.nama || user.email || 'PIC Arsip Aktif'
+    const daftarNomorBoks = allocatedBoks?.detailAlokasi?.length
+      ? allocatedBoks.detailAlokasi.map((d) => `BOX-${d.boks.nomor_boks}`).join(', ')
+      : allocatedBoks
+        ? `BOX-${allocatedBoks.nomor_boks}`
+        : ''
     const infoTargetBoks = allocatedBoks
-      ? ` Rencana lokasi: ${lokasiFisikFinal} (BOX-${allocatedBoks.nomor_boks}).`
+      ? ` Rencana lokasi: ${lokasiFisikFinal} (${daftarNomorBoks}, reservasi ${RESERVASI_DRAFT_HARI} hari).`
       : ''
     Promise.all([
       catatLogAktivitas({
@@ -533,11 +566,12 @@ export async function POST(request: NextRequest) {
       success: true,
       message: isHardcopy
         ? allocatedBoks
-          ? `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy (Rencana: ${lokasiFisikFinal} • BOX-${allocatedBoks.nomor_boks}). Silakan konfirmasi penyimpanan fisiknya saat berkas dimasukkan ke boks.`
+          ? `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy (Rencana: ${lokasiFisikFinal} • ${daftarNomorBoks}). Silakan konfirmasi penyimpanan fisiknya saat berkas dimasukkan ke boks.`
           : `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy. Silakan simpan berkas fisiknya ke Rak/Box melalui menu Penyimpanan Dokumen.`
         : `Dokumen Digital ${newDoc.kode_arsip} berhasil didaftarkan dengan status Aktif • Dokumen Digital.`,
       dokumen: newDoc,
       boks: allocatedBoks,
+      peringatan_boks: peringatanBoks,
     })
   } catch (err: unknown) {
     console.error('Error upload route:', err)

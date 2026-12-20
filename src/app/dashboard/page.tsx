@@ -903,6 +903,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   const [supabase] = useState(() => createClient())
   const [documents, setDocuments] = useState<DocumentItem[]>([])
+  // Agregat KPI + tren dari server (/api/dashboard/agregat): angka persis,
+  // tidak terpotong batas baris PostgREST. Null = pakai hitungan klien.
+  const [agregat, setAgregat] = useState<{
+    kpi: Record<string, number>
+    tren: { tahun: string; berkas: number; boks: number; inaktif: number; aktif: number; menunggu: number; lembar: number }[]
+  } | null>(null)
   const [inaktifDocuments, setInaktifDocuments] = useState<DocumentItem[]>([])
   const [boksList, setBoksList] = useState<BoksItem[]>([])
   const [lokasiList, setLokasiList] = useState<LokasiItem[]>([])
@@ -1017,8 +1023,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       setUserUnitName(unitNama)
       setUserFullName(profile?.nama_lengkap || profile?.email || name || 'PIC Arsip Aktif')
 
-      // 1. Ambil dokumen milik unit PIC (atau semua jika superadmin)
-      let docQuery = supabase
+      // 1. Ambil dokumen milik unit PIC (atau semua jika superadmin).
+      // Query dibuat ulang per halaman dan diambil sampai habis agar
+      // daftar/antrean tidak terpotong batas baris PostgREST.
+      const buatDocQuery = () => supabase
         .from('dokumen')
         .select(`
           id,
@@ -1065,49 +1073,107 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       // Untuk superadmin: TIDAK difilter unit (data global agregat seluruh perusahaan)
       // Untuk pic_inaktif & atasan_inaktif: Hanya dokumen inaktif yang tersimpan di Record Center
       // Untuk staff: Dokumen berstatus aktif dan inaktif resmi (akses baca)
-      if (effectiveRole === 'pic_aktif' || effectiveRole === 'atasan_aktif') {
-        if (profile?.unit_id) {
-          docQuery = docQuery.or(`unit_id.eq.${profile.unit_id},pemilik_id.eq.${user.id}`)
-        } else {
-          docQuery = docQuery.eq('pemilik_id', user.id)
+      const terapkanCakupan = (query: ReturnType<typeof buatDocQuery>) => {
+        if (effectiveRole === 'pic_aktif' || effectiveRole === 'atasan_aktif') {
+          return profile?.unit_id
+            ? query.or(`unit_id.eq.${profile.unit_id},pemilik_id.eq.${user.id}`)
+            : query.eq('pemilik_id', user.id)
         }
-      } else if (effectiveRole === 'pic_inaktif' || effectiveRole === 'atasan_inaktif') {
-        docQuery = docQuery.eq('status', 'inaktif')
-      } else if (effectiveRole === 'staff') {
-        docQuery = docQuery.in('status', ['aktif', 'inaktif'])
+        if (effectiveRole === 'pic_inaktif' || effectiveRole === 'atasan_inaktif') {
+          return query.eq('status', 'inaktif')
+        }
+        if (effectiveRole === 'staff') {
+          return query.in('status', ['aktif', 'inaktif'])
+        }
+        return query
       }
 
-      const { data: docData, error: docError } = await docQuery
-      if (docError) throw docError
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const docData: any[] = []
+      for (let dari = 0; ; dari += 1000) {
+        const { data, error: docError } = await terapkanCakupan(buatDocQuery()).range(
+          dari,
+          dari + 999
+        )
+        if (docError) throw docError
+        docData.push(...(data || []))
+        if (!data || data.length < 1000) break
+      }
 
-      // 2. Ambil dokumen Inaktif untuk Card 4 ("Gudang Inaktif") sebagai referensi peminjaman
-      const { data: inaktifData } = await supabase
-        .from('dokumen')
-        .select(`
-          id,
-          kode_arsip,
-          nomor_dokumen,
-          judul,
-          status,
-          boks_id,
-          jumlah_halaman,
-          dokumen_boks ( boks_id )
-        `)
-        .eq('status', 'inaktif')
+      // Agregat KPI + tren persis dari server; gagal = fallback hitungan klien.
+      try {
+        const resAgregat = await fetch('/api/dashboard/agregat')
+        if (resAgregat.ok) {
+          const jsonAgregat = await resAgregat.json()
+          if (jsonAgregat?.kpi && Array.isArray(jsonAgregat?.tren)) {
+            setAgregat({ kpi: jsonAgregat.kpi, tren: jsonAgregat.tren })
+          }
+        }
+      } catch (agregatErr) {
+        console.error('Error load agregat dashboard:', agregatErr)
+      }
 
-      // 3. Ambil box
-      const { data: boksData, error: boksError } = await supabase
-        .from('boks')
-        .select('id, nomor_boks, status, rak_id')
+      // 2. Ambil dokumen Inaktif untuk Card 4 ("Gudang Inaktif") sebagai
+      // referensi peminjaman — berhalaman sampai habis.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const inaktifData: any[] = []
+      for (let dari = 0; ; dari += 1000) {
+        const { data, error } = await supabase
+          .from('dokumen')
+          .select(`
+            id,
+            kode_arsip,
+            nomor_dokumen,
+            judul,
+            status,
+            boks_id,
+            jumlah_halaman,
+            dokumen_boks ( boks_id )
+          `)
+          .eq('status', 'inaktif')
+          .order('id', { ascending: true })
+          .range(dari, dari + 999)
+        if (error) {
+          console.error('Error dokumen inaktif:', error)
+          break
+        }
+        inaktifData.push(...(data || []))
+        if (!data || data.length < 1000) break
+      }
 
-      if (boksError) console.error('Error boks:', boksError)
+      // 3. Ambil box — berhalaman sampai habis (okupansi rak harus persis)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const boksData: any[] = []
+      for (let dari = 0; ; dari += 1000) {
+        const { data, error: boksError } = await supabase
+          .from('boks')
+          .select('id, nomor_boks, status, rak_id')
+          .order('id', { ascending: true })
+          .range(dari, dari + 999)
+        if (boksError) {
+          console.error('Error boks:', boksError)
+          break
+        }
+        boksData.push(...(data || []))
+        if (!data || data.length < 1000) break
+      }
 
-      // 4. Ambil lokasi
-      const { data: lokData, error: lokError } = await supabase
-        .from('lokasi')
-        .select('id, nama, tingkat, parent_id')
-
-      if (lokError) console.error('Error lokasi:', lokError)
+      // 4. Ambil lokasi — berhalaman sampai habis
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const lokData: any[] = []
+      for (let dari = 0; ; dari += 1000) {
+        const { data, error: lokError } = await supabase
+          .from('lokasi')
+          .select('id, nama, tingkat, parent_id, kapasitas_boks')
+          .order('id', { ascending: true })
+          .range(dari, dari + 999)
+        if (lokError) {
+          console.error('Error lokasi:', lokError)
+          break
+        }
+        lokData.push(...(data || []))
+        if (!data || data.length < 1000) break
+      }
 
       // 5. Data khusus Superadmin (Total Pengguna & Log Audit Aktivitas Terbaru)
       if (effectiveRole === 'superadmin') {
@@ -1174,8 +1240,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         }
       }
 
-      setBoksList(boksData || [])
-      setLokasiList(lokData || [])
+      setBoksList(boksData)
+      setLokasiList(lokData)
 
       const mapDocItem = (d: any): DocumentItem => {
         const diff = d.tanggal_kadaluarsa
@@ -1239,8 +1305,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         }
       }
 
-      setDocuments((docData || []).map(mapDocItem))
-      setInaktifDocuments((inaktifData || []).map(mapDocItem))
+      setDocuments(docData.map(mapDocItem))
+      setInaktifDocuments(inaktifData.map(mapDocItem))
       setErrorMsg(null)
     } catch (err) {
       console.error('Gagal memuat dashboard:', err)
@@ -1308,21 +1374,21 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   const docsDitolak = useMemo(() => documents.filter((d) => d.status === 'ditolak'), [documents])
   const docsDibatalkan = useMemo(() => documents.filter((d) => d.status === 'dibatalkan'), [documents])
 
-  const totalAktif = docsAktif.length
-  const totalAktifBoks = countBoxesForDocs(docsAktif)
+  const totalAktif = agregat?.kpi.totalAktif ?? docsAktif.length
+  const totalAktifBoks = agregat?.kpi.totalAktifBoks ?? countBoxesForDocs(docsAktif)
 
-  const totalMenunggu = docsMenunggu.length
-  const totalMenungguBoks = countBoxesForDocs(docsMenunggu)
+  const totalMenunggu = agregat?.kpi.totalMenunggu ?? docsMenunggu.length
+  const totalMenungguBoks = agregat?.kpi.totalMenungguBoks ?? countBoxesForDocs(docsMenunggu)
 
-  const totalAkanKadaluarsa = docsAkanKadaluarsa.length
-  const totalAkanKadaluarsaBoks = countBoxesForDocs(docsAkanKadaluarsa)
+  const totalAkanKadaluarsa = agregat?.kpi.totalAkanKadaluarsa ?? docsAkanKadaluarsa.length
+  const totalAkanKadaluarsaBoks = agregat?.kpi.totalAkanKadaluarsaBoks ?? countBoxesForDocs(docsAkanKadaluarsa)
 
-  const totalDibatalkan = docsDibatalkan.length
-  const totalDibatalkanBoks = countBoxesForDocs(docsDibatalkan)
+  const totalDibatalkan = agregat?.kpi.totalDibatalkan ?? docsDibatalkan.length
+  const totalDibatalkanBoks = agregat?.kpi.totalDibatalkanBoks ?? countBoxesForDocs(docsDibatalkan)
 
   // Card 4: Dokumen Inaktif dari Record Center
-  const totalInaktif = isInaktifRole ? (documents.length || inaktifDocuments.length) : inaktifDocuments.length
-  const totalInaktifBoks = isInaktifRole ? (countBoxesForDocs(documents) || countBoxesForDocs(inaktifDocuments)) : countBoxesForDocs(inaktifDocuments)
+  const totalInaktif = agregat?.kpi.totalInaktif ?? (isInaktifRole ? (documents.length || inaktifDocuments.length) : inaktifDocuments.length)
+  const totalInaktifBoks = agregat?.kpi.totalInaktifBoks ?? (isInaktifRole ? (countBoxesForDocs(documents) || countBoxesForDocs(inaktifDocuments)) : countBoxesForDocs(inaktifDocuments))
 
   // Metrik Khusus PIC Arsip Inaktif
   const totalTransferMenunggu = transferAntrean.length
@@ -1343,8 +1409,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   // Metrik & Aksi Khusus Staff
   const totalArsipTersedia = useMemo(() => {
-    return documents.filter((d) => d.status === 'aktif' || d.status === 'inaktif').length
-  }, [documents])
+    return (
+      agregat?.kpi.totalArsipTersedia ??
+      documents.filter((d) => d.status === 'aktif' || d.status === 'inaktif').length
+    )
+  }, [documents, agregat])
 
   const myPinjamanAktif = useMemo(() => {
     return peminjamanList.filter((p) => p.status === 'Dipinjam')
@@ -1896,6 +1965,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   // Tren Arsip Tahunan (Responsif terhadap Berkas vs Box dan Peran PIC Inaktif)
   const trenTahunanData = useMemo(() => {
+    // Tren persis dari agregat server bila tersedia.
+    if (agregat?.tren?.length) return agregat.tren
     const yearsMap = new Map<
       number,
       {
@@ -1969,7 +2040,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         menunggu: val.menungguBerkas,
         lembar: val.totalLembar,
       }))
-  }, [documents, inaktifDocuments, isInaktifRole, peminjamanList])
+  }, [documents, inaktifDocuments, isInaktifRole, peminjamanList, agregat])
 
   const maxTren = useMemo(() => {
     const vals = trenTahunanData.map((t) => (unitMode === 'berkas' ? t.berkas : t.boks))
@@ -3118,7 +3189,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 return (
                   <Link
                     key={item.tahun}
-                    href={`/dokumen?q=${encodeURIComponent(item.tahun)}`}
+                    href={`/dokumen?tahun=${encodeURIComponent(item.tahun)}`}
                     className="group relative flex flex-col items-center gap-2 flex-1 max-w-[120px] rounded-lg px-1 py-1 hover:bg-[#F8FBFE] transition-colors"
                   >
                     {/* Tooltip Informatif (TAM: Perceived Usefulness) */}

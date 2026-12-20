@@ -6,7 +6,7 @@ import {
   kirimNotifikasiKeUser,
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
-import { alokasiBoks, simpanDokumenBoks } from '@/lib/server-boks'
+import { alokasiBoks, lepaskanReservasiKedaluwarsa } from '@/lib/server-boks'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,6 +65,28 @@ async function runKadaluarsaCron(request: NextRequest) {
 
     const today = new Date()
     const todayStr = today.toISOString().slice(0, 10) // YYYY-MM-DD
+
+    // =========================================================================
+    // TUGAS 0: LEPAS RESERVASI BOKS DRAFT KEDALUWARSA (Rekaman 1 poin 2)
+    // Reservasi rencana boks dokumen Draft • Menunggu Hardcopy yang lewat
+    // RESERVASI_DRAFT_HARI dilepas agar tidak memakan kapasitas selamanya.
+    // Dokumennya tidak dihapus/diubah statusnya.
+    // =========================================================================
+    let hasilReservasi: Awaited<ReturnType<typeof lepaskanReservasiKedaluwarsa>> = {
+      dilepas: 0,
+      dokumenTerdampak: [],
+    }
+    try {
+      hasilReservasi = await lepaskanReservasiKedaluwarsa()
+      if (hasilReservasi.dilepas > 0) {
+        console.info(
+          `Reservasi boks draft kedaluwarsa dilepas: ${hasilReservasi.dilepas} relasi, ` +
+            `${hasilReservasi.dokumenTerdampak.length} dokumen.`
+        )
+      }
+    } catch (reservasiErr) {
+      console.error('Gagal melepas reservasi boks kedaluwarsa:', reservasiErr)
+    }
 
     // =========================================================================
     // TUGAS 1: PERINGATAN KEDALUWARSA H-90, H-30, H-7 (Blueprint 3.8 & Tabel 10)
@@ -254,7 +276,10 @@ async function runKadaluarsaCron(request: NextRequest) {
           let lokasiInaktifStr = 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01'
           if (rakInaktif) {
             try {
-              const inaktifBoks = await alokasiBoks(doc.jumlah_halaman || 1, rakInaktif.id)
+              const inaktifBoks = await alokasiBoks(doc.jumlah_halaman || 1, rakInaktif.id, {
+                dokumenId: doc.id,
+                jenisAlokasi: 'fisik',
+              })
               if (inaktifBoks) {
                 inaktifBoksId = inaktifBoks.id
                 detailAlokasiInaktif = inaktifBoks.detailAlokasi || []
@@ -282,10 +307,9 @@ async function runKadaluarsaCron(request: NextRequest) {
             continue
           }
 
-          // 2.4.1 Simpan Relasi Multi-Box Inaktif
-          if (detailAlokasiInaktif.length > 0) {
-            await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
-          }
+          // 2.4.1 Relasi multi-box inaktif sudah ditulis atomik oleh
+          // alokasiBoks (dokumenId di atas); tidak ditulis ulang di sini.
+          void detailAlokasiInaktif
 
           // 2.5 Catat ke log_aktivitas
           await catatLogAktivitas({
@@ -327,6 +351,11 @@ async function runKadaluarsaCron(request: NextRequest) {
         total_kedaluwarsa_ditemukan: expiredDocs ? expiredDocs.length : 0,
         total_berhasil_dipindahkan: movedDocs.length,
         daftar_dokumen_inaktif: movedDocs,
+      },
+      hasil_reservasi_boks: {
+        total_reservasi_dilepas: hasilReservasi.dilepas,
+        total_dokumen_terdampak: hasilReservasi.dokumenTerdampak.length,
+        dilewati_pra_migrasi_m17: Boolean(hasilReservasi.dilewatiPraMigrasi),
       },
       hasil_peringatan: {
         total_peringatan_terkirim: warningsSent.length,

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { catatLogAktivitas, kirimNotifikasiKeUser, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
-import { alokasiBoks, simpanDokumenBoks } from '@/lib/server-boks'
+import { alokasiBoks, BoksPilihanError } from '@/lib/server-boks'
 import { parseKeteranganTransfer } from '@/lib/transfer-ba'
 
 export const dynamic = 'force-dynamic'
@@ -298,20 +298,20 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
         pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
         buatBoksBaru: modeBoksInput === 'boks_baru',
-        excludeDokumenId: doc.id,
+        dokumenId: doc.id,
+        jenisAlokasi: 'fisik',
       })
       if (!boksResult?.id || !boksResult.detailAlokasi?.length) {
         throw new Error('Alokasi boks inaktif tidak menghasilkan boks tujuan.')
       }
       inaktifBoksId = boksResult.id
       detailAlokasiInaktif = boksResult.detailAlokasi
-      await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
     } catch (boksErr) {
       await batalkanKlaim()
       const msg = boksErr instanceof Error ? boksErr.message : 'Alokasi boks inaktif gagal.'
       return NextResponse.json(
         { error: `Penerimaan transfer gagal, status tidak berubah: ${msg}` },
-        { status: 500 }
+        { status: boksErr instanceof BoksPilihanError ? 409 : 500 }
       )
     }
 

@@ -26,33 +26,40 @@ export async function GET(request: NextRequest) {
     const jumlahHalaman = Number.isFinite(jumlahHalamanRaw) && jumlahHalamanRaw > 0 ? Math.floor(jumlahHalamanRaw) : 0
     const excludeDokumenId = (searchParams.get('exclude_dokumen_id') || '').trim() || null
 
-    let query = admin
-      .from('boks')
-      .select(`
-        id, nomor_boks, rak_id, qr_path, status, created_at,
-        rak:rak_id ( id, nama, tingkat, parent_id )
-      `)
-      .order('nomor_boks', { ascending: true })
+    // Query berhalaman agar daftar boks tidak terpotong batas PostgREST.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const boksList: any[] = []
+    for (let dari = 0; ; dari += 1000) {
+      let query = admin
+        .from('boks')
+        .select(`
+          id, nomor_boks, rak_id, qr_path, status, created_at,
+          rak:rak_id ( id, nama, tingkat, parent_id )
+        `)
+        .order('nomor_boks', { ascending: true })
+        .range(dari, dari + 999)
 
-    if (rakId) {
-      query = query.eq('rak_id', rakId)
-    }
+      if (rakId) {
+        query = query.eq('rak_id', rakId)
+      }
 
-    const { data: boksList, error } = await query
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      const { data, error } = await query
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 })
+      }
+      boksList.push(...(data || []))
+      if (!data || data.length < 1000) break
     }
 
     const kapasitasMaksLembar = await getKapasitasMaksBoks()
-    const boksIds = (boksList || []).map((b: { id: string }) => b.id)
+    const boksIds = boksList.map((b: { id: string }) => b.id)
     const lembarMap = await hitungLembarTerisiMap(
       rakId ? boksIds : undefined,
       excludeDokumenId
     )
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const enriched = (boksList || []).map((b: any) => {
+    const enriched = boksList.map((b: any) => {
       const terisi = lembarMap.get(b.id) || 0
       const persentase = Math.min(100, Math.round((terisi / kapasitasMaksLembar) * 100))
       const sisa = Math.max(0, kapasitasMaksLembar - terisi)
@@ -99,14 +106,17 @@ export async function GET(request: NextRequest) {
       kapasitas_maks_lembar: number
       jumlah_halaman: number
       sisa_setelah_simpan: number
+      jumlah_boks_dibutuhkan: number
       alasan: string
     } | null = null
 
     if (rakId) {
       const butuhLembar = Math.max(1, jumlahHalaman || 1)
-      const kandidatMuat = enriched.find(
-        (b) => b.status !== 'Penuh' && b.sisa_lembar >= butuhLembar
-      )
+      const jumlahBoksDibutuhkan = Math.max(1, Math.ceil(butuhLembar / kapasitasMaksLembar))
+      const kandidatMuat =
+        butuhLembar <= kapasitasMaksLembar
+          ? enriched.find((b) => b.status !== 'Penuh' && b.sisa_lembar >= butuhLembar)
+          : undefined
 
       if (kandidatMuat) {
         const sisaSetelah = Math.max(0, kandidatMuat.sisa_lembar - butuhLembar)
@@ -117,10 +127,12 @@ export async function GET(request: NextRequest) {
           kapasitas_maks_lembar: kapasitasMaksLembar,
           jumlah_halaman: butuhLembar,
           sisa_setelah_simpan: sisaSetelah,
+          jumlah_boks_dibutuhkan: 1,
           alasan: `Boks ${kandidatMuat.nomor_boks} masih memiliki sisa ${kandidatMuat.sisa_lembar} lembar (cukup untuk ${butuhLembar} lembar).`,
         }
       } else {
-        const sisaSetelah = Math.max(0, kapasitasMaksLembar - butuhLembar)
+        const sisaSetelah =
+          jumlahBoksDibutuhkan * kapasitasMaksLembar - butuhLembar
         rekomendasi = {
           mode: 'boks_baru',
           boks: null,
@@ -128,10 +140,13 @@ export async function GET(request: NextRequest) {
           kapasitas_maks_lembar: kapasitasMaksLembar,
           jumlah_halaman: butuhLembar,
           sisa_setelah_simpan: sisaSetelah,
+          jumlah_boks_dibutuhkan: jumlahBoksDibutuhkan,
           alasan:
-            enriched.length === 0
-              ? `Belum ada boks di rak ini. Sistem merekomendasikan membuat Boks Baru (BOX-${nomorBoksBaru}).`
-              : `Tidak ada boks aktif di rak ini yang cukup menampung ${butuhLembar} lembar. Sistem merekomendasikan Boks Baru (BOX-${nomorBoksBaru}).`,
+            butuhLembar > kapasitasMaksLembar
+              ? `Dokumen ${butuhLembar} lembar melebihi kapasitas satu boks (${kapasitasMaksLembar} lembar), jadi dipecah berurutan ke ${jumlahBoksDibutuhkan} boks baru mulai BOX-${nomorBoksBaru}. Memilih boks lama akan mengisi sisa boks itu dulu, sisanya ke boks baru.`
+              : enriched.length === 0
+                ? `Belum ada boks di rak ini. Sistem merekomendasikan membuat Boks Baru (BOX-${nomorBoksBaru}).`
+                : `Tidak ada boks aktif di rak ini yang cukup menampung ${butuhLembar} lembar. Sistem merekomendasikan Boks Baru (BOX-${nomorBoksBaru}).`,
         }
       }
     }

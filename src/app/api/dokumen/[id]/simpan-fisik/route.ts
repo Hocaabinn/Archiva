@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { alokasiBoks, simpanDokumenBoks, type BoksRecord } from '@/lib/server-boks'
+import {
+  alokasiBoks,
+  ambilDetailDokumenBoks,
+  tandaiReservasiJadiFisik,
+  BoksPilihanError,
+  type BoksRecord,
+} from '@/lib/server-boks'
 import { catatLogAktivitas } from '@/lib/server-dokumen'
 import { inferensiJenisDokumen, isKolomJenisBelumAda } from '@/lib/jenis-dokumen'
 
@@ -170,21 +176,33 @@ export async function POST(
     // Alokasi boks WAJIB berhasil sebelum status boleh maju (Rekaman 1 poin 1).
     try {
       if (tetapDiBoksRencana && existingBoks) {
-        // Konfirmasi boks rencana dari tahap upload tanpa membuat boks baru.
-        allocatedBoksId = existingBoks.id
-        allocatedNomorBoks = existingBoks.nomor_boks
-        await simpanDokumenBoks(doc.id, [
-          {
-            boks: existingBoks,
-            jumlah_lembar: Math.max(1, doc.jumlah_halaman || 1),
-            urutan: 1,
-          },
-        ])
+        // Konfirmasi boks rencana dari tahap upload tanpa membuat boks
+        // baru: pakai detail reservasi tersimpan apa adanya (termasuk
+        // dokumen besar yang terpecah ke beberapa boks), lalu tandai
+        // reservasinya menjadi alokasi fisik.
+        const detailRencana = await ambilDetailDokumenBoks(doc.id)
+        const totalRencana = detailRencana.reduce((acc, d) => acc + d.jumlah_lembar, 0)
+        if (detailRencana.length > 0 && totalRencana >= Math.max(1, doc.jumlah_halaman || 1)) {
+          allocatedBoksId = detailRencana[0].boks.id
+          allocatedNomorBoks = detailRencana.map((d) => d.boks.nomor_boks).join(', ')
+          await tandaiReservasiJadiFisik(doc.id)
+        } else {
+          // Reservasi tidak ada/kurang (mis. sudah kedaluwarsa dilepas
+          // cron): alokasikan ulang atomik ke rak rencana.
+          const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
+            dokumenId: doc.id,
+            jenisAlokasi: 'fisik',
+          })
+          allocatedBoksId = boksResult.id
+          allocatedNomorBoks =
+            boksResult.detailAlokasi?.map((d) => d.boks.nomor_boks).join(', ') || boksResult.nomor_boks
+        }
       } else {
         const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
           pilihanBoksId: modeBoks === 'boks_lama' && boksIdInput ? boksIdInput : null,
           buatBoksBaru: modeBoks === 'boks_baru',
-          excludeDokumenId: doc.id,
+          dokumenId: doc.id,
+          jenisAlokasi: 'fisik',
         })
         if (!boksResult?.id || !boksResult.detailAlokasi?.length) {
           throw new Error('Alokasi boks tidak menghasilkan boks tujuan.')
@@ -192,13 +210,12 @@ export async function POST(
         allocatedBoksId = boksResult.id
         allocatedNomorBoks =
           boksResult.detailAlokasi.map((d) => d.boks.nomor_boks).join(', ') || boksResult.nomor_boks
-        await simpanDokumenBoks(doc.id, boksResult.detailAlokasi)
       }
     } catch (boksErr) {
       const msg = boksErr instanceof Error ? boksErr.message : 'Alokasi boks gagal.'
       return NextResponse.json(
         { error: `Penyimpanan fisik gagal, status dokumen tidak berubah: ${msg}` },
-        { status: 500 }
+        { status: boksErr instanceof BoksPilihanError ? 409 : 500 }
       )
     }
 

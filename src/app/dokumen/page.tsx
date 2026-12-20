@@ -267,6 +267,9 @@ function DaftarDokumenContent() {
   const statusParam = searchParams.get('status')
   const kategoriParam = searchParams.get('kategori')
   const queryParam = searchParams.get('q')
+  // Filter tahun persis dari grafik tren dashboard (?tahun=2026): tahun
+  // berkas masuk (created_at), bukan pencarian teks bebas.
+  const tahunParam = searchParams.get('tahun')
   const [supabase] = useState(() => createClient())
 
   // Data
@@ -309,6 +312,7 @@ function DaftarDokumenContent() {
   const [selectedPemegang, setSelectedPemegang] = useState('semua')
   const [selectedLokasi, setSelectedLokasi] = useState('semua')
   const [startDateFilter, setStartDateFilter] = useState('')
+  const [selectedTahun, setSelectedTahun] = useState(tahunParam || '')
   const [endDateFilter, setEndDateFilter] = useState('')
   const [showFilterLanjutan, setShowFilterLanjutan] = useState(false)
   const [sortBy, setSortBy] = useState('terbaru')
@@ -322,6 +326,14 @@ function DaftarDokumenContent() {
   useEffect(() => {
     if (statusParam) setSelectedStatus(statusParam)
   }, [statusParam])
+
+  // Sinkronkan filter tahun bila parameter URL berubah (navigasi dari
+  // grafik tren dashboard) tanpa effect.
+  const [tahunParamTerakhir, setTahunParamTerakhir] = useState(tahunParam)
+  if (tahunParam !== tahunParamTerakhir) {
+    setTahunParamTerakhir(tahunParam)
+    if (tahunParam) setSelectedTahun(tahunParam)
+  }
 
   // Modal & form
   const [formMode, setFormMode] = useState<'edit' | null>(null)
@@ -368,31 +380,39 @@ function DaftarDokumenContent() {
     const activeUnitId = unitIdParam !== undefined ? unitIdParam : userUnitId
     const activeUserId = currentUserId !== undefined ? currentUserId : userId
 
-    let query = supabase.from('dokumen').select(DOC_SELECT).order('created_at', { ascending: false })
-
-    // Blueprint 3.3 & 5.2: Atasan Arsip Aktif dan PIC Arsip Aktif hanya mengelola/melihat dokumen unit organisasinya
-    if ((activeRole === 'atasan_aktif' || activeRole === 'pic_aktif') && activeUnitId) {
-      if (activeUserId) {
-        query = query.or(`unit_id.eq.${activeUnitId},pemilik_id.eq.${activeUserId}`)
-      } else {
-        query = query.eq('unit_id', activeUnitId)
+    const buatQuery = () => {
+      let query = supabase.from('dokumen').select(DOC_SELECT).order('created_at', { ascending: false })
+      // Blueprint 3.3 & 5.2: Atasan Arsip Aktif dan PIC Arsip Aktif hanya mengelola/melihat dokumen unit organisasinya
+      if ((activeRole === 'atasan_aktif' || activeRole === 'pic_aktif') && activeUnitId) {
+        if (activeUserId) {
+          query = query.or(`unit_id.eq.${activeUnitId},pemilik_id.eq.${activeUserId}`)
+        } else {
+          query = query.eq('unit_id', activeUnitId)
+        }
+      } else if (activeRole === 'pic_inaktif' || activeRole === 'atasan_inaktif') {
+        // Role Inaktif hanya melihat & mengelola dokumen berstatus inaktif
+        query = query.eq('status', 'inaktif')
       }
-    } else if (activeRole === 'pic_inaktif' || activeRole === 'atasan_inaktif') {
-      // Role Inaktif hanya melihat & mengelola dokumen berstatus inaktif
-      query = query.eq('status', 'inaktif')
+      return query
     }
 
-    const [{ data, error }, lokasiRes] = await Promise.all([
-      query,
-      fetch('/api/lokasi').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ])
-    if (error) throw error
+    // Berhalaman sampai habis agar daftar tidak terpotong batas PostgREST.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data: any[] = []
+    const lokasiPromise = fetch('/api/lokasi').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    for (let dari = 0; ; dari += 1000) {
+      const { data: halaman, error } = await buatQuery().range(dari, dari + 999)
+      if (error) throw error
+      data.push(...(halaman || []))
+      if (!halaman || halaman.length < 1000) break
+    }
+    const lokasiRes = await lokasiPromise
     const lokasiMap = new Map<string, LokasiNode>()
     const rawLok: LokasiNode[] = lokasiRes?.allRaw || lokasiRes?.raw || []
     rawLok.forEach((l) => {
       if (l?.id) lokasiMap.set(l.id, l)
     })
-    const rows = (data || []).map((row) => mapDocRow(row, lokasiMap))
+    const rows = data.map((row) => mapDocRow(row, lokasiMap))
     setDocuments(rows)
 
     // Load persetujuan_hapus logs untuk audit & hak hapus Superadmin
@@ -567,13 +587,19 @@ function DaftarDokumenContent() {
           matchTanggal = matchTanggal && doc.tanggal_dokumen <= endDateFilter
         }
 
+        // 6b. Filter tahun persis (?tahun= dari grafik tren dashboard):
+        // tahun berkas masuk (created_at), sama dengan dasar tren.
+        const matchTahun =
+          !selectedTahun ||
+          (doc.created_at ? String(new Date(doc.created_at).getFullYear()) === selectedTahun : false)
+
         // 7. Filter teks per kolom (ikon di judul kolom tabel)
         const memuat = (nilai: string, cari: string) => (nilai || '').toLowerCase().includes(cari.trim().toLowerCase())
         const matchKolom =
           memuat(`${doc.nomor_ppl || ''} ${doc.nomor_dokumen || ''}`, filterPayment) &&
           memuat(doc.judul, filterJudul)
 
-        return matchSearch && matchKategori && matchStatus && matchPemegang && matchLokasi && matchTanggal && matchKolom
+        return matchSearch && matchKategori && matchStatus && matchPemegang && matchLokasi && matchTanggal && matchTahun && matchKolom
       })
       .sort((a, b) => {
         // Saat mencari: urutkan berdasarkan kecocokan dulu, pilihan urutan jadi penentu seri
@@ -588,7 +614,7 @@ function DaftarDokumenContent() {
         if (sortBy === 'kadaluarsa') return (sisaHari(a.tanggal_kadaluarsa) ?? 99999) - (sisaHari(b.tanggal_kadaluarsa) ?? 99999)
         return (b.created_at || b.kode_arsip).localeCompare(a.created_at || a.kode_arsip)
       })
-  }, [documents, searchQuery, selectedStatus, selectedKategori, selectedPemegang, selectedLokasi, startDateFilter, endDateFilter, sortBy, filterPayment, filterJudul])
+  }, [documents, searchQuery, selectedStatus, selectedKategori, selectedPemegang, selectedLokasi, startDateFilter, endDateFilter, selectedTahun, sortBy, filterPayment, filterJudul])
 
   const totalPages = Math.max(1, Math.ceil(filteredDocs.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -1000,7 +1026,7 @@ function DaftarDokumenContent() {
   }
 
   const adaFilter = Boolean(
-    filterPayment || filterJudul || startDateFilter || endDateFilter ||
+    filterPayment || filterJudul || startDateFilter || endDateFilter || selectedTahun ||
     selectedStatus !== defaultStatus || selectedKategori !== 'semua' || selectedPemegang !== 'semua' ||
     selectedLokasi !== 'semua' || sortBy !== 'terbaru'
   )
@@ -1009,6 +1035,7 @@ function DaftarDokumenContent() {
     setFilterJudul('')
     setStartDateFilter('')
     setEndDateFilter('')
+    setSelectedTahun('')
     setSelectedStatus(defaultStatus)
     setSelectedKategori('semua')
     setSelectedPemegang('semua')
@@ -1414,6 +1441,17 @@ function DaftarDokumenContent() {
                     <span className="h-2 w-2 rounded-full bg-[#1E3A5F]" />
                   )}
                 </button>
+                {selectedTahun && (
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedTahun(''); setPage(1) }}
+                    title="Hapus filter tahun"
+                    className="flex items-center gap-1.5 rounded-lg border border-[#1E3A5F] bg-[#EEF7FD] px-3 py-2 text-sm font-medium text-[#1E3A5F]"
+                  >
+                    <span>Tahun {selectedTahun}</span>
+                    <span aria-hidden>×</span>
+                  </button>
+                )}
                 <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className={`${inputClass} w-auto cursor-pointer`}>
                   <option value="terbaru">Terbaru</option>
                   <option value="terlama">Terlama</option>
