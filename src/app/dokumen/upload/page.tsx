@@ -1069,11 +1069,11 @@ export default function UploadDokumenPage() {
 
             {/* Kotak Kode Arsip Monospace Besar */}
             <div className="p-4 bg-white border border-[#BAE6FD] rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                   KODE ARSIP LENGKAP (PREVIEW HASIL GENERATE):
                 </div>
-                <div className="font-mono font-bold text-base sm:text-xl text-[#0F172A] tracking-wider">
+                <div className="font-mono font-bold text-[13px] sm:text-xl text-[#0F172A] tracking-normal sm:tracking-wider break-all leading-relaxed">
                   {isNonPayment ? (
                     nomorDokumenNonPayment ? (
                       <span className="text-[#0284C7]">{nomorDokumenNonPayment}</span>
@@ -1098,9 +1098,9 @@ export default function UploadDokumenPage() {
                 </div>
               </div>
 
-              <div className="sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-[#F1F5F9]">
+              <div className="min-w-0 sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-[#F1F5F9]">
                 <span className="text-[10px] font-mono text-[#64748B] block">Format Pola SIG:</span>
-                <span className="text-[11px] font-mono font-semibold text-[#0369A1] bg-[#F0F9FF] border border-[#BAE6FD] px-2 py-0.5 rounded">
+                <span className="inline-block max-w-full break-all text-[10px] sm:text-[11px] font-mono font-semibold text-[#0369A1] bg-[#F0F9FF] border border-[#BAE6FD] px-2 py-0.5 rounded">
                   TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER
                 </span>
               </div>
