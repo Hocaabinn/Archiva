@@ -1714,7 +1714,7 @@ export interface QuadTrackState {
  * - "Terkunci" hanya setelah posisi stabil beberapa frame berturut-turut.
  */
 export class QuadTracker {
-  static readonly LOCK_FRAMES = 3
+  static readonly LOCK_FRAMES = 2
   private smoothed: NormalizedQuad | null = null
   private stableCount = 0
   private missedCount = 0
@@ -1744,8 +1744,8 @@ export class QuadTracker {
 
     this.missedCount = 0
     const next = detection.quad
-    // Deteksi yang sangat yakin langsung dihitung 2 frame → garis hijau muncul hampir seketika
-    const gain = detection.confidence >= 0.8 ? 2 : 1
+    // Deteksi yang yakin langsung dihitung 2 frame → garis hijau mengunci lebih cepat
+    const gain = detection.confidence >= 0.72 ? 2 : 1
     if (!this.smoothed) {
       this.smoothed = next
       this.stableCount = gain
@@ -2057,16 +2057,16 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
     if (d1 > -1.3 && d1 < 1.3) d1 = 0
     let d2 = L - blur2[i]
     if (d2 > -2.2 && d2 < 2.2) d2 = 0
-    const s = Math.max(0, Math.min(255, L + 1.85 * d1 + 1.25 * d2))
+    const s = Math.max(0, Math.min(255, L + 2.15 * d1 + 1.4 * d2))
     sharpArr[i] = s
     hist[s | 0]++
   }
 
-  // Titik tinta adaptif: persentil gelap (0,35%) dari gambar itu sendiri.
-  // Teks tipis / lembut (abu-abu 150-190) tetap dipetakan jadi hitam pekat, bukan hilang jadi putih.
+  // Titik tinta adaptif: persentil gelap (0,5%) dari gambar itu sendiri.
+  // Teks tipis / lembut (abu-abu 150-195) tetap dipetakan jadi hitam pekat, bukan hilang jadi putih.
   let acc = 0
-  let inkLevel = 40
-  const inkTarget = n * 0.0035
+  let inkLevel = 44
+  const inkTarget = n * 0.005
   for (let b = 0; b < 256; b++) {
     acc += hist[b]
     if (acc >= inkTarget) {
@@ -2074,9 +2074,9 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
       break
     }
   }
-  inkLevel = Math.max(12, Math.min(152, inkLevel))
-  const paperLevel = 236
-  const range = Math.max(60, paperLevel - inkLevel)
+  inkLevel = Math.max(14, Math.min(158, inkLevel))
+  const paperLevel = 232
+  const range = Math.max(58, paperLevel - inkLevel)
 
   // Tahap 3: kurva tinta adaptif (latar putih #FFFFFF, tinta hitam pekat 600 DPI, warna stempel/pena tetap hidup)
   for (let i = 0; i < n; i++) {
@@ -2090,15 +2090,15 @@ function applyMagicPrintHd(data: Uint8ClampedArray, w: number, h: number): void 
     let nb = data[k + 2]
     const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb)
 
-    if (t >= 0.87 && chroma < 38) {
+    if (t >= 0.88 && chroma < 38) {
       nr = 255
       ng = 255
       nb = 255
     } else {
-      // gamma 1.8 menggelapkan teks tipis agar setajam cetak laser; zona 0.72-0.87 dihaluskan ke putih tanpa gerigi
-      let u = Math.pow(t, 1.8)
-      if (t > 0.72) {
-        const q = (t - 0.72) / 0.15
+      // gamma 2.05 menggelapkan teks tipis agar setajam cetak laser; zona 0.76-0.88 dihaluskan ke putih tanpa gerigi
+      let u = Math.pow(t, 2.05)
+      if (t > 0.76) {
+        const q = (t - 0.76) / 0.12
         const sm = q * q * (3 - 2 * q)
         u = u + (1 - u) * sm
       }
