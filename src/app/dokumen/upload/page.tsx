@@ -1026,11 +1026,11 @@ export default function UploadDokumenPage() {
           </div>
         )}
 
-        {/* Hanya kartu preview kode yang menempel di bawah topbar saat di-scroll (layar md ke atas) */}
-        <div className="md:sticky md:top-16 z-10 bg-[#F7F8FC] md:-my-3 md:py-3">
+        {/* Kartu preview kode menempel di atas saat di-scroll (HP & laptop) */}
+        <div className="sticky top-0 md:top-16 z-20 bg-[#F7F8FC] -mx-1 px-1 py-2 md:mx-0 md:px-0 md:-my-3 md:py-3">
           {/* KARTU PREVIEW KODE ARSIP OTOMATIS (SIG) - BIRU LANGIT & PUTIH */}
-          <div className="border border-[#BAE6FD] bg-linear-to-b from-[#F0F9FF] to-[#E0F2FE]/50 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#BAE6FD] pb-3">
+          <div className="border border-[#BAE6FD] bg-linear-to-b from-[#F0F9FF] to-[#E0F2FE]/50 rounded-2xl p-3 sm:p-6 shadow-xs space-y-2.5 sm:space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#BAE6FD] pb-2 sm:pb-3">
               <div className="flex items-center gap-2">
                 <span className="flex items-center justify-center w-6 h-6 rounded-md bg-[#0284C7] text-white">
                   <QrCode className="w-3.5 h-3.5" />
@@ -1068,7 +1068,7 @@ export default function UploadDokumenPage() {
             </div>
 
             {/* Kotak Kode Arsip Monospace Besar */}
-            <div className="p-4 bg-white border border-[#BAE6FD] rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-2.5 sm:p-4 bg-white border border-[#BAE6FD] rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
               <div className="min-w-0">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                   KODE ARSIP LENGKAP (PREVIEW HASIL GENERATE):
@@ -1098,7 +1098,7 @@ export default function UploadDokumenPage() {
                 </div>
               </div>
 
-              <div className="min-w-0 sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-[#F1F5F9]">
+              <div className="hidden sm:block min-w-0 sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-[#F1F5F9]">
                 <span className="text-[10px] font-mono text-[#64748B] block">Format Pola SIG:</span>
                 <span className="inline-block max-w-full break-all text-[10px] sm:text-[11px] font-mono font-semibold text-[#0369A1] bg-[#F0F9FF] border border-[#BAE6FD] px-2 py-0.5 rounded">
                   TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER
@@ -1106,9 +1106,9 @@ export default function UploadDokumenPage() {
               </div>
             </div>
 
-            {/* Breakdown Komponen Token */}
+            {/* Breakdown Komponen Token (tampil di tablet/laptop agar preview freeze di HP tetap ringkas) */}
             {!isNonPayment && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-[11px] font-mono">
+              <div className="hidden sm:grid sm:grid-cols-4 gap-2.5 pt-1 text-[11px] font-mono">
                 <div className="border border-[#BAE6FD] bg-white rounded-lg p-2.5 shadow-2xs">
                   <span className="text-[#64748B] block text-[10px]">1. Tahun Dokumen</span>
                   <span className="font-bold text-[#0284C7] text-xs">{tahunDokumen || '(Wajib diisi)'}</span>
