@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireLogin, PERAN_OPERASIONAL } from '@/lib/server-admin'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { parseKeteranganTransfer as parseTahapTransfer } from '@/lib/transfer-ba'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,26 +31,15 @@ function parseKeteranganTransfer(ket: string | null | undefined) {
 
   const parts = rawParts.filter((p) => !p.startsWith('SCAN_VERIFIED:'))
   const nomorBa = parts[1] || 'BAST-TRANSFER'
-  let tahapAtasan: 'menunggu_atasan' | 'disetujui_atasan' | 'ditolak_atasan' = 'disetujui_atasan'
-  let disetujuiAtasanOleh: string | null = null
-  let catatan = ''
-
-  if ((ket || '').includes('MENUNGGU_ATASAN')) {
-    tahapAtasan = 'menunggu_atasan'
-    catatan = parts.slice(3).join(' | ')
-  } else if ((ket || '').includes('DISETUJUI_ATASAN:')) {
-    tahapAtasan = 'disetujui_atasan'
-    const token = parts.find((p) => p.startsWith('DISETUJUI_ATASAN:'))
-    disetujuiAtasanOleh = token ? token.replace('DISETUJUI_ATASAN:', '').trim() : null
-    catatan = parts.slice(3).join(' | ')
-  } else if ((ket || '').includes('DITOLAK_ATASAN:')) {
-    tahapAtasan = 'ditolak_atasan'
-    const token = parts.find((p) => p.startsWith('DITOLAK_ATASAN:'))
-    disetujuiAtasanOleh = token ? token.replace('DITOLAK_ATASAN:', '').trim() : null
-    catatan = parts.slice(3).join(' | ')
-  } else {
-    catatan = parts.slice(2).join(' | ')
-  }
+  // Fail-closed (Rekaman 1 poin 5): baris lama tanpa token tahap dianggap
+  // belum diputuskan Atasan, bukan sudah disetujui.
+  const parsedTahap = parseTahapTransfer(ket)
+  const tahapAtasan = parsedTahap.tahapAtasan
+  const disetujuiAtasanOleh = parsedTahap.disetujuiAtasanOleh
+  const catatan =
+    tahapAtasan === 'menunggu_atasan' && !parts.includes('MENUNGGU_ATASAN')
+      ? parts.slice(2).join(' | ')
+      : parts.slice(3).join(' | ')
 
   return { nomorBa, tahapAtasan, disetujuiAtasanOleh, catatan, scanVerifikasi }
 }

@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { catatLogAktivitas, kirimNotifikasiKeUser, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
 import { alokasiBoks, simpanDokumenBoks } from '@/lib/server-boks'
+import { parseKeteranganTransfer } from '@/lib/transfer-ba'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,6 +27,11 @@ interface RouteParams {
  *   2. Status serah_terima menjadi 'Ditolak'
  *   3. Dokumen tetap berstatus 'aktif' dan pemegang tetap PIC Arsip Aktif
  *   4. Log dan notifikasi dicatat
+ *
+ * Gerbang Atasan (Rekaman 1 poin 5): terima DAN tolak sama-sama hanya boleh
+ * setelah token DISETUJUI_ATASAN tercatat. Baris lama tanpa token dianggap
+ * belum diputuskan Atasan dan tidak lolos. Terima gagal sekalian bila
+ * alokasi boks inaktif atau migrasi file gagal: status tidak maju diam-diam.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -103,6 +109,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const nowISO = new Date().toISOString()
     const penerimaNama = profile.nama_lengkap || profile.email
 
+    // Gerbang persetujuan Atasan untuk terima maupun tolak. Token harus
+    // DISETUJUI_ATASAN; MENUNGGU_ATASAN / tanpa token (data lama) ditolak.
+    if (parseKeteranganTransfer(st.keterangan).tahapAtasan !== 'disetujui_atasan') {
+      return NextResponse.json(
+        {
+          error:
+            'Pengajuan transfer ini belum disetujui oleh Atasan Arsip Aktif, jadi belum dapat diterima maupun ditolak oleh PIC Arsip Inaktif.',
+        },
+        { status: 400 }
+      )
+    }
+
     // =========================================================================
     // SKENARIO A: PENOLAKAN VERIFIKASI TRANSFER
     // =========================================================================
@@ -114,14 +132,23 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         )
       }
 
-      // 1. Update status serah_terima menjadi 'Ditolak'
-      await admin
+      // 1. Update status serah_terima menjadi 'Ditolak' (bersyarat status
+      // awal, anti race terima vs tolak bersamaan)
+      const { data: updatedRows, error: updateErr } = await admin
         .from('serah_terima')
         .update({
           status_serah: 'Ditolak',
           keterangan: `${st.keterangan || ''} | DITOLAK_VERIFIKASI: ${alasanPenolakan}`,
         })
         .eq('id', st.id)
+        .eq('status_serah', 'Menunggu konfirmasi')
+        .select('id')
+      if (updateErr || !updatedRows?.length) {
+        return NextResponse.json(
+          { error: `Penolakan gagal dicatat: ${updateErr?.message || 'status transfer berubah saat diproses'}` },
+          { status: 500 }
+        )
+      }
 
       // 2. Dokumen TETAP berstatus 'aktif' dan pemegang tetap di penyerah (PIC Aktif)
       // 3. Catat log aktivitas
@@ -151,9 +178,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // =========================================================================
     // SKENARIO B: PENERIMAAN & VERIFIKASI TRANSFER (WAJIB PERSETUJUAN ATASAN + SCAN)
     // =========================================================================
-    if ((st.keterangan || '').includes('MENUNGGU_ATASAN')) {
+    // Cek ulang status dokumen saat terima: hanya dokumen Aktif yang boleh
+    // berpindah menjadi Inaktif lewat transfer ini.
+    if (doc.status !== 'aktif') {
       return NextResponse.json(
-        { error: 'Pengajuan transfer ini belum disetujui oleh Atasan Arsip Aktif.' },
+        {
+          error: `Dokumen tidak lagi berstatus Aktif (status saat ini: ${doc.status}), penerimaan transfer dibatalkan.`,
+        },
         { status: 400 }
       )
     }
@@ -228,56 +259,116 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    let inaktifBoksId = null
+    if (!targetRakId) {
+      return NextResponse.json(
+        { error: 'Rak Inaktif tujuan tidak ditemukan di Master Lokasi. Penerimaan dibatalkan, status tidak berubah.' },
+        { status: 400 }
+      )
+    }
+
+    // 2. Klaim baris serah terima secara bersyarat (anti race terima ganda):
+    // hanya satu proses yang berhasil mengubah Menunggu konfirmasi ->
+    // Diterima. Bila langkah berikutnya gagal, klaim dikembalikan.
+    const { data: claimedRows, error: claimErr } = await admin
+      .from('serah_terima')
+      .update({ status_serah: 'Diterima', tanggal_terima: nowISO })
+      .eq('id', st.id)
+      .eq('status_serah', 'Menunggu konfirmasi')
+      .select('id')
+    if (claimErr || !claimedRows?.length) {
+      return NextResponse.json(
+        { error: `Transfer ini sudah diproses atau statusnya berubah: ${claimErr?.message || 'muat ulang antrean'}` },
+        { status: 409 }
+      )
+    }
+
+    const batalkanKlaim = async () => {
+      await admin
+        .from('serah_terima')
+        .update({ status_serah: 'Menunggu konfirmasi', tanggal_terima: null })
+        .eq('id', st.id)
+        .eq('status_serah', 'Diterima')
+    }
+
+    // 3. Alokasi boks inaktif + relasi dokumen_boks WAJIB berhasil.
+    let inaktifBoksId: string | null = null
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let detailAlokasiInaktif: any[] = []
-
-    if (targetRakId) {
-      try {
-        const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
-          pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
-          buatBoksBaru: modeBoksInput === 'boks_baru',
-          excludeDokumenId: doc.id,
-        })
-        if (boksResult) {
-          inaktifBoksId = boksResult.id
-          detailAlokasiInaktif = boksResult.detailAlokasi || []
-        }
-      } catch (boksErr) {
-        console.warn('Gagal alokasi box inaktif:', boksErr)
+    try {
+      const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
+        pilihanBoksId: modeBoksInput === 'boks_lama' && boksIdInput ? boksIdInput : null,
+        buatBoksBaru: modeBoksInput === 'boks_baru',
+        excludeDokumenId: doc.id,
+      })
+      if (!boksResult?.id || !boksResult.detailAlokasi?.length) {
+        throw new Error('Alokasi boks inaktif tidak menghasilkan boks tujuan.')
       }
+      inaktifBoksId = boksResult.id
+      detailAlokasiInaktif = boksResult.detailAlokasi
+      await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
+    } catch (boksErr) {
+      await batalkanKlaim()
+      const msg = boksErr instanceof Error ? boksErr.message : 'Alokasi boks inaktif gagal.'
+      return NextResponse.json(
+        { error: `Penerimaan transfer gagal, status tidak berubah: ${msg}` },
+        { status: 500 }
+      )
     }
 
-    // 2. Pemindahan file storage dari 'arsip-aktif' ke 'arsip-inaktif' (copy terverifikasi lalu hapus)
+    // 4. Migrasi file storage arsip-aktif -> arsip-inaktif WAJIB berhasil:
+    // copy terverifikasi, baru hapus dari bucket lama. Bila percobaan
+    // sebelumnya sudah memindahkan file, salinan di bucket inaktif diterima
+    // sebagai bukti migrasi selesai (retry aman).
     const currentBucket = doc.bucket || 'arsip-aktif'
+    let filePathFinal = doc.file_path
     if (doc.file_path && currentBucket !== 'arsip-inaktif') {
-      const { data: fileBlob, error: dlErr } = await admin.storage
-        .from(currentBucket)
-        .download(doc.file_path)
+      const inaktifPath = `inaktif/${doc.file_path.replace(/^aktif\//, '')}`
+      try {
+        const { data: fileBlob, error: dlErr } = await admin.storage
+          .from(currentBucket)
+          .download(doc.file_path)
 
-      if (dlErr || !fileBlob) {
-        console.warn(`File dokumen ${doc.kode_arsip} tidak dapat didownload untuk migrasi:`, dlErr)
-      } else {
-        const fileBuffer = Buffer.from(await fileBlob.arrayBuffer())
-        const inaktifPath = `inaktif/${doc.file_path.replace(/^aktif\//, '')}`
-
-        const { error: upErr } = await admin.storage
-          .from('arsip-inaktif')
-          .upload(inaktifPath, fileBuffer, {
-            contentType: fileBlob.type || 'application/pdf',
-            upsert: true,
-          })
-
-        if (!upErr) {
-          // Verifikasi berhasil upload baru hapus dari bucket lama
-          await admin.storage.from(currentBucket).remove([doc.file_path])
-          // Update file_path baru di dokumen
-          doc.file_path = inaktifPath
+        if (dlErr || !fileBlob) {
+          const { data: sudahDiInaktif } = await admin.storage
+            .from('arsip-inaktif')
+            .download(inaktifPath)
+          if (!sudahDiInaktif) {
+            throw new Error(
+              `Berkas dokumen tidak ditemukan di bucket ${currentBucket} maupun arsip-inaktif.`
+            )
+          }
+          filePathFinal = inaktifPath
+        } else {
+          const fileBuffer = Buffer.from(await fileBlob.arrayBuffer())
+          const { error: upErr } = await admin.storage
+            .from('arsip-inaktif')
+            .upload(inaktifPath, fileBuffer, {
+              contentType: fileBlob.type || 'application/pdf',
+              upsert: true,
+            })
+          if (upErr) {
+            throw new Error(`Gagal mengunggah berkas ke bucket arsip-inaktif: ${upErr.message}`)
+          }
+          const { error: rmErr } = await admin.storage
+            .from(currentBucket)
+            .remove([doc.file_path])
+          if (rmErr) {
+            throw new Error(`Gagal menghapus berkas lama dari bucket ${currentBucket}: ${rmErr.message}`)
+          }
+          filePathFinal = inaktifPath
         }
+      } catch (migrasiErr) {
+        await batalkanKlaim()
+        const msg = migrasiErr instanceof Error ? migrasiErr.message : 'Migrasi berkas gagal.'
+        return NextResponse.json(
+          { error: `Penerimaan transfer gagal, status tidak berubah: ${msg}` },
+          { status: 500 }
+        )
       }
     }
 
-    // 3. Update status dokumen menjadi 'inaktif', bucket 'arsip-inaktif', pemegang ke PIC Inaktif, lokasi Gudang Inaktif
-    const { error: updateDocErr } = await admin
+    // 5. Update dokumen menjadi Inaktif, bersyarat status masih Aktif.
+    const { data: updatedDocRows, error: updateDocErr } = await admin
       .from('dokumen')
       .update({
         status: 'inaktif',
@@ -285,26 +376,26 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         pemegang_saat_ini: user.id,
         boks_id: inaktifBoksId,
         lokasi_saat_ini: lokasiInaktifStr,
-        file_path: doc.file_path,
+        file_path: filePathFinal,
         updated_at: nowISO,
       })
       .eq('id', doc.id)
+      .eq('status', 'aktif')
+      .select('id')
 
-    if (updateDocErr) {
+    if (updateDocErr || !updatedDocRows?.length) {
+      await batalkanKlaim()
       return NextResponse.json(
-        { error: `Gagal memperbarui status dokumen: ${updateDocErr.message}` },
+        {
+          error: `Penerimaan transfer gagal, status tidak berubah: ${updateDocErr?.message || 'status dokumen berubah saat diproses'}`,
+        },
         { status: 500 }
       )
     }
 
-    // 3.1 Simpan Relasi Multi-Box Inaktif (M9)
-    if (detailAlokasiInaktif.length > 0) {
-      await simpanDokumenBoks(doc.id, detailAlokasiInaktif)
-    }
-
-    const boksLabel = detailAlokasiInaktif.length > 0
-      ? detailAlokasiInaktif.map((d) => `BOX-${d.boks.nomor_boks}`).join(', ')
-      : 'Box Inaktif'
+    const boksLabel = detailAlokasiInaktif
+      .map((d) => `BOX-${d.boks.nomor_boks}`)
+      .join(', ')
 
     const catatanBuktiFisik = adaFotoFisik
       ? 'Verifikasi fisik lengkap dengan foto.'
@@ -312,18 +403,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         ? `Verifikasi fisik tanpa foto (Alasan: ${alasanTanpaFoto || '-'}).`
         : 'Verifikasi fisik terkonfirmasi.'
 
-    // 4. Update status serah terima menjadi 'Diterima' & simpan lokasi + boks inaktif final
-    await admin
+    // 6. Lengkapi baris serah terima (sudah Diterima sejak klaim) dengan
+    // lokasi + boks inaktif final.
+    const { error: finalStErr } = await admin
       .from('serah_terima')
       .update({
-        status_serah: 'Diterima',
-        tanggal_terima: nowISO,
-        ke_lokasi: `${lokasiInaktifStr}${detailAlokasiInaktif.length > 0 ? ` (${boksLabel})` : ''}`,
+        ke_lokasi: `${lokasiInaktifStr} (${boksLabel})`,
         keterangan: `${st.keterangan || ''} | ${catatanBuktiFisik}`,
       })
       .eq('id', st.id)
+      .eq('status_serah', 'Diterima')
+    if (finalStErr) {
+      console.error('Gagal melengkapi baris serah terima setelah penerimaan:', finalStErr)
+    }
 
-    // 5. Catat log_aktivitas 'pindah_inaktif'
+
+    // 7. Catat log_aktivitas 'pindah_inaktif'
     await catatLogAktivitas({
       dokumen_id: doc.id,
       user_id: user.id,
@@ -331,7 +426,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       keterangan: `Verifikasi fisik penerimaan berkas transfer ${doc.kode_arsip} berhasil dikonfirmasi oleh PIC Arsip Inaktif (${penerimaNama}) pada ${nowISO}. ${catatanBuktiFisik} Dokumen resmi beralih ke status Inaktif, dipindahkan ke bucket arsip-inaktif, tersimpan di ${lokasiInaktifStr} (${boksLabel}).`,
     })
 
-    // 6. Notifikasi ke pemilik dokumen, penyerah (PIC Aktif), dan PIC Inaktif
+    // 8. Notifikasi ke pemilik dokumen, penyerah (PIC Aktif), dan PIC Inaktif
     if (doc.pemilik_id) {
       await kirimNotifikasiKeUser({
         userId: doc.pemilik_id,

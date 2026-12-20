@@ -311,8 +311,9 @@ export async function simpanDokumenBoks(
 
   const { error } = await admin.from('dokumen_boks').insert(rows)
   if (error) {
-    console.error('Error insert dokumen_boks:', error)
-    return
+    // Jangan ditelan: pemanggil (simpan fisik, terima transfer) wajib gagal
+    // sekalian agar status dokumen tidak maju tanpa relasi boks.
+    throw new Error(`Gagal menyimpan relasi dokumen_boks: ${error.message}`)
   }
 
   await sinkronkanTerisiBoks(affectedBoksIds)

@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import QRCode from 'qrcode'
 import { catatLogAktivitas, kirimNotifikasiKeUser } from '@/lib/server-dokumen'
+import { inferensiJenisDokumen, isKolomJenisBelumAda } from '@/lib/jenis-dokumen'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,14 +50,33 @@ export async function POST(
 
     // 3. Ambil data dokumen
     const admin = createAdminClient()
-    const { data: doc, error: docError } = await admin
+    // Jalur approve Atasan dipertahankan untuk data lama menunggu_persetujuan
+    // yang fisiknya sudah tersimpan; aktivasi hardcopy baru terjadi lewat
+    // konfirmasi simpan fisik (Rekaman 1). Dokumen Digital tidak lewat sini.
+    const kolomDokumen =
+      'id, kode_arsip, judul, status, pemilik_id, unit_id, boks_id, lokasi_saat_ini, disetujui_oleh'
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let docResult: any = await admin
       .from('dokumen')
-      .select('id, kode_arsip, judul, status, pemilik_id, unit_id, boks_id, lokasi_saat_ini')
+      .select(`${kolomDokumen}, jenis_dokumen`)
       .eq('id', id)
       .single()
+    if (docResult.error && isKolomJenisBelumAda(docResult.error)) {
+      docResult = await admin.from('dokumen').select(kolomDokumen).eq('id', id).single()
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const doc: any = docResult.data
+    const docError = docResult.error
 
     if (docError || !doc) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan.' }, { status: 404 })
+    }
+
+    if (inferensiJenisDokumen(doc) !== 'hardcopy') {
+      return NextResponse.json(
+        { error: 'Dokumen Digital tidak memerlukan persetujuan penyimpanan hardcopy.' },
+        { status: 400 }
+      )
     }
 
     if (doc.status !== 'menunggu_persetujuan') {
@@ -133,15 +153,31 @@ export async function POST(
       updatePayload.barcode_path = barcodeStoragePath
     }
 
-    const { error: updateError } = await admin
+    let updateResult = await admin
       .from('dokumen')
-      .update(updatePayload)
+      .update({ ...updatePayload, jenis_dokumen: 'hardcopy' })
       .eq('id', doc.id)
+      .eq('status', 'menunggu_persetujuan')
+      .select('id')
+    if (updateResult.error && isKolomJenisBelumAda(updateResult.error)) {
+      updateResult = await admin
+        .from('dokumen')
+        .update(updatePayload)
+        .eq('id', doc.id)
+        .eq('status', 'menunggu_persetujuan')
+        .select('id')
+    }
 
-    if (updateError) {
+    if (updateResult.error) {
       return NextResponse.json(
-        { error: `Gagal menyetujui dokumen: ${updateError.message}` },
+        { error: `Gagal menyetujui dokumen: ${updateResult.error.message}` },
         { status: 500 }
+      )
+    }
+    if (!updateResult.data || updateResult.data.length === 0) {
+      return NextResponse.json(
+        { error: 'Status dokumen berubah saat diproses. Muat ulang lalu coba lagi.' },
+        { status: 409 }
       )
     }
 

@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { catatLogAktivitas, kirimNotifikasiKePeran, kirimNotifikasiKeUser } from '@/lib/server-dokumen'
 import { generateBeritaAcaraTransferPDF } from '@/lib/pdf-transfer-arsip'
+import { escapeLike, parseKeteranganTransfer } from '@/lib/transfer-ba'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,14 +70,23 @@ export async function POST(request: NextRequest) {
         penyerah:dari_user_id ( id, nama_lengkap, email, unit_organisasi:unit_id(nama) ),
         penerima:ke_user_id ( id, nama_lengkap, email )
       `)
-      .ilike('keterangan', `%${nomorBa}%`)
+      // Pencocokan nomor BA persis per token keterangan (Rekaman 1 poin 3):
+      // query dibatasi pola berdelimiter, lalu difilter token nomornya sama
+      // persis, supaya nomor sebagian tidak mengenai batch lain.
+      .ilike('keterangan', `TRANSFER_INAKTIF | ${escapeLike(nomorBa)} |%`)
       .eq('status_serah', 'Menunggu konfirmasi')
 
     if (fetchErr) {
       return NextResponse.json({ error: fetchErr.message }, { status: 500 })
     }
 
-    const pendingAtasan = (rows || []).filter((r) => (r.keterangan || '').includes('MENUNGGU_ATASAN'))
+    const pendingAtasan = (rows || []).filter((r) => {
+      const parsed = parseKeteranganTransfer(r.keterangan)
+      // Baris lama tanpa token tahap = belum diputuskan Atasan, tetap bisa
+      // diputuskan di sini (tetapi tidak bisa diterima/ditolak PIC Inaktif
+      // sebelum keputusan ini tercatat).
+      return parsed.nomorBa === nomorBa && parsed.tahapAtasan === 'menunggu_atasan'
+    })
     if (pendingAtasan.length === 0) {
       return NextResponse.json(
         { error: `Batch transfer ${nomorBa} tidak ditemukan atau sudah diproses sebelumnya.` },
@@ -90,14 +100,25 @@ export async function POST(request: NextRequest) {
 
     if (aksi === 'tolak') {
       for (const r of pendingAtasan) {
-        const nextKet = (r.keterangan || '').replace('MENUNGGU_ATASAN', `DITOLAK_ATASAN:${namaAtasan}`) + ` | Alasan: ${alasan}`
-        await admin
+        const nextKet =
+          (r.keterangan || '').includes('MENUNGGU_ATASAN')
+            ? (r.keterangan || '').replace('MENUNGGU_ATASAN', `DITOLAK_ATASAN:${namaAtasan}`)
+            : `${r.keterangan || ''} | DITOLAK_ATASAN:${namaAtasan}`
+        const { data: updatedRows, error: updateErr } = await admin
           .from('serah_terima')
           .update({
             status_serah: 'Ditolak',
-            keterangan: nextKet,
+            keterangan: `${nextKet} | Alasan: ${alasan}`,
           })
           .eq('id', r.id)
+          .eq('status_serah', 'Menunggu konfirmasi')
+          .select('id')
+        if (updateErr || !updatedRows?.length) {
+          return NextResponse.json(
+            { error: `Penolakan transfer gagal dicatat: ${updateErr?.message || 'status batch berubah saat diproses'}` },
+            { status: 500 }
+          )
+        }
 
         await catatLogAktivitas({
           dokumen_id: r.dokumen_id,
@@ -176,20 +197,44 @@ export async function POST(request: NextRequest) {
         dokumenList: dokumenListForPdf,
       })
 
-      await admin.storage.from('arsip-aktif').upload(baPdfPath, Buffer.from(pdfBytes), {
-        contentType: 'application/pdf',
-        upsert: true,
-      })
+      const { error: uploadPdfErr } = await admin.storage
+        .from('arsip-aktif')
+        .upload(baPdfPath, Buffer.from(pdfBytes), {
+          contentType: 'application/pdf',
+          upsert: true,
+        })
+      if (uploadPdfErr) {
+        throw new Error(uploadPdfErr.message)
+      }
     } catch (pdfErr) {
-      console.warn('Gagal menerbitkan PDF BA setelah persetujuan atasan:', pdfErr)
+      // PDF gagal terbit = persetujuan gagal sekalian. Batch tetap
+      // Menunggu Persetujuan Atasan dan PDF tetap terkunci; Atasan dapat
+      // mencoba menyetujui lagi. Jangan tandai disetujui tanpa PDF.
+      const msg = pdfErr instanceof Error ? pdfErr.message : 'kesalahan tidak diketahui'
+      return NextResponse.json(
+        { error: `Persetujuan gagal: PDF Berita Acara tidak dapat diterbitkan (${msg}). Status batch tidak berubah.` },
+        { status: 500 }
+      )
     }
 
     for (const r of pendingAtasan) {
-      const nextKet = (r.keterangan || '').replace('MENUNGGU_ATASAN', `DISETUJUI_ATASAN:${namaAtasan}`)
-      await admin
+      const nextKet = (r.keterangan || '').includes('MENUNGGU_ATASAN')
+        ? (r.keterangan || '').replace('MENUNGGU_ATASAN', `DISETUJUI_ATASAN:${namaAtasan}`)
+        : `${r.keterangan || ''} | DISETUJUI_ATASAN:${namaAtasan}`
+      const { data: updatedRows, error: updateErr } = await admin
         .from('serah_terima')
         .update({ keterangan: nextKet, bukti_pdf_path: baPdfPath })
         .eq('id', r.id)
+        .eq('status_serah', 'Menunggu konfirmasi')
+        .select('id')
+      if (updateErr || !updatedRows?.length) {
+        return NextResponse.json(
+          {
+            error: `Persetujuan gagal dicatat penuh: ${updateErr?.message || 'status batch berubah saat diproses'}. Periksa antrean sebelum mencoba lagi.`,
+          },
+          { status: 500 }
+        )
+      }
 
       await catatLogAktivitas({
         dokumen_id: r.dokumen_id,

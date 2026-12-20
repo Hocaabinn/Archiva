@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { catatLogAktivitas, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
+import { inferensiJenisDokumen, isKolomJenisBelumAda } from '@/lib/jenis-dokumen'
+import { terbitkanNomorBaTransfer } from '@/lib/server-nomor-ba'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,15 +71,23 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Ambil dokumen-dokumen yang dipilih beserta relasi box (M9)
-    const { data: docs, error: docErr } = await admin
-      .from('dokumen')
-      .select(`
+    const kolomDokumen = `
         id, kode_arsip, nomor_dokumen, nomor_ppl, judul, status, disetujui_oleh, jumlah_halaman, tanggal_kadaluarsa, lokasi_saat_ini, boks_id,
         kategori_dokumen:kategori_id(nama),
         boks:boks_id(nomor_boks),
         dokumen_boks(urutan, jumlah_lembar, boks:boks_id(nomor_boks))
-      `)
+      `
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let docsResult: any = await admin
+      .from('dokumen')
+      .select(`${kolomDokumen}, jenis_dokumen`)
       .in('id', dokumen_ids)
+    if (docsResult.error && isKolomJenisBelumAda(docsResult.error)) {
+      docsResult = await admin.from('dokumen').select(kolomDokumen).in('id', dokumen_ids)
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const docs: any[] | null = docsResult.data
+    const docErr = docsResult.error
 
     if (docErr || !docs || docs.length === 0) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan.' }, { status: 404 })
@@ -92,8 +102,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Pastikan semua dokumen adalah Hardcopy (disetujui_oleh terisi), bukan Dokumen Digital
-    const digitalDocs = docs.filter((d) => !d.disetujui_oleh)
+    // Pastikan semua dokumen adalah Hardcopy (kolom jenis_dokumen M16, atau
+    // inferensi lama sebelum migrasi), bukan Dokumen Digital
+    const digitalDocs = docs.filter((d) => inferensiJenisDokumen(d) !== 'hardcopy')
     if (digitalDocs.length > 0) {
       return NextResponse.json(
         {
@@ -117,35 +128,16 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Generate Nomor BA/BST terstruktur & berurutan per bulan: BST/YYYY/MM/0001
+    // Nomor BA/BST BST/YYYY/MM/0001 menurut WIB, unik & atomik via RPC M16
+    // (fallback pra-migrasi di dalam helper). Lihat server-nomor-ba.ts.
     const now = new Date()
-    const yyyy = now.getFullYear()
-    const mm = String(now.getMonth() + 1).padStart(2, '0')
-    const baPrefix = `BST/${yyyy}/${mm}/`
-
-    const { data: existingBaRows } = await admin
-      .from('serah_terima')
-      .select('keterangan')
-      .ilike('keterangan', `%${baPrefix}%`)
-
-    let maxSeq = 0
-    const seqRegex = new RegExp(`BST/${yyyy}/${mm}/(\\d+)`)
-    for (const row of existingBaRows || []) {
-      const m = String(row.keterangan || '').match(seqRegex)
-      if (m) {
-        const num = parseInt(m[1], 10)
-        if (!Number.isNaN(num) && num > maxSeq) {
-          maxSeq = num
-        }
-      }
-    }
-    const nomorBa = `${baPrefix}${String(maxSeq + 1).padStart(4, '0')}`
+    const nomorBa = await terbitkanNomorBaTransfer(admin, user.id)
 
     // PDF Berita Acara baru diterbitkan & dapat diunduh setelah disetujui Atasan
     // 3. Buat record serah_terima untuk masing-masing dokumen dengan penanda TRANSFER_INAKTIF + MENUNGGU_ATASAN
     const createdStIds: string[] = []
     for (const d of docs) {
-      const { data: st } = await admin
+      const { data: st, error: stErr } = await admin
         .from('serah_terima')
         .insert({
           dokumen_id: d.id,
@@ -161,9 +153,19 @@ export async function POST(request: NextRequest) {
         .select('id')
         .single()
 
-      if (st) {
-        createdStIds.push(st.id)
+      if (stErr || !st) {
+        // Batch tidak boleh parsial diam-diam: bersihkan baris yang terlanjur
+        // dibuat. Nomor BA yang sudah diterbitkan hangus (celah urutan),
+        // tidak dipakai ulang.
+        if (createdStIds.length > 0) {
+          await admin.from('serah_terima').delete().in('id', createdStIds)
+        }
+        return NextResponse.json(
+          { error: `Pengajuan transfer gagal dicatat: ${stErr?.message || 'baris serah terima tidak terbentuk'}` },
+          { status: 500 }
+        )
       }
+      createdStIds.push(st.id)
 
       // Catat log aktivitas pengajuan transfer
       await catatLogAktivitas({

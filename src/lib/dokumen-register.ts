@@ -1,4 +1,5 @@
 import type { DokumenStatus } from '@/types'
+import { inferensiJenisDokumen, type JenisDokumen } from '@/lib/jenis-dokumen'
 
 export interface DocRow {
   id: string
@@ -18,6 +19,7 @@ export interface DocRow {
   boks_id?: string | null
   boks_nomor?: string
   rak_id?: string | null
+  jenis_dokumen: JenisDokumen
   isHardcopy: boolean
   tanggal_dokumen: string // yyyy-mm-dd
   tanggal_kadaluarsa: string | null // yyyy-mm-dd
@@ -43,6 +45,11 @@ export type LokasiNode = {
  * Query tunggal register dokumen yang dipakai bersama oleh:
  * - Daftar Dokumen (/dokumen)
  * - Penyimpanan Dokumen (/serah-terima)
+ *
+ * Catatan: `jenis_dokumen` (migrasi M16) sengaja TIDAK dimasukkan ke select
+ * ini agar query klien tidak gagal sebelum migrasi diterapkan. Jenis
+ * diturunkan di mapDocRow lewat inferensiJenisDokumen; baris yang kebetulan
+ * membawa kolom jenis_dokumen dari query lain tetap dihormati.
  */
 export const DOC_SELECT = `
   id, kode_arsip, nomor_dokumen, nomor_ppl, judul, deskripsi, status, kategori_id,
@@ -122,7 +129,8 @@ export function mapDocRow(d: any, lokasiMap?: Map<string, LokasiNode>): DocRow {
     boks_id: d.boks_id || (d.boks as any)?.id || null,
     boks_nomor: boksDisplay,
     rak_id: resolvedLokasiId || null,
-    isHardcopy: Boolean(d.disetujui_oleh),
+    jenis_dokumen: inferensiJenisDokumen(d),
+    isHardcopy: inferensiJenisDokumen(d) === 'hardcopy',
     tanggal_dokumen: d.tanggal_dokumen || '',
     tanggal_kadaluarsa: d.tanggal_kadaluarsa || null,
     created_at: d.created_at || d.tanggal_masuk || '',

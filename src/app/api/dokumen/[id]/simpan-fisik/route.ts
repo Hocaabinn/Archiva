@@ -2,17 +2,27 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { alokasiBoks, simpanDokumenBoks, type BoksRecord } from '@/lib/server-boks'
-import { catatLogAktivitas, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
+import { catatLogAktivitas } from '@/lib/server-dokumen'
+import { inferensiJenisDokumen, isKolomJenisBelumAda } from '@/lib/jenis-dokumen'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * POST /api/dokumen/[id]/simpan-fisik
- * PIC memindai QR / barcode berkas fisik (hardcopy) di menu Penyimpanan Dokumen (Opsi 2):
- * 1. Mengalokasikan berkas ke Box pada Rak tujuan di Master Lokasi.
- * 2. Jika dokumen sudah berstatus 'aktif' (Dokumen Digital), status TETAP 'aktif' (tanpa turun jadi Draft / tanpa approve ulang)
- *    dan langsung naik menjadi HARDCOPY.
- * 3. Jika dokumen berstatus 'menunggu_persetujuan' / 'ditolak', tetap diajukan sebagai 'menunggu_persetujuan' ke Atasan.
+ * PIC memindai QR / barcode berkas fisik (hardcopy) di menu Penyimpanan Dokumen.
+ *
+ * Aturan Rekaman 1 poin 1:
+ * 1. Aktivasi HANYA dari status 'menunggu_persetujuan' (Draft • Menunggu
+ *    Hardcopy) berjenis hardcopy, dan hanya bila alokasi boks berhasil.
+ *    Gagal alokasi = error, status tidak maju.
+ * 2. Dokumen ditolak/dibatalkan/digital tidak bisa dihidupkan/diubah jenis
+ *    lewat jalur ini. Dokumen aktif/inaktif hardcopy hanya boleh relokasi
+ *    (status tidak berubah).
+ * 3. Aktivasi hardcopy terjadi saat konfirmasi simpan fisik ini (sesuai
+ *    Rekaman 1: fisik disimpan -> Aktif Hardcopy), jadi disetujui_oleh TIDAK
+ *    diisi PIC sendiri. Jalur approve Atasan (/approve) dipertahankan untuk
+ *    data lama menunggu_persetujuan yang sudah punya log fisik; jalur itu
+ *    tidak dihapus/dimatikan di sini.
  */
 export async function POST(
   request: NextRequest,
@@ -52,19 +62,44 @@ export async function POST(
 
     const admin = createAdminClient()
 
-    const { data: doc, error: docErr } = await admin
+    const kolomDokumen =
+      'id, kode_arsip, judul, status, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh'
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let docResult: any = await admin
       .from('dokumen')
-      .select('id, kode_arsip, judul, status, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa')
+      .select(`${kolomDokumen}, jenis_dokumen`)
       .eq('id', id)
       .single()
+    if (docResult.error && isKolomJenisBelumAda(docResult.error)) {
+      // Migrasi M16 belum diterapkan: baca tanpa kolom jenis, inferensi lama.
+      docResult = await admin.from('dokumen').select(kolomDokumen).eq('id', id).single()
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const doc: any = docResult.data
 
-    if (docErr || !doc) {
+    if (docResult.error || !doc) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan.' }, { status: 404 })
     }
 
-    if (doc.status === 'dibatalkan') {
+    const jenisDokumen = inferensiJenisDokumen(doc)
+    if (jenisDokumen !== 'hardcopy') {
       return NextResponse.json(
-        { error: 'Dokumen berstatus dibatalkan tidak dapat diubah lokasi penyimpanannya.' },
+        { error: 'Dokumen Digital tidak memiliki berkas fisik dan tidak dapat disimpan ke rak/boks.' },
+        { status: 400 }
+      )
+    }
+    if (doc.status === 'dibatalkan' || doc.status === 'ditolak') {
+      return NextResponse.json(
+        {
+          error: `Dokumen berstatus ${doc.status} tidak dapat diaktifkan/diubah lewat penyimpanan fisik.`,
+        },
+        { status: 400 }
+      )
+    }
+    const aktivasiDariDraft = doc.status === 'menunggu_persetujuan'
+    if (!aktivasiDariDraft && doc.status !== 'aktif' && doc.status !== 'inaktif') {
+      return NextResponse.json(
+        { error: `Status dokumen ${doc.status} tidak dapat diproses penyimpanan fisik.` },
         { status: 400 }
       )
     }
@@ -97,8 +132,8 @@ export async function POST(
     }
 
     // Validasi rak tujuan jika dipilih, atau gunakan rak dari rencana boks upload / rak aktif default
-    let targetRakId = rakId || existingBoks?.rak_id || ''
-    let targetLokasiLabel = lokasiLabel || doc.lokasi_saat_ini || 'Gedung A > Ruang Arsip Aktif > Rak 01'
+    const targetRakId = rakId || existingBoks?.rak_id || ''
+    const targetLokasiLabel = lokasiLabel || doc.lokasi_saat_ini || 'Gedung A > Ruang Arsip Aktif > Rak 01'
 
     if (targetRakId) {
       const { data: rakData } = await admin
@@ -113,15 +148,13 @@ export async function POST(
           { status: 400 }
         )
       }
-    } else {
-      const { data: defaultRak } = await admin
-        .from('lokasi')
-        .select('id')
-        .eq('tingkat', 'Rak')
-        .eq('status', 'Aktif')
-        .limit(1)
-        .maybeSingle()
-      if (defaultRak?.id) targetRakId = defaultRak.id
+    } else if (!existingBoks) {
+      // Tidak ada rak pilihan dan tidak ada rencana boks dari upload:
+      // jangan menebak rak aktif pertama. PIC wajib memilih rak tujuan.
+      return NextResponse.json(
+        { error: 'Pilih rak tujuan penyimpanan fisik terlebih dahulu.' },
+        { status: 400 }
+      )
     }
 
     let allocatedBoksId = doc.boks_id
@@ -134,34 +167,46 @@ export async function POST(
       (!rakId || rakId === existingBoks!.rak_id) &&
       (!boksIdInput || boksIdInput === existingBoks!.id)
 
-    if (tetapDiBoksRencana && existingBoks) {
-      // Langsung konfirmasi boks rencana dari tahap upload tanpa membuat boks baru atau menggandakan lembar
-      allocatedBoksId = existingBoks.id
-      allocatedNomorBoks = existingBoks.nomor_boks
-      await simpanDokumenBoks(doc.id, [
-        {
-          boks: existingBoks,
-          jumlah_lembar: Math.max(1, doc.jumlah_halaman || 1),
-          urutan: 1,
-        },
-      ])
-    } else if (targetRakId) {
-      try {
+    // Alokasi boks WAJIB berhasil sebelum status boleh maju (Rekaman 1 poin 1).
+    try {
+      if (tetapDiBoksRencana && existingBoks) {
+        // Konfirmasi boks rencana dari tahap upload tanpa membuat boks baru.
+        allocatedBoksId = existingBoks.id
+        allocatedNomorBoks = existingBoks.nomor_boks
+        await simpanDokumenBoks(doc.id, [
+          {
+            boks: existingBoks,
+            jumlah_lembar: Math.max(1, doc.jumlah_halaman || 1),
+            urutan: 1,
+          },
+        ])
+      } else {
         const boksResult = await alokasiBoks(doc.jumlah_halaman || 1, targetRakId, {
           pilihanBoksId: modeBoks === 'boks_lama' && boksIdInput ? boksIdInput : null,
           buatBoksBaru: modeBoks === 'boks_baru',
           excludeDokumenId: doc.id,
         })
-        if (boksResult) {
-          allocatedBoksId = boksResult.id
-          allocatedNomorBoks = boksResult.detailAlokasi?.map((d) => d.boks.nomor_boks).join(', ') || boksResult.nomor_boks
-          if (boksResult.detailAlokasi && boksResult.detailAlokasi.length > 0) {
-            await simpanDokumenBoks(doc.id, boksResult.detailAlokasi)
-          }
+        if (!boksResult?.id || !boksResult.detailAlokasi?.length) {
+          throw new Error('Alokasi boks tidak menghasilkan boks tujuan.')
         }
-      } catch (boksErr) {
-        console.warn('Peringatan alokasi box saat simpan fisik:', boksErr)
+        allocatedBoksId = boksResult.id
+        allocatedNomorBoks =
+          boksResult.detailAlokasi.map((d) => d.boks.nomor_boks).join(', ') || boksResult.nomor_boks
+        await simpanDokumenBoks(doc.id, boksResult.detailAlokasi)
       }
+    } catch (boksErr) {
+      const msg = boksErr instanceof Error ? boksErr.message : 'Alokasi boks gagal.'
+      return NextResponse.json(
+        { error: `Penyimpanan fisik gagal, status dokumen tidak berubah: ${msg}` },
+        { status: 500 }
+      )
+    }
+
+    if (!allocatedBoksId) {
+      return NextResponse.json(
+        { error: 'Penyimpanan fisik gagal: boks tujuan tidak teralokasi. Status dokumen tidak berubah.' },
+        { status: 500 }
+      )
     }
 
     const now = new Date()
@@ -170,31 +215,48 @@ export async function POST(
     expDate.setFullYear(expDate.getFullYear() + 3)
     const expDateISO = expDate.toISOString().slice(0, 10)
 
-    const { error: upErr } = await admin
-      .from('dokumen')
-      .update(
-        isInaktifDoc
-          ? {
-              boks_id: allocatedBoksId,
-              lokasi_saat_ini: targetLokasiLabel,
-              pemegang_saat_ini: user.id,
-              updated_at: nowISO,
-            }
-          : {
-              status: 'aktif',
-              boks_id: allocatedBoksId,
-              lokasi_saat_ini: targetLokasiLabel,
-              disetujui_oleh: user.id,
-              tanggal_disetujui: nowISO,
-              tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
-              pemegang_saat_ini: user.id,
-              updated_at: nowISO,
-            }
-      )
-      .eq('id', doc.id)
+    // Update bersyarat status awal (anti race): aktivasi hanya dari Draft,
+    // relokasi aktif/inaktif tidak mengubah status maupun penyetuju.
+    const payloadUpdate: Record<string, unknown> = aktivasiDariDraft
+      ? {
+          status: 'aktif',
+          boks_id: allocatedBoksId,
+          lokasi_saat_ini: targetLokasiLabel,
+          tanggal_disetujui: nowISO,
+          tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
+          pemegang_saat_ini: user.id,
+          updated_at: nowISO,
+        }
+      : {
+          boks_id: allocatedBoksId,
+          lokasi_saat_ini: targetLokasiLabel,
+          pemegang_saat_ini: user.id,
+          updated_at: nowISO,
+        }
 
-    if (upErr) {
-      return NextResponse.json({ error: upErr.message }, { status: 500 })
+    let updateResult = await admin
+      .from('dokumen')
+      .update({ ...payloadUpdate, jenis_dokumen: 'hardcopy' })
+      .eq('id', doc.id)
+      .eq('status', doc.status)
+      .select('id')
+    if (updateResult.error && isKolomJenisBelumAda(updateResult.error)) {
+      updateResult = await admin
+        .from('dokumen')
+        .update(payloadUpdate)
+        .eq('id', doc.id)
+        .eq('status', doc.status)
+        .select('id')
+    }
+
+    if (updateResult.error) {
+      return NextResponse.json({ error: updateResult.error.message }, { status: 500 })
+    }
+    if (!updateResult.data || updateResult.data.length === 0) {
+      return NextResponse.json(
+        { error: 'Status dokumen berubah saat diproses. Muat ulang lalu coba lagi.' },
+        { status: 409 }
+      )
     }
 
     const picNama = profile.nama_lengkap || profile.email || 'PIC Arsip'
@@ -214,7 +276,9 @@ export async function POST(
 
     const pesanSukses = isInaktifDoc
       ? `Lokasi arsip Inaktif ${doc.kode_arsip} berhasil diperbarui${allocatedNomorBoks ? ` ke Box ${allocatedNomorBoks}` : ''}.`
-      : `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Aktif • Hardcopy.`
+      : aktivasiDariDraft
+        ? `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Aktif • Hardcopy.`
+        : `Lokasi hardcopy ${doc.kode_arsip} berhasil diperbarui${allocatedNomorBoks ? ` ke Box ${allocatedNomorBoks}` : ''}. Status tetap Aktif • Hardcopy.`
 
     await catatLogAktivitas({
       dokumen_id: doc.id,
@@ -222,7 +286,9 @@ export async function POST(
       aksi: 'serah_terima',
       keterangan: isInaktifDoc
         ? `Lokasi fisik arsip Inaktif diperbarui oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}.`
-        : `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Aktif • Hardcopy.`,
+        : aktivasiDariDraft
+          ? `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Aktif • Hardcopy.`
+          : `Relokasi fisik (Hardcopy) oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status tetap Aktif • Hardcopy.`,
     })
 
     return NextResponse.json({

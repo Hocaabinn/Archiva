@@ -19,6 +19,8 @@ import {
   pathSementaraSah,
   ukuranBerkas,
 } from '@/lib/unggah-langsung'
+import { isKolomJenisBelumAda, normalisasiJenisDokumen } from '@/lib/jenis-dokumen'
+import { deteksiTteDariBytes, type HasilDeteksiTtePdf } from '@/lib/deteksi-tte-pdf'
 
 export const dynamic = 'force-dynamic'
 
@@ -107,12 +109,12 @@ export async function POST(request: NextRequest) {
     const boksIdInput = (formData.get('boks_id') as string || '').trim()
     const modeBoksInput = (formData.get('mode_boks') as string || '').trim().toLowerCase()
     const lokasiFisikRaw = (formData.get('lokasi_saat_ini') as string || '').trim()
-    const modeSimpan = (formData.get('mode_simpan') as string || '').trim()
-    const jenisDokumenRaw = (formData.get('jenis_dokumen') as string || '').trim().toLowerCase()
-    const isHardcopy =
-      jenisDokumenRaw === 'hardcopy' ||
-      (!jenisDokumenRaw && modeSimpan === 'hardcopy_kamera')
-    const isDigital = !isHardcopy
+    const jenisDokumen = normalisasiJenisDokumen(formData.get('jenis_dokumen'))
+    // Default aman (Rekaman 1 poin 1): jenis kosong/tidak valid = hardcopy
+    // (Draft • Menunggu Hardcopy), bukan digital. Klaim digital wajib lolos
+    // deteksi TTE di server di bawah; flag dari klien tidak dipercaya.
+    const isHardcopy = jenisDokumen === 'hardcopy'
+    const isDigital = jenisDokumen === 'digital'
 
     const lampiranPaths = formData.getAll('lampiran_path')
 
@@ -280,6 +282,37 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // 5.5 Gerbang TTE server untuk klaim Dokumen Digital (Rekaman 1 poin 1):
+    // berkas utama dibaca dari Storage dan dideteksi dari bytes-nya sendiri,
+    // bukan dari flag/hasil deteksi klien. Tanpa TTE terdeteksi, klaim
+    // Digital ditolak (softcopy/scan harus masuk sebagai Hardcopy).
+    // Batas detektor: struktur tanda tangan/sertifikat PDF, bukan verifikasi
+    // kriptografis penuh (rantai kepercayaan & status revokasi aktual).
+    let hasilTte: HasilDeteksiTtePdf | null = null
+    if (isDigital) {
+      const { data: berkasUtama, error: dlErr } = await adminClient.storage
+        .from(BUCKET_UNGGAH)
+        .download(utamaPath)
+      if (dlErr || !berkasUtama) {
+        return NextResponse.json(
+          { error: 'Berkas utama tidak dapat dibaca untuk pemeriksaan TTE. Coba unggah ulang.' },
+          { status: 400 }
+        )
+      }
+      hasilTte = deteksiTteDariBytes(new Uint8Array(await berkasUtama.arrayBuffer()))
+      if (!hasilTte.terdeteksiTte) {
+        await hapusSementara(adminClient, semuaSementara)
+        return NextResponse.json(
+          {
+            error:
+              'Dokumen Digital ditolak: tidak terdeteksi Tanda Tangan Elektronik (TTE) pada berkas PDF ini. ' +
+              'Softcopy/scan tanpa TTE harus didaftarkan sebagai Hardcopy (Draft • Menunggu Hardcopy).',
+          },
+          { status: 400 }
+        )
+      }
+    }
+
     // 6. Cek keunikan kode_arsip
     const { data: existingDoc } = await adminClient
       .from('dokumen')
@@ -357,35 +390,58 @@ export async function POST(request: NextRequest) {
     const nowISO = now.toISOString()
     const expDateISO = expDate.toISOString().slice(0, 10)
 
-    const { data: newDoc, error: insertDocError } = await supabase
+    const payloadDokumen: Record<string, unknown> = {
+      kode_arsip: kodeArsipFinal,
+      judul,
+      nomor_dokumen: docVoucherFinal || null,
+      nomor_ppl: nomorPplFinal || null,
+      penandatangan: penandatangan || null,
+      kategori_id: kategoriId,
+      unit_id: unitId,
+      boks_id: allocatedBoks?.id || null,
+      jumlah_halaman: jumlahHalaman,
+      status: isHardcopy ? 'menunggu_persetujuan' : 'aktif',
+      disetujui_oleh: null,
+      tanggal_disetujui: isHardcopy ? null : nowISO,
+      tanggal_kadaluarsa: isHardcopy ? null : expDateISO,
+      bucket: 'arsip-aktif',
+      file_path: filePath,
+      file_tipe: 'application/pdf',
+      ukuran_file: ukuranUtama,
+      barcode_path: barcodeStoragePath,
+      pemilik_id: user.id,
+      pemegang_saat_ini: user.id,
+      lokasi_saat_ini: lokasiFisikFinal,
+      tanggal_dokumen: tanggalDokumen,
+      deskripsi: deskripsi || null,
+      // Kolom migrasi M16; dibuang dan dicoba ulang bila belum diterapkan.
+      jenis_dokumen: jenisDokumen,
+      tte_terdeteksi: hasilTte?.terdeteksiTte ?? false,
+      tte_ringkasan: hasilTte?.ringkasan ?? null,
+    }
+
+    let insertResult = await supabase
       .from('dokumen')
-      .insert({
-        kode_arsip: kodeArsipFinal,
-        judul,
-        nomor_dokumen: docVoucherFinal || null,
-        nomor_ppl: nomorPplFinal || null,
-        penandatangan: penandatangan || null,
-        kategori_id: kategoriId,
-        unit_id: unitId,
-        boks_id: allocatedBoks?.id || null,
-        jumlah_halaman: jumlahHalaman,
-        status: isHardcopy ? 'menunggu_persetujuan' : 'aktif',
-        disetujui_oleh: null,
-        tanggal_disetujui: isHardcopy ? null : nowISO,
-        tanggal_kadaluarsa: isHardcopy ? null : expDateISO,
-        bucket: 'arsip-aktif',
-        file_path: filePath,
-        file_tipe: 'application/pdf',
-        ukuran_file: ukuranUtama,
-        barcode_path: barcodeStoragePath,
-        pemilik_id: user.id,
-        pemegang_saat_ini: user.id,
-        lokasi_saat_ini: lokasiFisikFinal,
-        tanggal_dokumen: tanggalDokumen,
-        deskripsi: deskripsi || null,
-      })
+      .insert(payloadDokumen)
       .select('id, kode_arsip, judul, status, unit_id, boks_id, jumlah_halaman, lokasi_saat_ini')
       .single()
+
+    if (insertResult.error && isKolomJenisBelumAda(insertResult.error)) {
+      // Migrasi M16 belum diterapkan: simpan tanpa kolom jenis/TTE.
+      // Jenis tetap ditegakkan lewat status + gerbang TTE di atas, dan
+      // backfill M16 akan mengklasifikasikan baris ini dari polanya.
+      const payloadLama = { ...payloadDokumen }
+      delete payloadLama.jenis_dokumen
+      delete payloadLama.tte_terdeteksi
+      delete payloadLama.tte_ringkasan
+      insertResult = await supabase
+        .from('dokumen')
+        .insert(payloadLama)
+        .select('id, kode_arsip, judul, status, unit_id, boks_id, jumlah_halaman, lokasi_saat_ini')
+        .single()
+    }
+
+    const { data: newDoc, error: insertDocError } = insertResult
 
     if (insertDocError || !newDoc) {
       console.error('Error insert dokumen via authenticated client (RLS):', insertDocError)
@@ -404,7 +460,13 @@ export async function POST(request: NextRequest) {
     const postInsertTasks: Promise<unknown>[] = []
 
     if (allocatedBoks?.detailAlokasi && allocatedBoks.detailAlokasi.length > 0) {
-      postInsertTasks.push(simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi))
+      // Reservasi boks draft: kegagalan dicatat, tidak membatalkan upload.
+      // Konfirmasi simpan fisik nanti tetap wajib alokasi berhasil.
+      postInsertTasks.push(
+        simpanDokumenBoks(newDoc.id, allocatedBoks.detailAlokasi).catch((boksErr) => {
+          console.error('Gagal menyimpan reservasi dokumen_boks saat upload:', boksErr)
+        })
+      )
     }
 
     for (const lamp of lampiranInfo) {

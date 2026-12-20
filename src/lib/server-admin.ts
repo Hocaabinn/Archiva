@@ -83,7 +83,11 @@ export async function requireLogin(peran?: readonly Peran[]) {
   }
 
   const admin = createAdminClient()
-  const { data: profile } = await admin.from('profiles').select('id, role').eq('id', user.id).single()
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('id, role, unit_id')
+    .eq('id', user.id)
+    .single()
 
   if (peran && (!profile || !peran.includes(profile.role as Peran))) {
     return {
