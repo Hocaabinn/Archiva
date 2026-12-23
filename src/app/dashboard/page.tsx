@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { AppLayout, useAppUser } from '@/components/layout/app-layout'
+import { RekomendasiRakPanel } from '@/components/documents/rekomendasi-rak-panel'
 import { UserRole, DokumenStatus } from '@/types'
 import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
@@ -2827,6 +2828,15 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         )}
       </div>
       </div>
+
+      {/* Rekomendasi Lokasi Rak & Box Kosong (Gaya TAM: langsung terlihat & siap aksi) */}
+      {!isStaff && (
+        <RekomendasiRakPanel
+          excludeInaktif={isPicAktif || isAtasanAktif}
+          canUpload={isPicAktif}
+          canSimpanFisik={isPicAktif || isPicInaktif || isSuperadmin}
+        />
+      )}
 
       {isSuperadmin && (
         <LifecycleStepper
