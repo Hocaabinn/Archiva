@@ -94,7 +94,7 @@ export async function POST(
     const admin = createAdminClient()
 
     const kolomDokumen =
-      'id, kode_arsip, judul, status, pemilik_id, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh'
+      'id, kode_arsip, judul, status, pemilik_id, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh, file_path'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let docResult: any = await admin
       .from('dokumen')
@@ -264,7 +264,7 @@ export async function POST(
       const { error: uploadErr } = await admin.storage
         .from('arsip-aktif')
         .upload(filePath, Buffer.from(await berkasBaru.arrayBuffer()), {
-          contentType: 'application/pdf',
+          contentType: berkasBaru.type || 'image/jpeg',
           upsert: false,
         })
       if (uploadErr) {
