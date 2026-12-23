@@ -289,22 +289,14 @@ export async function POST(
           nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
           file_path: filePath,
           file_size: berkasBaru.size,
-          file_type: berkasBaru.type || 'image/jpeg',
-          uploaded_by: user.id,
+          mime_type: berkasBaru.type || 'image/jpeg',
+          diunggah_oleh: user.id,
         })
         if (lampInsertErr) {
-          const { error: fallbackErr } = await admin.from('lampiran').insert({
-            dokumen_id: doc.id,
-            nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
-            file_path: filePath,
-            file_size: berkasBaru.size,
-          })
-          if (fallbackErr) {
-            return NextResponse.json(
-              { error: `Gagal menyimpan catatan foto bukti fisik: ${fallbackErr.message}` },
-              { status: 500 }
-            )
-          }
+          return NextResponse.json(
+            { error: `Gagal menyimpan catatan foto bukti fisik: ${lampInsertErr.message}` },
+            { status: 500 }
+          )
         }
         if (jumlahHalamanBaru) {
           fileUpdate = { jumlah_halaman: jumlahHalamanBaru }
