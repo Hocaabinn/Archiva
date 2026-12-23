@@ -1,6 +1,7 @@
 'use client'
 
-import { use, useState, useEffect, useCallback } from 'react'
+import { use, useState, useEffect, useCallback, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AppLayout } from '@/components/layout/app-layout'
@@ -36,11 +37,21 @@ import {
   Archive,
   Eye,
   X,
+  Camera,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
+import { buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
+import { CamScannerView, type HasilOcrKamera } from '@/components/serah-terima/camscanner-view'
+import {
+  CameraCapabilitiesInfo,
+  applyCameraEnhancements,
+  getFallbackCameraConstraints,
+  getOptimalCameraConstraints,
+} from '@/lib/camscanner'
+import { openCameraStream } from '@/lib/camera-qr'
 
 const STATUS_PILL: Record<DokumenStatus, { label: string; className: string; icon: React.ComponentType<{ className?: string }> }> = {
   aktif: { label: 'Dokumen Aktif', className: 'bg-[#E6F4EA] text-[#137333] border-[#A7F3D0] font-bold', icon: CheckCircle2 },
@@ -146,6 +157,80 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [editSelectedBoks, setEditSelectedBoks] = useState<PilihanBoksValue | null>(null)
   const [initialRakId, setInitialRakId] = useState('')
   const [editFile, setEditFile] = useState<File | null>(null)
+  const [capturedPhotos, setCapturedPhotos] = useState<string[]>([])
+  const [isCameraOpen, setIsCameraOpen] = useState(false)
+  const [cameraError, setCameraError] = useState<string | null>(null)
+  const [cameraCapabilities, setCameraCapabilities] = useState<CameraCapabilitiesInfo>({
+    hasTorch: false,
+    hasFocusMode: false,
+    maxZoom: null,
+    minZoom: null,
+  })
+  const [isOcrReading, setIsOcrReading] = useState(false)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    setIsCameraOpen(false)
+    setCameraError(null)
+  }, [])
+
+  const startCamera = useCallback(async () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    setIsCameraOpen(true)
+    setCameraError(null)
+    try {
+      const stream = await openCameraStream([
+        getOptimalCameraConstraints(),
+        getFallbackCameraConstraints(),
+      ])
+      streamRef.current = stream
+      const caps = await applyCameraEnhancements(stream)
+      setCameraCapabilities(caps)
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        videoRef.current.play().catch(() => {})
+      }
+    } catch (err: unknown) {
+      stopCamera()
+      setCameraError(err instanceof Error ? err.message : 'Gagal mengakses kamera perangkat.')
+    }
+  }, [stopCamera])
+
+  const handleConfirmCamScanner = async ({
+    dataUrl,
+    ocr,
+  }: {
+    dataUrl: string
+    ocr: Promise<HasilOcrKamera>
+  }) => {
+    setEditFile(null)
+    setCapturedPhotos((prev) => [...prev, dataUrl])
+    setIsOcrReading(true)
+    try {
+      const { metadata } = await ocr
+      if (metadata.judul && !editJudul.trim()) setEditJudul(metadata.judul)
+    } catch {
+      // Abaikan jika OCR gagal, foto tetap tersimpan
+    } finally {
+      setIsOcrReading(false)
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+      }
+    }
+  }, [])
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setToast({ type, text })
@@ -469,11 +554,18 @@ export default function DetailDokumenPage({ params }: PageProps) {
         if (editSelectedBoks?.boksId) {
           fd.append('boks_id', editSelectedBoks.boksId)
         }
-        if (editFile) fd.append('file', editFile)
+        if (editFile) {
+          fd.append('file', editFile)
+        } else if (capturedPhotos.length > 0) {
+          const namaPdf = `perbaikan_${doc.kode_arsip.replace(/[^a-zA-Z0-9_-]/g, '')}_${Date.now()}.pdf`
+          const pdfFile = await buatPdfDariGambarKamera(capturedPhotos, namaPdf)
+          fd.append('file', pdfFile)
+        }
         const res = await fetch(`/api/dokumen/${doc.id}/ajukan-ulang`, { method: 'POST', body: fd })
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Gagal mengajukan ulang dokumen.')
         setEditFile(null)
+        setCapturedPhotos([])
         showToast('success', 'Dokumen berhasil diperbaiki dan diajukan ulang untuk verifikasi PIC Arsip.')
       } else if (modalType === 'batal') {
         if (!alasanBatal.trim()) {
@@ -1404,10 +1496,61 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
-                      Unggah Dokumen Perbaikan <span className="font-normal text-[#9AA0B2]">(opsional)</span>
-                    </label>
-                    {editFile ? (
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-sm font-medium text-[#1F2333]">
+                        Unggah Dokumen Perbaikan <span className="font-normal text-[#9AA0B2]">(opsional)</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={startCamera}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
+                      >
+                        <Camera className="h-3.5 w-3.5 text-[#0284C7]" />
+                        <span>{capturedPhotos.length > 0 ? 'Tambah Halaman Scan' : 'Buka Kamera Scan Dokumen'}</span>
+                      </button>
+                    </div>
+                    {cameraError && (
+                      <div className="mb-2 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+                        {cameraError}
+                      </div>
+                    )}
+                    {capturedPhotos.length > 0 ? (
+                      <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/60 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs">
+                            <span className="font-bold text-[#0369A1]">
+                              Hasil Scan Kamera ({capturedPhotos.length} halaman)
+                            </span>
+                            <span className="block text-[11px] text-[#64748B]">
+                              Otomatis digabung menjadi 1 PDF saat diajukan ulang.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setCapturedPhotos([])}
+                            className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer shrink-0"
+                          >
+                            Hapus Semua Foto
+                          </button>
+                        </div>
+                        <div className="flex gap-2 overflow-x-auto pb-1">
+                          {capturedPhotos.map((src, idx) => (
+                            <div key={idx} className="relative shrink-0 h-20 w-16 rounded-lg overflow-hidden border border-[#BAE6FD] bg-white">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={src} alt={`Halaman ${idx + 1}`} className="h-full w-full object-cover" />
+                              <button
+                                type="button"
+                                onClick={() => setCapturedPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                                className="absolute top-0.5 right-0.5 rounded-full bg-black/65 p-0.5 text-white hover:bg-[#DC2626]"
+                                title="Hapus halaman ini"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : editFile ? (
                       <div className="flex items-center gap-3 rounded-xl border border-[#BCE1F9] bg-[#F3FAFF] p-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#3BA4E8] shadow-sm">
                           <FileText className="h-4 w-4" />
@@ -1434,7 +1577,11 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           type="file"
                           accept=".pdf,application/pdf"
                           className="sr-only"
-                          onChange={(e) => setEditFile(e.target.files?.[0] || null)}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null
+                            setEditFile(f)
+                            if (f) setCapturedPhotos([])
+                          }}
                         />
                       </label>
                     )}
@@ -1491,6 +1638,40 @@ export default function DetailDokumenPage({ params }: PageProps) {
           </div>
         </div>
       )}
+
+      {/* ================= OVERLAY KAMERA SCANNER ================= */}
+      {isCameraOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] flex flex-col bg-black">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#091E42] px-4 py-3 text-white">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold">
+                <Camera className="h-4 w-4 text-[#38BDF8]" />
+                <span>Kamera Scan Dokumen Perbaikan</span>
+              </div>
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+                <span>Tutup</span>
+              </button>
+            </div>
+            <CamScannerView
+              videoRef={videoRef}
+              streamRef={streamRef}
+              capabilities={cameraCapabilities}
+              isOcrReading={isOcrReading}
+              capturedCount={capturedPhotos.length}
+              isFullscreen
+              onFinishCapture={stopCamera}
+              onRefreshCamera={startCamera}
+              onConfirmScan={handleConfirmCamScanner}
+            />
+          </div>,
+          document.body
+        )}
 
       {/* ================= TOAST ================= */}
       {toast && (
