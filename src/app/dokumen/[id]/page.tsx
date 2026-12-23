@@ -1506,11 +1506,24 @@ export default function DetailDokumenPage({ params }: PageProps) {
             {/* Konten File */}
             <div className="flex-1 overflow-auto bg-[#0F172A]/5 p-2 sm:p-4 flex items-center justify-center min-h-[440px] max-h-[calc(92vh-120px)]">
               {previewFile.type === 'pdf' ? (
-                <iframe
-                  src={previewFile.url}
-                  title={previewFile.nama}
-                  className="w-full h-full min-h-[560px] rounded-lg bg-white border border-[#CBD7E3] shadow-xs"
-                />
+                <div className="w-full h-full flex flex-col gap-2">
+                  <div className="flex md:hidden items-center justify-between rounded-lg bg-[#E0F2FE] px-3 py-2 text-[11px] text-[#0369A1]">
+                    <span>Jika PDF ter-zoom di HP, buka layar penuh:</span>
+                    <a
+                      href={previewFile.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold underline shrink-0 ml-2"
+                    >
+                      Buka PDF ↗
+                    </a>
+                  </div>
+                  <iframe
+                    src={`${previewFile.url}#view=FitH`}
+                    title={previewFile.nama}
+                    className="w-full flex-1 min-h-[400px] sm:min-h-[560px] rounded-lg bg-white border border-[#CBD7E3] shadow-xs"
+                  />
+                </div>
               ) : previewFile.type === 'image' ? (
                 <div className="max-w-full max-h-full flex items-center justify-center p-2">
                   <img

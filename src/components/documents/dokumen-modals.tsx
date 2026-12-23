@@ -381,11 +381,24 @@ export function DokumenModals(props: Record<string, any>) {
                     <span>Memuat pratinjau berkas PDF...</span>
                   </div>
                 ) : previewPdfUrl ? (
-                  <iframe
-                    src={previewPdfUrl}
-                    title={`PDF-${previewDoc.kode_arsip}`}
-                    className="w-full h-full min-h-[460px] border-0"
-                  />
+                  <div className="w-full h-full flex flex-col">
+                    <div className="flex md:hidden items-center justify-between bg-[#E0F2FE] px-3 py-2 text-[11px] text-[#0369A1] border-b border-[#BAE6FD]">
+                      <span>Jika PDF ter-zoom di HP, buka layar penuh:</span>
+                      <a
+                        href={previewPdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold underline shrink-0 ml-2"
+                      >
+                        Buka PDF ↗
+                      </a>
+                    </div>
+                    <iframe
+                      src={`${previewPdfUrl}#view=FitH`}
+                      title={`PDF-${previewDoc.kode_arsip}`}
+                      className="w-full flex-1 min-h-[420px] border-0"
+                    />
+                  </div>
                 ) : (
                   <div className="text-center p-6 text-xs text-[#64748B] space-y-2">
                     <FileText className="h-10 w-10 text-[#94A3B8] mx-auto" />

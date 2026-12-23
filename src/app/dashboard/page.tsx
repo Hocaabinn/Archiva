@@ -5624,7 +5624,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 />
               ) : (
                 <div className="w-full h-full flex flex-col gap-2">
-                  <div className="flex sm:hidden items-center justify-between rounded-lg bg-[#E0F2FE] px-3 py-2 text-[11px] text-[#0369A1]">
+                  <div className="flex md:hidden items-center justify-between rounded-lg bg-[#E0F2FE] px-3 py-2 text-[11px] text-[#0369A1]">
                     <span>Jika PDF ter-zoom di HP, buka layar penuh:</span>
                     <a
                       href={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
