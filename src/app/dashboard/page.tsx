@@ -984,20 +984,13 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     setApprovalModal({ item: doc, type: 'bukti_fisik' })
     setBuktiFisikModalData({ loading: true, files: [] })
     try {
-      const supabase = createClient()
-      const { data: lamps } = await supabase
-        .from('lampiran')
-        .select('id, nama_file, file_path')
-        .eq('dokumen_id', doc.id)
-        .like('nama_file', 'Bukti_Berkas_Fisik_%')
-        .order('created_at', { ascending: true })
-
-      const files = (lamps || []).map((l) => ({
-        id: l.id,
-        nama_file: l.nama_file,
-        url: `/api/dokumen/${doc.id}/lampiran/${l.id}?preview=true`,
-      }))
-      setBuktiFisikModalData({ loading: false, files })
+      const res = await fetch(`/api/dokumen/${doc.id}/bukti-fisik`)
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setBuktiFisikModalData({ loading: false, files: [] })
+        return
+      }
+      setBuktiFisikModalData({ loading: false, files: json.files || [] })
     } catch {
       setBuktiFisikModalData({ loading: false, files: [] })
     }
