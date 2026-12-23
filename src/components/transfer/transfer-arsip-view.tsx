@@ -1932,13 +1932,86 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   Pilih arsip Aktif yang memiliki <strong>dokumen fisik (Hardcopy)</strong> untuk dimasukkan ke Berita Acara (BST/BA) transfer ke Gudang Inaktif.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsTransferModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#6B7185] hover:bg-[#EEF2F6] hover:text-[#1F2333] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+                      const kolom = [
+                        { judul: 'No.', lebar: 6, tengah: true },
+                        { judul: 'Nomor Payment', lebar: 18, tengah: true },
+                        { judul: 'Doc Voucher', lebar: 18, tengah: true },
+                        { judul: 'Dokumen', lebar: 38 },
+                        { judul: 'Kategori', lebar: 16, tengah: true },
+                        { judul: 'Lembar', lebar: 10, tengah: true },
+                        { judul: 'Tanggal Dokumen', lebar: 16, tengah: true },
+                        { judul: 'Sisa Retensi', lebar: 16, tengah: true },
+                        { judul: 'Status', lebar: 22, tengah: true },
+                      ]
+                      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+                      const kepala = kolom.map((k) => ({
+                        ...garis,
+                        type: String,
+                        value: k.judul,
+                        fontWeight: 'bold' as const,
+                        backgroundColor: '#DBEAFE',
+                        align: 'center' as const,
+                        alignVertical: 'center' as const,
+                      }))
+                      const baris = filteredHardcopyDocs.map((doc, idx) => {
+                        const parts = (doc.kode_arsip || '').split('_')
+                        const noPay = parts.length === 4 ? parts[2] : (doc.kode_arsip || '-')
+                        const docVouch = parts.length === 4 ? parts[3] : (doc.nomor_dokumen || '-')
+                        const sisaH = sisaHari(doc.tanggal_kadaluarsa)
+                        const vals: (string | number)[] = [
+                          idx + 1,
+                          noPay,
+                          docVouch,
+                          doc.judul || '-',
+                          doc.kategori_nama || '-',
+                          doc.jumlah_halaman || 1,
+                          formatTglSlash(doc.tanggal_dokumen),
+                          sisaH !== null ? `${sisaH} hari` : '-',
+                          doc.isPendingTransfer ? 'Sedang Proses Transfer' : 'Aktif • Hardcopy',
+                        ]
+                        return vals.map((value, c) => {
+                          const gaya = {
+                            ...garis,
+                            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
+                            alignVertical: 'top' as const,
+                          }
+                          return typeof value === 'number'
+                            ? { ...gaya, type: Number, value }
+                            : { ...gaya, type: String, value }
+                        })
+                      })
+                      const today = new Date().toISOString().slice(0, 10)
+                      await writeXlsxFile([kepala, ...baris], {
+                        columns: kolom.map((k) => ({ width: k.lebar })),
+                        sheet: 'Proses Transfer',
+                        stickyRowsCount: 1,
+                        orientation: 'landscape',
+                      }).toFile(`proses-transfer-dokumen-${today}.xlsx`)
+                    } catch (err) {
+                      console.error('Gagal ekspor Excel modal transfer:', err)
+                    }
+                  }}
+                  disabled={filteredHardcopyDocs.length === 0}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3 text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  title="Unduh daftar dokumen ke Excel (.xlsx)"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+                  <span>Download Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsTransferModalOpen(false)}
+                  className="rounded-lg p-1.5 text-[#6B7185] hover:bg-[#EEF2F6] hover:text-[#1F2333] cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             {/* Filter Bar di Modal */}
@@ -1998,7 +2071,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             </div>
 
             {/* Tabel Pilihan Dokumen Hardcopy */}
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-auto">
               {filteredHardcopyDocs.length === 0 ? (
                 <div className="py-14 text-center text-[#6B7185] space-y-1.5">
                   <FileCheck2 className="h-9 w-9 mx-auto text-[#8A90A2] stroke-[1.5]" />
@@ -2010,10 +2083,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   </p>
                 </div>
               ) : (
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full min-w-[780px] text-left text-xs border-collapse">
                   <thead className="sticky top-0 z-10 bg-[#F7F8FC] shadow-[0_1px_0_0_#ECEEF5] text-[#4B5163] font-semibold uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-4 w-10 text-center">
+                      <th className="py-2.5 px-3 w-10 text-center">
                         <input
                           type="checkbox"
                           checked={isAllSelectableChecked}
@@ -2021,16 +2094,17 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
                         />
                       </th>
+                      <th className="py-2.5 px-3 w-12 text-center whitespace-nowrap">No.</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
-                      <th className="py-2.5 px-4">Dokumen</th>
-                      <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
-                      <th className="py-2.5 px-4">Tanggal &amp; Retensi</th>
-                      <th className="py-2.5 px-4">Status</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Dokumen</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Tanggal &amp; Retensi</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECEEF5]">
-                    {filteredHardcopyDocs.map((doc) => {
+                    {filteredHardcopyDocs.map((doc, idx) => {
                       const isChecked = selectedIds.has(doc.id)
                       const isPending = doc.isPendingTransfer
                       const parts = (doc.kode_arsip || '').split('_')
@@ -2049,7 +2123,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                 : 'hover:bg-[#F7F8FC] cursor-pointer'
                             }`}
                         >
-                          <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                          <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               disabled={isPending}
@@ -2058,24 +2132,27 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                               className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] disabled:cursor-not-allowed cursor-pointer"
                             />
                           </td>
+                          <td className="py-3 px-3 text-center font-mono font-semibold text-[#64748B] whitespace-nowrap">
+                            {idx + 1}
+                          </td>
                           <td className="py-3 px-4 whitespace-nowrap font-mono text-xs font-semibold text-[#0284C7]">
                             {noPayment}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-[#4B5163]">
                             {docVoucher}
                           </td>
-                          <td className="py-3 px-4">
-                            <p className="font-semibold text-[#1F2333] line-clamp-1">
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <p className="font-semibold text-[#1F2333] max-w-[260px] truncate" title={doc.judul}>
                               {doc.judul}
                             </p>
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
                               {doc.kategori_nama}
                             </span>
-                            <p className="text-[11px] text-[#8A90A2] mt-0.5">
-                              {doc.jumlah_halaman} lembar
-                            </p>
+                            <span className="ml-2 text-[11px] text-[#8A90A2]">
+                              {doc.jumlah_halaman} lbr
+                            </span>
                           </td>
                           <td className="py-3 px-4 text-[#4B5163]">
                             <div className="flex items-center gap-1">
