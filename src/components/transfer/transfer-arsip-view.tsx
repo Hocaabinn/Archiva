@@ -35,6 +35,7 @@ import {
   ImagePlus,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { inferensiJenisDokumen, isKolomJenisBelumAda } from '@/lib/jenis-dokumen'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { DocumentQR } from '@/components/documents/qr-code'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
@@ -322,28 +323,39 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         return next
       })
 
-      // 2. Ambil daftar dokumen Aktif berstatus HARDCOPY (disetujui_oleh NOT NULL)
+      // 2. Ambil daftar dokumen Aktif berstatus HARDCOPY (menggunakan inferensiJenisDokumen)
       if (role === 'pic_aktif' || role === 'superadmin') {
-        const { data: rawDocs, error: docError } = await supabase
-          .from('dokumen')
-          .select(`
+        const baseCols = `
             id,
             kode_arsip,
             nomor_dokumen,
             judul,
+            status,
             jumlah_halaman,
             tanggal_dokumen,
             tanggal_kadaluarsa,
             created_at,
             lokasi_saat_ini,
+            boks_id,
             disetujui_oleh,
             kategori_dokumen:kategori_id(nama)
-          `)
+          `
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let docRes: any = await supabase
+          .from('dokumen')
+          .select(`${baseCols}, jenis_dokumen`)
           .eq('status', 'aktif')
-          .not('disetujui_oleh', 'is', null)
           .order('tanggal_kadaluarsa', { ascending: true, nullsFirst: false })
+        if (docRes.error && isKolomJenisBelumAda(docRes.error)) {
+          docRes = await supabase
+            .from('dokumen')
+            .select(baseCols)
+            .eq('status', 'aktif')
+            .order('tanggal_kadaluarsa', { ascending: true, nullsFirst: false })
+        }
 
-        if (docError) throw docError
+        if (docRes.error) throw docRes.error
+        const rawDocs = (docRes.data || []).filter((d: any) => inferensiJenisDokumen(d) === 'hardcopy')
 
         const pendingSet = new Set(
           loadedQueue
