@@ -1027,32 +1027,46 @@ export default function PenyimpananDokumenPage() {
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-[#CBD7E3] bg-[#F8FAFC] text-[#1E3A5F] font-semibold uppercase tracking-wider text-[11px]">
-                        <th className="py-3 px-3 w-12 text-center">No.</th>
-                        <th className="py-3 px-3">Kode Arsip &amp; Judul</th>
-                        <th className="py-3 px-3">Kategori</th>
-                        <th className="py-3 px-3">Lokasi Rak &amp; Box</th>
-                        <th className="py-3 px-3">Status &amp; Kondisi Fisik</th>
-                        <th className="py-3 px-3 text-right">Aksi</th>
+                        <th className="py-3 px-3 w-12 text-center whitespace-nowrap">No.</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Nomor Payment</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Doc Voucher</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Tanggal Dokumen</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Dokumen</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Kategori</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Lokasi Rak &amp; Box</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Status &amp; Kondisi Fisik</th>
+                        <th className="py-3 px-3 text-right whitespace-nowrap">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E2E8F0]">
-                      {filteredDocuments.map((doc, idx) => (
+                      {filteredDocuments.map((doc, idx) => {
+                        const parts = (doc.kode_arsip || '').split('_')
+                        const noPayment = parts.length === 4 ? parts[2] : (doc.nomor_ppl || doc.kode_arsip || '-')
+                        const docVoucher = parts.length === 4 ? parts[3] : (doc.nomor_dokumen || '-')
+                        return (
                         <tr key={doc.id} className="hover:bg-[#F8FAFC]">
-                          <td className="py-3 px-3 text-center font-medium text-[#64748B]">
+                          <td className="py-3 px-3 text-center font-medium text-[#64748B] whitespace-nowrap">
                             {idx + 1}
                           </td>
-                          <td className="py-3 px-3 max-w-[280px]">
+                          <td className="py-3 px-3 whitespace-nowrap font-mono font-bold text-[#1E3A5F]">
+                            {noPayment}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap font-mono text-[#4B5E76]">
+                            {docVoucher}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap font-mono text-[#4B5E76]">
+                            {formatTanggal(doc.tanggal_dokumen)}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <Link
                               href={`/dokumen/${doc.id}`}
-                              className="font-mono font-bold text-[#1E3A5F] hover:underline block"
+                              className="font-semibold text-[#1E3A5F] hover:text-[#0284C7] hover:underline block max-w-[260px] truncate"
+                              title={doc.judul}
                             >
-                              <KodeArsip kode={doc.kode_arsip} />
-                            </Link>
-                            <span className="text-[11px] text-[#4B5E76] line-clamp-1 mt-0.5">
                               {doc.judul}
-                            </span>
+                            </Link>
                             <span className="text-[10px] text-[#94A3B8] block mt-0.5">
-                              Tgl Dokumen: {formatTanggal(doc.tanggal_dokumen)} &middot; {doc.jumlah_halaman || 1} lbr
+                              {doc.jumlah_halaman || 1} lbr
                             </span>
                           </td>
                           <td className="py-3 px-3 text-[#334155] whitespace-nowrap">
