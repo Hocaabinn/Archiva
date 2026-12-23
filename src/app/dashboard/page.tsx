@@ -5565,36 +5565,36 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-xs">
           <div className="w-full max-w-5xl h-[90vh] rounded-2xl border border-[#ECEEF5] bg-white flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-[#ECEEF5] px-5 py-3.5 bg-[#F7F8FC]">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#ECEEF5] px-4 py-3 sm:px-5 sm:py-3.5 bg-[#F7F8FC]">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <span className="p-2 rounded-xl bg-[#E0F2FE] text-[#0284C7] shrink-0">
-                  <FileText className="h-5 w-5" />
+                  <FileText className="h-4 w-4 sm:h-5 sm:w-5" />
                 </span>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-bold text-[#1F2333] truncate max-w-md">
+                    <h3 className="text-sm font-bold text-[#1F2333] truncate max-w-[200px] sm:max-w-md">
                       {approvalModal.item.judul}
                     </h3>
-                    <KodeArsip kode={approvalModal.item.kode_arsip} className="text-xs" />
+                    <KodeArsip kode={approvalModal.item.kode_arsip} className="text-[11px] sm:text-xs" />
                   </div>
-                  <p className="text-xs text-[#6B7185] mt-0.5 flex items-center gap-2">
+                  <div className="text-[11px] sm:text-xs text-[#6B7185] mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span>No. Payment: <strong className="font-mono text-[#0284C7]">{approvalModal.item.nomor_ppl || approvalModal.item.nomor_surat || '-'}</strong></span>
-                    <span>&bull;</span>
-                    <span>PIC Arsip Aktif: <strong>{approvalModal.item.pengentri_nama}</strong></span>
-                    <span>&bull;</span>
-                    <span>Jumlah: <strong>{approvalModal.item.jumlah_halaman} Lembar</strong></span>
-                  </p>
+                    <span className="hidden sm:inline">&bull;</span>
+                    <span>PIC: <strong>{approvalModal.item.pengentri_nama}</strong></span>
+                    <span className="hidden sm:inline">&bull;</span>
+                    <span><strong>{approvalModal.item.jumlah_halaman} Lembar</strong></span>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <a
                   href={`/api/dokumen/${approvalModal.item.id}/download`}
                   download
                   className="inline-flex items-center gap-1 rounded-lg bg-[#3BA4E8] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2A92D6]"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>Download</span>
+                  <span className="hidden sm:inline">Download</span>
                 </a>
                 <Link
                   href={`/dokumen/${approvalModal.item.id}`}
@@ -5614,37 +5614,50 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             </div>
 
             {/* Modal Body: Preview Viewer (Gambar atau PDF) */}
-            <div className="flex-1 bg-[#475569]/10 relative p-2 overflow-auto flex items-center justify-center">
+            <div className="flex-1 bg-[#475569]/10 relative p-2 overflow-auto flex flex-col items-center justify-center min-h-[260px]">
               {/\.(jpe?g|png|webp|gif)$/i.test(approvalModal.item.file_path || '') ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
                   alt={`Preview ${approvalModal.item.judul}`}
-                  className="max-w-full max-h-full rounded-xl border border-[#D5D9E2] bg-white object-contain shadow-inner"
+                  className="max-w-full max-h-[60vh] sm:max-h-full rounded-xl border border-[#D5D9E2] bg-white object-contain shadow-inner"
                 />
               ) : (
-                <iframe
-                  src={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
-                  className="w-full h-full rounded-xl border border-[#D5D9E2] bg-white shadow-inner"
-                  title={`Preview ${approvalModal.item.judul}`}
-                />
+                <div className="w-full h-full flex flex-col gap-2">
+                  <div className="flex sm:hidden items-center justify-between rounded-lg bg-[#E0F2FE] px-3 py-2 text-[11px] text-[#0369A1]">
+                    <span>Jika PDF ter-zoom di HP, buka layar penuh:</span>
+                    <a
+                      href={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold underline shrink-0 ml-2"
+                    >
+                      Buka PDF ↗
+                    </a>
+                  </div>
+                  <iframe
+                    src={`/api/dokumen/${approvalModal.item.id}/download?preview=true#view=FitH`}
+                    className="w-full flex-1 min-h-[320px] rounded-xl border border-[#D5D9E2] bg-white shadow-inner"
+                    title={`Preview ${approvalModal.item.judul}`}
+                  />
+                </div>
               )}
             </div>
 
             {/* Modal Footer: Action Bar */}
-            <div className="flex items-center justify-between border-t border-[#ECEEF5] px-5 py-3 bg-white">
-              <div className="text-xs text-[#6B7185] flex items-center gap-2">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-t border-[#ECEEF5] px-4 py-3 sm:px-5 bg-white">
+              <div className="text-[11px] sm:text-xs text-[#6B7185] flex flex-wrap items-center gap-1">
                 <span className="font-semibold text-[#1F2333]">Lokasi Fisik:</span>
-                <span>{approvalModal.item.lokasi_saat_ini}</span>
+                <span className="break-words">{approvalModal.item.lokasi_saat_ini}</span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center shrink-0">
                 <button
                   type="button"
                   onClick={() => setApprovalModal(null)}
-                  className="rounded-xl border border-[#D5D9E2] px-4 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC]"
+                  className="rounded-xl border border-[#D5D9E2] px-2.5 py-2 sm:px-4 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] text-center"
                 >
-                  Tutup Preview
+                  Tutup
                 </button>
 
                 {approvalModal.item.status === 'menunggu_persetujuan' && isAtasanAktif && (
@@ -5656,19 +5669,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         setApprovalModal({ item: it, type: 'reject' })
                         setRejectAlasan('')
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] px-4 py-2 text-xs font-bold text-[#DC2626] hover:bg-[#FDECEC]"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-2 sm:px-4 text-xs font-bold text-[#DC2626] hover:bg-[#FDECEC]"
                     >
-                      <X className="h-3.5 w-3.5" />
-                      <span>Tolak Berkas</span>
+                      <X className="h-3.5 w-3.5 shrink-0" />
+                      <span>Tolak</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleApproveAction(approvalModal.item)}
                       disabled={isActionLoading}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] transition-all"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#0284C7] px-2.5 py-2 sm:px-4 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] transition-all disabled:opacity-50"
                     >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Setujui (Aktif 3 Thn)</span>
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                      <span>Setujui</span>
                     </button>
                   </>
                 )}
