@@ -1180,7 +1180,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       for (let dari = 0; ; dari += 1000) {
         const { data, error: lokError } = await supabase
           .from('lokasi')
-          .select('id, nama, tingkat, parent_id, kapasitas_boks')
+          .select('id, nama, tingkat, parent_id')
           .order('id', { ascending: true })
           .range(dari, dari + 999)
         if (lokError) {
