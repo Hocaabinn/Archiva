@@ -5509,13 +5509,22 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </div>
             </div>
 
-            {/* Modal Body: PDF Preview Viewer */}
-            <div className="flex-1 bg-[#475569]/10 relative p-2">
-              <iframe
-                src={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
-                className="w-full h-full rounded-xl border border-[#D5D9E2] bg-white shadow-inner"
-                title={`Preview ${approvalModal.item.judul}`}
-              />
+            {/* Modal Body: Preview Viewer (Gambar atau PDF) */}
+            <div className="flex-1 bg-[#475569]/10 relative p-2 overflow-auto flex items-center justify-center">
+              {/\.(jpe?g|png|webp|gif)$/i.test(approvalModal.item.file_path || '') ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
+                  alt={`Preview ${approvalModal.item.judul}`}
+                  className="max-w-full max-h-full rounded-xl border border-[#D5D9E2] bg-white object-contain shadow-inner"
+                />
+              ) : (
+                <iframe
+                  src={`/api/dokumen/${approvalModal.item.id}/download?preview=true`}
+                  className="w-full h-full rounded-xl border border-[#D5D9E2] bg-white shadow-inner"
+                  title={`Preview ${approvalModal.item.judul}`}
+                />
+              )}
             </div>
 
             {/* Modal Footer: Action Bar */}
