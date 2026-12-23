@@ -1146,7 +1146,8 @@ export default function PenyimpananDokumenPage() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
