@@ -3644,6 +3644,64 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       <span className="text-[10px] text-[#6B7185] block mt-0.5">Box terisi</span>
                     </div>
                   </div>
+
+                  {/* Rekomendasi Lokasi Box Kosong (Gedung & Rak) */}
+                  {(() => {
+                    const rakKosongList = [...displayedRakList]
+                      .filter((r) => r.kapasitasMaksLembar - r.totalLembar > 0)
+                      .sort((a, b) => {
+                        const sisaA = a.kapasitasMaksLembar - a.totalLembar
+                        const sisaB = b.kapasitasMaksLembar - b.totalLembar
+                        return a.persenTerpakai - b.persenTerpakai || sisaB - sisaA
+                      })
+                      .slice(0, 3)
+
+                    return (
+                      <div className="mt-3 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF]/60 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-[#0369A1] flex items-center gap-1.5">
+                            <MapPin className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
+                            <span>Rekomendasi Lokasi Box Kosong</span>
+                          </span>
+                          <span className="text-[10px] font-medium text-[#0284C7]">
+                            {rakKosongList.length > 0 ? 'Siap diisi' : 'Penuh'}
+                          </span>
+                        </div>
+                        {rakKosongList.length === 0 ? (
+                          <p className="text-[11px] text-[#64748B]">
+                            Semua rak aktif penuh. Tambahkan rak/box baru di{' '}
+                            <Link href="/master-data" className="font-semibold text-[#0284C7] hover:underline">
+                              Master Lokasi
+                            </Link>
+                            .
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {rakKosongList.map((r) => {
+                              const sisaBox = Math.max(0, r.kapasitasMaksLembar - r.totalLembar)
+                              return (
+                                <Link
+                                  key={r.id}
+                                  href={`/dokumen/upload?rak_id=${r.id}`}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-[#E0F2FE] bg-white px-2.5 py-1.5 text-[11px] hover:border-[#3BA4E8] hover:bg-[#F8FCFF] transition-colors"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-[#1F2333] truncate">{r.rakNama}</p>
+                                    <p className="text-[10px] text-[#64748B] truncate">
+                                      {r.gedungNama} → {r.ruanganNama}
+                                    </p>
+                                  </div>
+                                  <span className="shrink-0 rounded-md bg-[#E7F6EC] px-1.5 py-0.5 text-[10px] font-bold text-[#137333] border border-[#A7F3D0]">
+                                    Sisa {sisaBox}/{r.kapasitasMaksLembar} Box
+                                  </span>
+                                </Link>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
               </div>
 
