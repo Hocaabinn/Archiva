@@ -3681,8 +3681,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                               const sisaBox = Math.max(0, r.kapasitasMaksLembar - r.totalLembar)
                               return (
                                 <Link
-                                  key={r.id}
-                                  href={`/dokumen/upload?rak_id=${r.id}`}
+                                  key={r.rakId}
+                                  href={`/dokumen/upload?rak_id=${r.rakId}`}
                                   className="flex items-center justify-between gap-2 rounded-lg border border-[#E0F2FE] bg-white px-2.5 py-1.5 text-[11px] hover:border-[#3BA4E8] hover:bg-[#F8FCFF] transition-colors"
                                 >
                                   <div className="min-w-0">
