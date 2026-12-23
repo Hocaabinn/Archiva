@@ -234,20 +234,20 @@ export default function DetailDokumenPage({ params }: PageProps) {
     }
   }
 
-  const handleHapusBuktiFisik = async (lampId: string) => {
-    if (!doc) return
+  const handleHapusSemuaBuktiFisik = async (ids: string[]) => {
+    if (!doc || ids.length === 0) return
     setUploadingBuktiFisik(true)
     try {
       const supabase = createClient()
-      const { error } = await supabase.from('lampiran_dokumen').delete().eq('id', lampId)
+      const { error } = await supabase.from('lampiran_dokumen').delete().in('id', ids)
       if (error) {
-        setToast({ type: 'error', text: `Gagal menghapus foto bukti fisik: ${error.message}` })
+        setToast({ type: 'error', text: `Gagal menghapus semua foto bukti fisik: ${error.message}` })
         return
       }
-      setToast({ type: 'success', text: 'Foto bukti berkas fisik berhasil dihapus.' })
+      setToast({ type: 'success', text: 'Semua foto bukti berkas fisik berhasil dihapus.' })
       window.location.reload()
     } catch {
-      setToast({ type: 'error', text: 'Terjadi kesalahan saat menghapus foto bukti fisik.' })
+      setToast({ type: 'error', text: 'Terjadi kesalahan saat menghapus semua foto bukti fisik.' })
     } finally {
       setUploadingBuktiFisik(false)
     }
@@ -1138,18 +1138,38 @@ export default function DetailDokumenPage({ params }: PageProps) {
 
             {/* Bukti Ada Berkas Fisik */}
             {(() => {
-              const buktiFisikLamp = lampiranList.find((l) => l.nama_file?.startsWith('Bukti_Berkas_Fisik_')) || null
+              const buktiFisikList = lampiranList.filter((l) => l.nama_file?.startsWith('Bukti_Berkas_Fisik_'))
+              const buktiFisikLamp = buktiFisikList[0] || null
               const lampiranLain = lampiranList.filter((l) => !l.nama_file?.startsWith('Bukti_Berkas_Fisik_'))
+              const sisaSlotFoto = Math.max(0, 3 - buktiFisikList.length)
               return (
             <div className={cardClass}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] px-5 py-4">
-                <h2 className="text-base font-semibold text-[#1F2333]">Bukti Ada Berkas Fisik</h2>
-                {doc.status === 'menunggu_persetujuan' && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
-                    <Clock className="h-3 w-3" />
-                    <span>Menunggu Atasan Menyetujui</span>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold text-[#1F2333]">Bukti Ada Berkas Fisik</h2>
+                  <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold text-[#475569]">
+                    {buktiFisikList.length}/3 Foto
                   </span>
-                )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {doc.status === 'menunggu_persetujuan' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                      <Clock className="h-3 w-3" />
+                      <span>Menunggu Atasan Menyetujui</span>
+                    </span>
+                  )}
+                  {buktiFisikList.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleHapusSemuaBuktiFisik(buktiFisikList.map((b) => b.id))}
+                      disabled={uploadingBuktiFisik}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2] disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Hapus Semua</span>
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="space-y-3 p-5">
                 {!buktiFisikLamp ? (
@@ -1278,7 +1298,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleHapusBuktiFisik(buktiFisikLamp.id)}
+                      onClick={() => handleHapusSemuaBuktiFisik([buktiFisikLamp.id])}
                       disabled={uploadingBuktiFisik}
                       title="Hapus foto bukti berkas fisik"
                       className="flex items-center justify-center rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2 text-[#DC2626] shadow-xs transition-colors hover:bg-[#FEE2E2] disabled:opacity-50"
