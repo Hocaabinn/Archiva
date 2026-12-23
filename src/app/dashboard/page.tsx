@@ -1152,7 +1152,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           .order('id', { ascending: true })
           .range(dari, dari + 999)
         if (boksError) {
-          console.error('Error boks:', boksError)
+          console.warn('Gagal memuat boks:', boksError?.message || 'Unknown error')
           break
         }
         boksData.push(...(data || []))
@@ -1169,7 +1169,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           .order('id', { ascending: true })
           .range(dari, dari + 999)
         if (lokError) {
-          console.error('Error lokasi:', lokError)
+          console.warn('Gagal memuat lokasi:', lokError?.message || 'Unknown error')
           break
         }
         lokData.push(...(data || []))
