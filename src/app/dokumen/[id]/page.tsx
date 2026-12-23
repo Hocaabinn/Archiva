@@ -162,6 +162,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [editFile, setEditFile] = useState<File | null>(null)
   const [capturedPhotos, setCapturedPhotos] = useState<string[]>([])
   const [isCameraOpen, setIsCameraOpen] = useState(false)
+  const [cameraTarget, setCameraTarget] = useState<'ajukan_ulang' | 'bukti_fisik'>('ajukan_ulang')
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [cameraCapabilities, setCameraCapabilities] = useState<CameraCapabilitiesInfo>({
     hasTorch: false,
@@ -294,6 +295,20 @@ export default function DetailDokumenPage({ params }: PageProps) {
     dataUrl: string
     ocr: Promise<HasilOcrKamera>
   }) => {
+    if (cameraTarget === 'bukti_fisik') {
+      try {
+        const res = await fetch(dataUrl)
+        const blob = await res.blob()
+        const file = new File([blob], `bukti_fisik_${Date.now()}.jpg`, { type: 'image/jpeg' })
+        setPendingBuktiFisikFile(file)
+        setPendingBuktiFisikPreview(dataUrl)
+      } catch {
+        setToast({ type: 'error', text: 'Gagal memproses hasil foto kamera.' })
+      } finally {
+        stopCamera()
+      }
+      return
+    }
     setEditFile(null)
     setCapturedPhotos((prev) => [...prev, dataUrl])
     setIsOcrReading(true)
@@ -1198,7 +1213,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           <button
                             type="button"
-                            onClick={() => buktiFisikInputRef.current?.click()}
+                            onClick={() => {
+                              setCameraTarget('bukti_fisik')
+                              startCamera()
+                            }}
                             disabled={uploadingBuktiFisik}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] hover:bg-[#F1F5F9] disabled:opacity-50"
                           >
@@ -1230,7 +1248,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           {doc.boks_id ? (
                             <button
                               type="button"
-                              onClick={() => buktiFisikInputRef.current?.click()}
+                              onClick={() => {
+                              setCameraTarget('bukti_fisik')
+                              startCamera()
+                            }}
                               disabled={uploadingBuktiFisik}
                               className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50"
                             >
@@ -1289,9 +1310,12 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => buktiFisikInputRef.current?.click()}
+                      onClick={() => {
+                        setCameraTarget('bukti_fisik')
+                        startCamera()
+                      }}
                       disabled={uploadingBuktiFisik}
-                      title="Foto ulang bukti berkas fisik"
+                      title="Buka Kamera HD untuk Foto Bukti Fisik"
                       className="flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1F2333] shadow-xs transition-colors hover:bg-[#EEF7FD] hover:text-[#1E86C8] hover:border-[#3BA4E8] disabled:opacity-50"
                     >
                       <Camera className="h-4 w-4" />
