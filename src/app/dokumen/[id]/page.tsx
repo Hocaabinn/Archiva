@@ -1057,12 +1057,16 @@ export default function DetailDokumenPage({ params }: PageProps) {
             </div>
 
             {/* Bukti Ada Berkas Fisik */}
+            {(() => {
+              const buktiFisikLamp = lampiranList.find((l) => l.nama_file?.startsWith('Bukti_Berkas_Fisik_')) || null
+              const lampiranLain = lampiranList.filter((l) => !l.nama_file?.startsWith('Bukti_Berkas_Fisik_'))
+              return (
             <div className={cardClass}>
               <div className="border-b border-[#ECEEF5] px-5 py-4">
                 <h2 className="text-base font-semibold text-[#1F2333]">Bukti Ada Berkas Fisik</h2>
               </div>
               <div className="space-y-3 p-5">
-                {!doc.file_path ? (
+                {!buktiFisikLamp ? (
                   <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
                     <p className="text-sm font-medium text-[#64748B]">Berkas fisik belum ada</p>
                   </div>
@@ -1073,18 +1077,18 @@ export default function DetailDokumenPage({ params }: PageProps) {
                       <FileText className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#1F2333]">{namaFile}</p>
+                      <p className="truncate text-sm font-medium text-[#1F2333]">{buktiFisikLamp.nama_file}</p>
                       <p className="text-xs text-[#8A90A2]">
-                        {doc.ukuran_file ? `${(doc.ukuran_file / 1024 / 1024).toFixed(2)} MB` : '-'} · {doc.bucket}
+                        {buktiFisikLamp.file_size ? `${(buktiFisikLamp.file_size / 1024 / 1024).toFixed(2)} MB` : '-'} · {doc.bucket}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={handlePreviewMainDoc}
+                      onClick={() => handlePreviewLampiran(buktiFisikLamp)}
                       disabled={previewLoading}
-                      title="Lihat isi berkas (Pratinjau)"
+                      title="Lihat bukti berkas fisik (Pratinjau)"
                       className="flex items-center justify-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-sm font-semibold text-[#1F2333] shadow-xs transition-colors hover:bg-[#EEF7FD] hover:text-[#1E86C8] hover:border-[#3BA4E8] active:scale-[0.98] disabled:opacity-50"
                     >
                       {previewLoading ? (
@@ -1096,8 +1100,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={handleDownload}
-                      title="Unduh berkas"
+                      onClick={() => handleDownloadLampiran(buktiFisikLamp.id)}
+                      title="Unduh bukti berkas fisik"
                       className="flex items-center justify-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3.5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] active:scale-[0.98]"
                     >
                       <Download className="h-4 w-4" />
@@ -1120,14 +1124,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 </div>
                 )}
 
-                {lampiranList.length > 0 && (
+                {lampiranLain.length > 0 && (
                   <div>
                     <p className="mb-2 mt-1 flex items-center gap-1.5 text-xs font-medium text-[#8A90A2]">
                       <Paperclip className="h-3.5 w-3.5" />
-                      Lampiran Pendukung ({lampiranList.length})
+                      Lampiran Pendukung ({lampiranLain.length})
                     </p>
                     <div className="divide-y divide-[#ECEEF5] rounded-xl border border-[#ECEEF5]">
-                      {lampiranList.map((lamp) => (
+                      {lampiranLain.map((lamp) => (
                         <div key={lamp.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-[#F7FBFE]">
                           <div className="min-w-0">
                             <p className="truncate text-sm text-[#1F2333]">{lamp.nama_file}</p>
@@ -1163,6 +1167,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 )}
               </div>
             </div>
+              )
+            })()}
 
             {/* Riwayat (Dropdown) */}
             <div className={cardClass}>
