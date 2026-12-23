@@ -4916,6 +4916,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             <thead>
               <tr className="text-xs text-[#4B5163] border-b border-[#ECEEF5] bg-[#F7F8FC]">
                 <th className="py-2.5 px-3 font-semibold text-center w-12">No</th>
+                <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Nomor Payment</th>
+                <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Doc Voucher</th>
+                <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tanggal Dokumen</th>
                 <th className="py-2.5 px-3 font-semibold">
                   <button
                     type="button"
@@ -4955,10 +4958,6 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     </div>
                   )}
                 </th>
-                <th className="py-2.5 px-3 font-semibold">Tahun</th>
-                <th className="py-2.5 px-3 font-semibold">Kode Perusahaan</th>
-                <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
-                <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                 <th className="py-2.5 px-3 font-semibold">
                   <button
                     type="button"
@@ -4975,7 +4974,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             <tbody className="divide-y divide-[#ECEEF5]">
               {activities.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-sm text-[#8A90A2]">
+                  <td colSpan={8} className="py-10 text-center text-sm text-[#8A90A2]">
                     Tidak ada dokumen untuk filter status ini.
                   </td>
                 </tr>
@@ -4983,14 +4982,20 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 activities.slice(0, 10).map((doc, idx) => {
                   const p = (doc.kode_arsip || '').split('_')
                   const tahun = p.length === 4 ? p[0] : '-'
-                  const kodePerusahaan = p.length === 4 ? p[1] : '-'
                   const noPayment = p.length === 4 ? p[2] : (doc.kode_arsip || '-')
                   const docVoucher = p.length === 4 ? p[3] : '-'
+                  const rawDate = doc.tanggal_dokumen || doc.created_at
+                  const tanggalFormatted = rawDate
+                    ? new Date(rawDate).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                    : tahun
                   return (
                   <tr key={doc.id} className="align-middle hover:bg-[#F7F8FC] transition-colors">
                     <td className="py-2.5 px-3 text-center font-mono text-xs font-semibold text-[#64748B]">
                       {idx + 1}
                     </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs font-semibold text-[#0284C7]">{noPayment}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#1F2333]">{docVoucher}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#4B5163]">{tanggalFormatted}</td>
                     <td className="py-2.5 px-3">
                       <Link href={`/dokumen/${doc.id}`} className="flex items-center gap-3 group">
                         <span className="w-9 h-9 shrink-0 rounded-full bg-[#EAF5FD] text-[#1E86C8] text-xs font-semibold flex items-center justify-center">
@@ -5011,10 +5016,6 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         {statusPill[doc.status].label}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#4B5163]">{tahun}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#4B5163]">{kodePerusahaan}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs font-semibold text-[#0284C7]">{noPayment}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#1F2333]">{docVoucher}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-xs text-[#4B5163]">{doc.waktu}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-right text-xs text-[#4B5163]">{doc.ukuran_file}</td>
                   </tr>
