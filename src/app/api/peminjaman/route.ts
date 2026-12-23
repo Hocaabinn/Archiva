@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
         id, dokumen_id, peminjam_id, pic_inaktif_id,
         tanggal_pinjam, tanggal_kembali, ${extra}status, keperluan, created_at,
         dokumen:dokumen (
-          id, kode_arsip, judul, status, lokasi_saat_ini, bucket, disetujui_oleh,
+          id, kode_arsip, judul, status, lokasi_saat_ini, bucket, boks_id, disetujui_oleh,
           kategori_dokumen ( nama )
         ),
         peminjam:profiles!peminjaman_peminjam_id_fkey (

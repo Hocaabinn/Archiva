@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'rea
 import Link from 'next/link'
 import { useSearchParams, usePathname } from 'next/navigation'
 import { AppLayout, useAppUser } from '@/components/layout/app-layout'
+import { inferensiJenisDokumen } from '@/lib/jenis-dokumen'
 import { UserRole, PeminjamanStatus } from '@/types'
 import {
   hitungJumlahKata,
@@ -82,6 +83,7 @@ interface PeminjamanRow {
     status: string
     lokasi_saat_ini: string
     bucket: string
+    boks_id?: string | null
     disetujui_oleh?: string | null
     kategori_dokumen?: { nama: string }
   }
@@ -106,6 +108,7 @@ interface InactiveDocOption {
   status: string
   lokasi_saat_ini: string
   created_at?: string
+  boks_id?: string | null
   disetujui_oleh?: string | null
 }
 
@@ -356,7 +359,7 @@ function PeminjamanContent() {
       // Fetch dokumen aktif & inaktif untuk pilihan modal ajukan
       const { data: docs } = await supabase
         .from('dokumen')
-        .select('id, kode_arsip, judul, status, lokasi_saat_ini, created_at, disetujui_oleh')
+        .select('id, kode_arsip, judul, status, lokasi_saat_ini, created_at, boks_id, disetujui_oleh')
         .in('status', ['aktif', 'inaktif'])
         .order('created_at', { ascending: false })
 
@@ -674,8 +677,8 @@ function PeminjamanContent() {
     const q = docPickerSearch.trim().toLowerCase()
     const list = inactiveDocs.filter((d) => {
       if (docPickerStatus !== 'semua' && d.status !== docPickerStatus) return false
-      if (docPickerBentuk === 'hardcopy' && !d.disetujui_oleh) return false
-      if (docPickerBentuk === 'digital' && d.disetujui_oleh) return false
+      if (docPickerBentuk === 'hardcopy' && inferensiJenisDokumen(d) !== 'hardcopy') return false
+      if (docPickerBentuk === 'digital' && inferensiJenisDokumen(d) === 'hardcopy') return false
       if (q) {
         const match =
           d.kode_arsip.toLowerCase().includes(q) ||
@@ -732,7 +735,7 @@ function PeminjamanContent() {
         if ((item.dokumen?.status || '').toLowerCase() !== filterArsipStatus) return false
       }
       if (filterArsipBentuk !== 'semua') {
-        const isHardcopy = Boolean(item.dokumen?.disetujui_oleh)
+        const isHardcopy = item.dokumen ? inferensiJenisDokumen(item.dokumen) === 'hardcopy' : false
         if (filterArsipBentuk === 'hardcopy' && !isHardcopy) return false
         if (filterArsipBentuk === 'digital' && isHardcopy) return false
       }
@@ -833,7 +836,7 @@ function PeminjamanContent() {
           parsed.docVoucher,
           loan.dokumen?.judul || 'Dokumen telah dihapus',
           loan.dokumen ? statusArsipLabel : '-',
-          loan.dokumen ? (loan.dokumen.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital') : '-',
+          loan.dokumen ? (inferensiJenisDokumen(loan.dokumen) === 'hardcopy' ? 'Hardcopy' : 'Dokumen Digital') : '-',
           loan.dokumen?.lokasi_saat_ini || '-',
           loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna',
           loan.peminjam?.email || '-',
@@ -964,7 +967,7 @@ function parseKodeArsip(kode?: string | null) {
         ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] font-bold'
         : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
 
-    const isHardcopy = Boolean(doc.disetujui_oleh)
+    const isHardcopy = inferensiJenisDokumen(doc) === 'hardcopy'
     const jenisClass = isHardcopy
       ? 'border-[#CBD5E1] bg-[#F8FAFC] text-[#334155]'
       : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
@@ -1989,12 +1992,12 @@ function parseKodeArsip(kode?: string | null) {
                         </span>
                         <span
                           className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                            selectedPickerDoc.disetujui_oleh
+                            inferensiJenisDokumen(selectedPickerDoc) === 'hardcopy'
                               ? 'border-[#A7F3D0] bg-white text-[#137333]'
                               : 'border-[#BAE6FD] bg-white text-[#0284C7]'
                           }`}
                         >
-                          {selectedPickerDoc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
+                          {inferensiJenisDokumen(selectedPickerDoc) === 'hardcopy' ? 'Hardcopy' : 'Dokumen Digital'}
                         </span>
                         <span className="font-mono text-xs font-semibold text-[#0284C7]">
                           {selectedPickerDoc.kode_arsip}
@@ -2123,12 +2126,12 @@ function parseKodeArsip(kode?: string | null) {
                                   </span>
                                   <span
                                     className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                                      doc.disetujui_oleh
+                                      inferensiJenisDokumen(doc) === 'hardcopy'
                                         ? 'border-[#A7F3D0] bg-white text-[#137333]'
                                         : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
                                     }`}
                                   >
-                                    {doc.disetujui_oleh ? 'Hardcopy' : 'Dokumen Digital'}
+                                    {inferensiJenisDokumen(doc) === 'hardcopy' ? 'Hardcopy' : 'Dokumen Digital'}
                                   </span>
                                   {activeLoanStatus && (
                                     <span
@@ -2330,7 +2333,7 @@ function parseKodeArsip(kode?: string | null) {
       {confirmAction && (() => {
         const { type, loan } = confirmAction
         const isBusy = processingId === loan.id
-        const isHardcopy = Boolean(loan.dokumen?.disetujui_oleh)
+        const isHardcopy = loan.dokumen ? inferensiJenisDokumen(loan.dokumen) === 'hardcopy' : false
         const bentukLabel = isHardcopy ? 'Berkas Fisik (Hardcopy)' : 'Dokumen Digital'
         const config = {
           approve_atasan: {

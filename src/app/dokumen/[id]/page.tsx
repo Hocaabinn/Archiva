@@ -41,6 +41,7 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { inferensiJenisDokumen } from '@/lib/jenis-dokumen'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
@@ -115,6 +116,7 @@ interface DetailDokumen {
   tanggal_disetujui: string | null
   tanggal_kadaluarsa: string | null
   disetujui_oleh: string | null
+  boks_id?: string | null
   approver_nama?: string
   alasan_penolakan: string | null
   created_at: string
@@ -304,6 +306,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
         tanggal_disetujui: d.tanggal_disetujui,
         tanggal_kadaluarsa: d.tanggal_kadaluarsa,
         disetujui_oleh: d.disetujui_oleh,
+        boks_id: d.boks_id,
         approver_nama: (d.approver as any)?.nama_lengkap || (d.approver as any)?.email,
         alasan_penolakan: d.alasan_penolakan,
         created_at: d.created_at,
@@ -664,7 +667,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
     doc.status === 'aktif'
       ? {
           ...baseStatus,
-          label: doc.disetujui_oleh ? 'Aktif • Hardcopy' : 'Aktif • Dokumen Digital',
+          label: inferensiJenisDokumen(doc) === 'hardcopy' ? 'Aktif • Hardcopy' : 'Aktif • Dokumen Digital',
         }
       : baseStatus
   const StatusIcon = status.icon
