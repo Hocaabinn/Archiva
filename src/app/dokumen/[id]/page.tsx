@@ -172,6 +172,51 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [isOcrReading, setIsOcrReading] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const [uploadingBuktiFisik, setUploadingBuktiFisik] = useState(false)
+  const buktiFisikInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleUploadBuktiFisik = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !doc) return
+    if (!doc.boks_id) {
+      setToast({
+        type: 'error',
+        text: 'Pilih lokasi Rak & Boks terlebih dahulu di halaman Penyimpanan Dokumen.',
+      })
+      return
+    }
+    setUploadingBuktiFisik(true)
+    try {
+      const formData = new FormData()
+      formData.append('boks_id', doc.boks_id)
+      formData.append('file', file)
+      const res = await fetch(`/api/dokumen/${doc.id}/simpan-fisik`, {
+        method: 'POST',
+        body: formData,
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setToast({
+          type: 'error',
+          text: json.error || 'Gagal mengunggah foto bukti berkas fisik.',
+        })
+        return
+      }
+      setToast({
+        type: 'success',
+        text: 'Foto bukti berkas fisik berhasil diunggah. Dokumen menunggu persetujuan Atasan.',
+      })
+      window.location.reload()
+    } catch {
+      setToast({
+        type: 'error',
+        text: 'Terjadi kesalahan jaringan saat mengunggah bukti fisik.',
+      })
+    } finally {
+      setUploadingBuktiFisik(false)
+    }
+  }
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -1069,6 +1114,42 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 {!buktiFisikLamp ? (
                   <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
                     <p className="text-sm font-medium text-[#64748B]">Berkas fisik belum ada</p>
+                    <p className="mt-1 text-xs text-[#94A3B8]">
+                      Foto berkas fisik yang sudah ditempatkan di Rak &amp; Boks yang sesuai untuk diajukan ke Atasan.
+                    </p>
+                    <input
+                      ref={buktiFisikInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={handleUploadBuktiFisik}
+                    />
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      {doc.boks_id ? (
+                        <button
+                          type="button"
+                          onClick={() => buktiFisikInputRef.current?.click()}
+                          disabled={uploadingBuktiFisik}
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50"
+                        >
+                          {uploadingBuktiFisik ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Camera className="h-4 w-4" />
+                          )}
+                          <span>{uploadingBuktiFisik ? 'Mengunggah...' : 'Foto Bukti Fisik & Rak/Boks'}</span>
+                        </button>
+                      ) : (
+                        <Link
+                          href="/penyimpanan-dokumen"
+                          className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6]"
+                        >
+                          <MapPin className="h-4 w-4" />
+                          <span>Atur Lokasi Rak &amp; Boks →</span>
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 ) : (
                 <div className="flex flex-col gap-3 rounded-xl border border-[#ECEEF5] bg-[#F8FBFE] p-3.5 sm:flex-row sm:items-center sm:justify-between">

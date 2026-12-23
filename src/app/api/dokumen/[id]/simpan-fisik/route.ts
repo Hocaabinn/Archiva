@@ -298,15 +298,13 @@ export async function POST(
       }
     }
 
-    // Update bersyarat status awal (anti race): aktivasi hanya dari Draft,
-    // relokasi aktif/inaktif tidak mengubah status maupun penyetuju.
+    // Update bersyarat status awal (anti race): aktivasi dari Draft/Menunggu Berkas Fisik
+    // masuk ke status menunggu_persetujuan agar Atasan Arsip Aktif memverifikasi foto bukti fisik & rak/boks.
     const payloadUpdate: Record<string, unknown> = aktivasiDariDraft
       ? {
-          status: 'aktif',
+          status: 'menunggu_persetujuan',
           boks_id: allocatedBoksId,
           lokasi_saat_ini: targetLokasiLabel,
-          tanggal_disetujui: nowISO,
-          tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
           pemegang_saat_ini: user.id,
           updated_at: nowISO,
           ...fileUpdate,
