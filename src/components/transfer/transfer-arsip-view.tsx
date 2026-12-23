@@ -1963,7 +1963,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         const parts = (doc.kode_arsip || '').split('_')
                         const noPay = parts.length === 4 ? parts[2] : (doc.kode_arsip || '-')
                         const docVouch = parts.length === 4 ? parts[3] : (doc.nomor_dokumen || '-')
-                        const sisaH = sisaHari(doc.tanggal_kadaluarsa)
+                        const sisaH = doc.tanggal_kadaluarsa
+                          ? Math.ceil((new Date(doc.tanggal_kadaluarsa).getTime() - Date.now()) / 86400000)
+                          : null
                         const vals: (string | number)[] = [
                           idx + 1,
                           noPay,
