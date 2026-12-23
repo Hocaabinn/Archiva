@@ -2169,13 +2169,13 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                   : 'Aktif'}
                             </p>
                           </td>
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-4 whitespace-nowrap">
                             {isPending ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF7E0] border border-[#FEEFC3] px-2.5 py-0.5 text-[11px] font-semibold text-[#B06000]">
-                                <Clock className="h-3 w-3" /> Sedang Proses Transfer
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#FEF7E0] border border-[#FEEFC3] px-2.5 py-0.5 text-[11px] font-semibold text-[#B06000]">
+                                <Clock className="h-3 w-3 shrink-0" /> Sedang Proses Transfer
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#CEEAD6] px-2.5 py-0.5 text-[11px] font-semibold text-[#137333]">
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#E6F4EA] border border-[#CEEAD6] px-2.5 py-0.5 text-[11px] font-semibold text-[#137333]">
                                 Aktif • Hardcopy
                               </span>
                             )}
