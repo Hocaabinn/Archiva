@@ -28,16 +28,18 @@ export async function POST(req: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    if (profile?.role !== 'superadmin') {
+    const role = (profile?.role || 'staff') as UserRole
+    const allowedRoles: UserRole[] = ['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif']
+    if (!allowedRoles.includes(role)) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak menghapus permanen dokumen secara massal.' },
+        { error: 'Akses Ditolak: Anda tidak memiliki izin untuk menghapus dokumen.' },
         { status: 403 }
       )
     }
 
-    const body = await req.json()
+    const body = await req.json().catch(() => ({}))
     const rawIds: unknown = body?.ids
-    const alasan: string = typeof body?.alasan === 'string' ? body.alasan.trim() : ''
+    const alasanRaw: string = typeof body?.alasan === 'string' ? body.alasan.trim() : ''
 
     if (!Array.isArray(rawIds) || rawIds.length === 0) {
       return NextResponse.json({ error: 'Pilih minimal satu dokumen untuk dihapus.' }, { status: 400 })
@@ -48,26 +50,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Daftar ID dokumen tidak valid.' }, { status: 400 })
     }
 
-    if (!alasan) {
-      return NextResponse.json(
-        { error: 'Alasan penghapusan permanen wajib diisi untuk kepentingan audit.' },
-        { status: 400 }
-      )
-    }
-
     const admin = createAdminClient()
 
-    const { data: docs, error: fetchErr } = await admin
+    const { data: rawDocs, error: fetchErr } = await admin
       .from('dokumen')
-      .select('id, kode_arsip, judul, file_path, bucket')
+      .select('id, kode_arsip, judul, status, file_path, bucket')
       .in('id', ids)
 
     if (fetchErr) {
       return NextResponse.json({ error: fetchErr.message }, { status: 500 })
     }
 
-    if (!docs || docs.length === 0) {
-      return NextResponse.json({ error: 'Dokumen yang dipilih tidak ditemukan.' }, { status: 404 })
+    const docs = (rawDocs || []).filter((d) => {
+      if (role === 'superadmin') return true
+      if (role === 'pic_aktif' || role === 'atasan_aktif') return d.status !== 'inaktif'
+      if (role === 'pic_inaktif' || role === 'atasan_inaktif') return d.status === 'inaktif'
+      return false
+    })
+
+    if (docs.length === 0) {
+      return NextResponse.json(
+        { error: 'Tidak ada dokumen yang valid untuk dihapus oleh peran Anda.' },
+        { status: 403 }
+      )
     }
 
     const foundIds = docs.map((d) => d.id)
@@ -108,7 +113,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const namaSuperadmin = profile?.nama_lengkap || profile?.email || 'Superadmin'
+    const namaAktor = profile?.nama_lengkap || profile?.email || role
+    const alasan = alasanRaw || `Dihapus massal oleh ${namaAktor}`
     const contohKode = docs
       .slice(0, 5)
       .map((d) => d.kode_arsip)
@@ -119,7 +125,7 @@ export async function POST(req: NextRequest) {
       dokumen_id: null,
       user_id: user.id,
       aksi: 'hapus_permanen',
-      keterangan: `Superadmin (${namaSuperadmin}) menghapus permanen ${docs.length} dokumen secara massal (${contohKode}${sisaTeks}). Alasan: ${alasan}.`,
+      keterangan: `${namaAktor} (${role}) menghapus permanen ${docs.length} dokumen secara massal (${contohKode}${sisaTeks}). Alasan: ${alasan}.`,
     })
 
     try {
@@ -133,8 +139,8 @@ export async function POST(req: NextRequest) {
       ]
       await kirimNotifikasiKePeran({
         roles: allRoles,
-        judul: `[Dari Admin] ${docs.length} Dokumen Dihapus Massal`,
-        isi: `Superadmin (${namaSuperadmin}) telah menghapus permanen ${docs.length} dokumen (${contohKode}${sisaTeks}). Alasan: ${alasan}.`,
+        judul: `${docs.length} Dokumen Dihapus Massal`,
+        isi: `${namaAktor} telah menghapus permanen ${docs.length} dokumen (${contohKode}${sisaTeks}). Alasan: ${alasan}.`,
       })
     } catch (notifErr) {
       console.warn('Gagal menyebarkan notifikasi hapus massal:', notifErr)
