@@ -17,6 +17,7 @@ import {
   getOptimalCameraConstraints,
 } from '@/lib/camscanner'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
+import { buatPdfDariGambarKamera } from '@/lib/baca-pdf-browser'
 import type { DokumenStatus, UserRole } from '@/types'
 import {
   Scan,
@@ -120,6 +121,65 @@ export default function PenyimpananDokumenPage() {
   }, [])
   const [keterangan, setKeterangan] = useState('')
   const [isSavingHardcopy, setIsSavingHardcopy] = useState(false)
+  const [hardcopyPhotos, setHardcopyPhotos] = useState<string[]>([])
+  const [isPhotoCamOpen, setIsPhotoCamOpen] = useState(false)
+  const [photoCamError, setPhotoCamError] = useState<string | null>(null)
+  const photoVideoRef = useRef<HTMLVideoElement | null>(null)
+  const photoStreamRef = useRef<MediaStream | null>(null)
+
+  const stopPhotoCamera = useCallback(() => {
+    if (photoStreamRef.current) {
+      photoStreamRef.current.getTracks().forEach((track) => track.stop())
+      photoStreamRef.current = null
+    }
+    setIsPhotoCamOpen(false)
+    setPhotoCamError(null)
+  }, [])
+
+  const startPhotoCamera = useCallback(async () => {
+    if (photoStreamRef.current) {
+      photoStreamRef.current.getTracks().forEach((track) => track.stop())
+      photoStreamRef.current = null
+    }
+    setIsPhotoCamOpen(true)
+    setPhotoCamError(null)
+    try {
+      const stream = await openCameraStream([
+        getOptimalCameraConstraints(),
+        getFallbackCameraConstraints(),
+      ])
+      photoStreamRef.current = stream
+      await applyCameraEnhancements(stream)
+      if (photoVideoRef.current) {
+        photoVideoRef.current.srcObject = stream
+        photoVideoRef.current.play().catch(() => {})
+      }
+    } catch (err: unknown) {
+      stopPhotoCamera()
+      setPhotoCamError(err instanceof Error ? err.message : 'Gagal mengakses kamera perangkat.')
+    }
+  }, [stopPhotoCamera])
+
+  const capture4kPhoto = () => {
+    const video = photoVideoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) return
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92)
+    setHardcopyPhotos((prev) => [...prev, dataUrl])
+  }
+
+  useEffect(() => {
+    return () => {
+      if (photoStreamRef.current) {
+        photoStreamRef.current.getTracks().forEach((track) => track.stop())
+      }
+    }
+  }, [])
 
   // Toast / Feedback
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -478,11 +538,29 @@ export default function PenyimpananDokumenPage() {
             catatan: keterangan.trim(),
           }
 
-      const res = await fetch(`/api/dokumen/${scannedDoc.id}/simpan-fisik`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      let res: Response
+      if (!isPicInaktif && hardcopyPhotos.length > 0) {
+        const namaPdf = `hardcopy_${scannedDoc.kode_arsip.replace(/[^a-zA-Z0-9_-]/g, '')}_${Date.now()}.pdf`
+        const pdfFile = await buatPdfDariGambarKamera(hardcopyPhotos, namaPdf)
+        const fd = new FormData()
+        fd.append('rak_id', String(payload.rak_id || ''))
+        fd.append('boks_id', String(payload.boks_id || ''))
+        fd.append('mode_boks', String(payload.mode_boks || 'otomatis'))
+        fd.append('lokasi_label', String(payload.lokasi_label || ''))
+        fd.append('catatan', String(payload.catatan || ''))
+        fd.append('jumlah_halaman', String(hardcopyPhotos.length))
+        fd.append('file', pdfFile)
+        res = await fetch(`/api/dokumen/${scannedDoc.id}/simpan-fisik`, {
+          method: 'POST',
+          body: fd,
+        })
+      } else {
+        res = await fetch(`/api/dokumen/${scannedDoc.id}/simpan-fisik`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      }
       const json = await res.json()
       if (!res.ok) {
         setScanError(json.error || 'Gagal mencatat penyimpanan hardcopy.')
@@ -495,6 +573,7 @@ export default function PenyimpananDokumenPage() {
       )
       setScannedDoc(null)
       setScanCode('')
+      setHardcopyPhotos([])
       setSelectedTargetLokasi(null)
       setSelectedTargetBoks(null)
       setIsEditingTargetLokasi(false)
@@ -1447,6 +1526,66 @@ export default function PenyimpananDokumenPage() {
                       </div>
                     )}
 
+                    {!isPicInaktif && (
+                      <div className="space-y-2 rounded-lg border border-[#BAE6FD] bg-[#F8FBFE] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-[#1E3A5F]">
+                              Foto Dokumen Fisik (Kamera 4K, Opsional)
+                            </p>
+                            <p className="text-[11px] text-[#64748B]">
+                              Ambil foto langsung dari kamera biasa (4K) jika berkas fisik baru diserahkan.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={startPhotoCamera}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
+                          >
+                            <Camera className="h-3.5 w-3.5 text-[#0284C7]" />
+                            <span>{hardcopyPhotos.length > 0 ? 'Tambah Foto 4K' : 'Buka Kamera 4K'}</span>
+                          </button>
+                        </div>
+                        {photoCamError && (
+                          <div className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+                            {photoCamError}
+                          </div>
+                        )}
+                        {hardcopyPhotos.length > 0 && (
+                          <div className="space-y-2 pt-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-semibold text-[#0369A1]">
+                                {hardcopyPhotos.length} foto siap digabung menjadi PDF
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setHardcopyPhotos([])}
+                                className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                              >
+                                Hapus Semua
+                              </button>
+                            </div>
+                            <div className="flex gap-2 overflow-x-auto pb-1">
+                              {hardcopyPhotos.map((src, idx) => (
+                                <div key={idx} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg border border-[#BAE6FD] bg-white">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={src} alt={`Foto ${idx + 1}`} className="h-full w-full object-cover" />
+                                  <button
+                                    type="button"
+                                    onClick={() => setHardcopyPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                                    className="absolute right-0.5 top-0.5 rounded-full bg-black/65 p-0.5 text-white hover:bg-[#DC2626]"
+                                    title="Hapus foto ini"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div>
                       <label
                         className="block text-xs font-medium uppercase tracking-wider text-[#1E3A5F] mb-1.5"
@@ -1528,6 +1667,56 @@ export default function PenyimpananDokumenPage() {
         )}
         </div>
       </div>
+      {/* ================= OVERLAY KAMERA FOTO 4K BIASA ================= */}
+      {isPhotoCamOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] flex flex-col bg-black">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#091E42] px-4 py-3 text-white">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold">
+                <Camera className="h-4 w-4 text-[#38BDF8]" />
+                <span>Kamera Foto Dokumen Fisik (4K)</span>
+                {hardcopyPhotos.length > 0 && (
+                  <span className="rounded-full bg-[#3BA4E8] px-2 py-0.5 text-[10px] text-white">
+                    {hardcopyPhotos.length} foto
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={stopPhotoCamera}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+                <span>Selesai</span>
+              </button>
+            </div>
+            <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+              <video ref={photoVideoRef} autoPlay playsInline muted className="h-full w-full object-contain" />
+            </div>
+            <div className="flex shrink-0 items-center justify-center gap-4 border-t border-white/10 bg-[#091E42] px-4 py-4">
+              <button
+                type="button"
+                onClick={capture4kPhoto}
+                className="inline-flex items-center gap-2 rounded-full bg-[#3BA4E8] px-6 py-3 text-sm font-semibold text-white shadow-lg hover:bg-[#2A92D6] active:scale-95 transition-all cursor-pointer"
+              >
+                <Camera className="h-4 w-4" />
+                <span>Ambil Foto 4K</span>
+              </button>
+              {hardcopyPhotos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={stopPhotoCamera}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#2F9E5B] px-5 py-3 text-sm font-semibold text-white hover:bg-[#238148] cursor-pointer"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Gunakan ({hardcopyPhotos.length})</span>
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </AppLayout>
   )
 }

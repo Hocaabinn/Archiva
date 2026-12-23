@@ -59,17 +59,42 @@ export async function POST(
       )
     }
 
-    const body = await request.json().catch(() => ({}))
-    const rakId: string = typeof body.rak_id === 'string' ? body.rak_id.trim() : ''
-    const boksIdInput: string = typeof body.boks_id === 'string' ? body.boks_id.trim() : ''
-    const modeBoks: string = typeof body.mode_boks === 'string' ? body.mode_boks.trim().toLowerCase() : ''
-    const lokasiLabel: string = typeof body.lokasi_label === 'string' ? body.lokasi_label.trim() : ''
-    const catatan: string = typeof body.catatan === 'string' ? body.catatan.trim() : ''
+    let rakId = ''
+    let boksIdInput = ''
+    let modeBoks = ''
+    let lokasiLabel = ''
+    let catatan = ''
+    let berkasBaru: File | null = null
+    let jumlahHalamanBaru: number | null = null
+
+    const contentType = request.headers.get('content-type') || ''
+    if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData()
+      rakId = typeof form.get('rak_id') === 'string' ? String(form.get('rak_id')).trim() : ''
+      boksIdInput = typeof form.get('boks_id') === 'string' ? String(form.get('boks_id')).trim() : ''
+      modeBoks = typeof form.get('mode_boks') === 'string' ? String(form.get('mode_boks')).trim().toLowerCase() : ''
+      lokasiLabel = typeof form.get('lokasi_label') === 'string' ? String(form.get('lokasi_label')).trim() : ''
+      catatan = typeof form.get('catatan') === 'string' ? String(form.get('catatan')).trim() : ''
+      const jmlRaw = form.get('jumlah_halaman')
+      if (typeof jmlRaw === 'string') {
+        const parsed = parseInt(jmlRaw, 10)
+        if (!isNaN(parsed) && parsed > 0) jumlahHalamanBaru = parsed
+      }
+      const f = form.get('file')
+      if (f && typeof f !== 'string' && f.size > 0) berkasBaru = f
+    } else {
+      const body = await request.json().catch(() => ({}))
+      rakId = typeof body.rak_id === 'string' ? body.rak_id.trim() : ''
+      boksIdInput = typeof body.boks_id === 'string' ? body.boks_id.trim() : ''
+      modeBoks = typeof body.mode_boks === 'string' ? body.mode_boks.trim().toLowerCase() : ''
+      lokasiLabel = typeof body.lokasi_label === 'string' ? body.lokasi_label.trim() : ''
+      catatan = typeof body.catatan === 'string' ? body.catatan.trim() : ''
+    }
 
     const admin = createAdminClient()
 
     const kolomDokumen =
-      'id, kode_arsip, judul, status, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh'
+      'id, kode_arsip, judul, status, pemilik_id, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let docResult: any = await admin
       .from('dokumen')
@@ -232,6 +257,31 @@ export async function POST(
     expDate.setFullYear(expDate.getFullYear() + 3)
     const expDateISO = expDate.toISOString().slice(0, 10)
 
+    let fileUpdate: Record<string, unknown> = {}
+    if (berkasBaru) {
+      const cleanName = berkasBaru.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const filePath = `${doc.pemilik_id || user.id}/${Date.now()}_${cleanName}`
+      const { error: uploadErr } = await admin.storage
+        .from('arsip-aktif')
+        .upload(filePath, Buffer.from(await berkasBaru.arrayBuffer()), {
+          contentType: 'application/pdf',
+          upsert: false,
+        })
+      if (uploadErr) {
+        return NextResponse.json(
+          { error: `Gagal mengunggah foto berkas fisik: ${uploadErr.message}` },
+          { status: 500 }
+        )
+      }
+      fileUpdate = {
+        bucket: 'arsip-aktif',
+        file_path: filePath,
+        file_tipe: 'application/pdf',
+        ukuran_file: berkasBaru.size,
+        ...(jumlahHalamanBaru ? { jumlah_halaman: jumlahHalamanBaru } : {}),
+      }
+    }
+
     // Update bersyarat status awal (anti race): aktivasi hanya dari Draft,
     // relokasi aktif/inaktif tidak mengubah status maupun penyetuju.
     const payloadUpdate: Record<string, unknown> = aktivasiDariDraft
@@ -243,12 +293,14 @@ export async function POST(
           tanggal_kadaluarsa: doc.tanggal_kadaluarsa || expDateISO,
           pemegang_saat_ini: user.id,
           updated_at: nowISO,
+          ...fileUpdate,
         }
       : {
           boks_id: allocatedBoksId,
           lokasi_saat_ini: targetLokasiLabel,
           pemegang_saat_ini: user.id,
           updated_at: nowISO,
+          ...fileUpdate,
         }
 
     let updateResult = await admin
