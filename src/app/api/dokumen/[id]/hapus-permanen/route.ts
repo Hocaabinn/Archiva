@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic'
 
 /**
  * POST /api/dokumen/[id]/hapus-permanen
- * Superadmin menghapus permanen dokumen arsip (Blueprint Bab 5 & 10.2).
- * HANYA aktif bila sudah ada log persetujuan_hapus dari Atasan yang tercatat di log aktivitas.
+ * Menghapus permanen dokumen arsip beserta berkasnya di Storage.
+ * Diizinkan untuk: superadmin, pic_aktif, atasan_aktif (non-inaktif), pic_inaktif, atasan_inaktif (inaktif).
  */
 export async function POST(
   req: NextRequest,
@@ -33,35 +33,44 @@ export async function POST(
       .eq('id', user.id)
       .single()
 
-    // 1. Cek otorisasi peran: HANYA Superadmin
-    if (profile?.role !== 'superadmin') {
+    const role = (profile?.role || 'staff') as UserRole
+    const allowedRoles: UserRole[] = ['superadmin', 'pic_aktif', 'atasan_aktif', 'pic_inaktif', 'atasan_inaktif']
+
+    // 1. Cek otorisasi peran (Staff dilarang keras menghapus)
+    if (!allowedRoles.includes(role)) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya Superadmin yang berhak mengeksekusi penghapusan permanen dokumen.' },
+        { error: 'Akses Ditolak: Anda tidak memiliki izin untuk menghapus dokumen.' },
         { status: 403 }
       )
     }
 
-    const body = await req.json()
-    const { alasan } = body
-
-    if (!alasan || !alasan.trim()) {
-      return NextResponse.json(
-        { error: 'Alasan penghapusan permanen wajib dicantumkan untuk kepentingan audit.' },
-        { status: 400 }
-      )
-    }
+    const body = await req.json().catch(() => ({}))
+    const alasanRaw = typeof body?.alasan === 'string' ? body.alasan.trim() : ''
 
     const admin = createAdminClient()
 
     // 2. Cek apakah dokumen ada
     const { data: doc, error: docErr } = await admin
       .from('dokumen')
-      .select('id, kode_arsip, judul, file_path, bucket, boks_id, jumlah_halaman')
+      .select('id, kode_arsip, judul, status, file_path, bucket, boks_id, jumlah_halaman')
       .eq('id', id)
       .single()
 
     if (docErr || !doc) {
       return NextResponse.json({ error: 'Dokumen arsip tidak ditemukan.' }, { status: 404 })
+    }
+
+    if ((role === 'pic_aktif' || role === 'atasan_aktif') && doc.status === 'inaktif') {
+      return NextResponse.json(
+        { error: 'Dokumen berstatus Inaktif hanya dapat dihapus oleh PIC/Atasan Inaktif atau Superadmin.' },
+        { status: 403 }
+      )
+    }
+    if ((role === 'pic_inaktif' || role === 'atasan_inaktif') && doc.status !== 'inaktif') {
+      return NextResponse.json(
+        { error: 'PIC/Atasan Inaktif hanya dapat menghapus dokumen berstatus Inaktif.' },
+        { status: 403 }
+      )
     }
 
     // 3. Catat persetujuan Atasan jika ada (opsional untuk Superadmin)
@@ -85,14 +94,15 @@ export async function POST(
       }
     }
 
-    const namaSuperadmin = profile?.nama_lengkap || profile?.email || 'Superadmin'
+    const namaAktor = profile?.nama_lengkap || profile?.email || role
+    const alasanFinal = alasanRaw || `Dihapus langsung oleh ${namaAktor}`
 
     // 6. Catat log_aktivitas audit hapus_permanen
     await admin.from('log_aktivitas').insert({
       dokumen_id: null, // Tetap tersimpan meski baris dokumen dihapus
       user_id: user.id,
       aksi: 'hapus_permanen',
-      keterangan: `Superadmin (${namaSuperadmin}) mengeksekusi penghapusan permanen dokumen ${doc.kode_arsip} ("${doc.judul}"). Alasan Superadmin: ${alasan.trim()}.${atasanLog ? ` Berdasarkan persetujuan Atasan (${atasanLog.created_at}).` : ''} Berkas storage dan data telah dimusnahkan.`,
+      keterangan: `${namaAktor} (${role}) menghapus permanen dokumen ${doc.kode_arsip} ("${doc.judul}"). Alasan: ${alasanFinal}.${atasanLog ? ` Catatan persetujuan Atasan (${atasanLog.created_at}).` : ''} Berkas storage dan data telah dimusnahkan.`,
     })
 
     // 7. Hapus baris dokumen dari database
@@ -113,8 +123,8 @@ export async function POST(
       ]
       await kirimNotifikasiKePeran({
         roles: allRoles,
-        judul: `[Dari Admin] Dokumen Dihapus: ${doc.kode_arsip}`,
-        isi: `Superadmin (${namaSuperadmin}) telah menghapus permanen dokumen "${doc.judul}" (${doc.kode_arsip}). Alasan: ${alasan.trim()}. Berkas dan data telah dimusnahkan dari sistem.`,
+        judul: `Dokumen Dihapus: ${doc.kode_arsip}`,
+        isi: `${namaAktor} telah menghapus permanen dokumen "${doc.judul}" (${doc.kode_arsip}). Alasan: ${alasanFinal}.`,
       })
     } catch (notifErr) {
       console.warn('Gagal menyebarkan notifikasi hapus ke seluruh peran:', notifErr)
