@@ -1118,6 +1118,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     )}
                   </div>
                 </div>
+                )}
 
                 {lampiranList.length > 0 && (
                   <div>
