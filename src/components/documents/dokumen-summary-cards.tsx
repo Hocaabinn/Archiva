@@ -69,7 +69,7 @@ export function DokumenSummaryCards(props: Record<string, any>) {
                           type="button"
                           key={s.label}
                           onClick={() => {
-                            setSelectedStatus((prev) => (prev === s.filterKey ? defaultStatus : s.filterKey))
+                            setSelectedStatus((prev: string) => (prev === s.filterKey ? defaultStatus : s.filterKey))
                             setPage(1)
                           }}
                           title={isActiveCard ? 'Klik lagi untuk menampilkan semua dokumen' : `Klik untuk menampilkan daftar ${s.label}`}

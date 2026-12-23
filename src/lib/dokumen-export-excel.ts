@@ -3,7 +3,7 @@ import type { DocRow } from '@/lib/dokumen-register'
 export async function exportDokumenToExcel(
   filteredDocs: DocRow[],
   formatTanggal: (iso: string | null) => string,
-  formatWaktuUpload: (iso: string | null) => string,
+  formatWaktuUpload: (iso: string | null) => { tanggal: string; jam: string; lengkap: string },
   formatSize: (bytes: number | null) => string,
   sisaHari: (iso: string | null) => number | null,
   statusPill: Record<string, { label: string; className: string }>,
@@ -53,7 +53,7 @@ export async function exportDokumenToExcel(
         formatTanggal(d.tanggal_dokumen),
         retensiText,
         formatSize(d.file_size),
-        formatWaktuUpload(d.created_at),
+        formatWaktuUpload(d.created_at).lengkap,
         statusPill[d.status]?.label || d.status,
       ]
       return values.map((value, c) => {
