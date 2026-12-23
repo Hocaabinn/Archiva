@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   FileDown,
   CheckCircle2,
+  ChevronDown,
   XCircle,
   History,
   Lock,
@@ -453,6 +454,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
     downloadUrl: string
   } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
+  const [showRiwayat, setShowRiwayat] = useState(false)
 
   const handlePreviewMainDoc = async () => {
     if (!doc) return
@@ -810,6 +812,34 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 <KodeArsip kode={doc.kode_arsip} className="block mt-1.5 font-mono text-sm text-[#1E86C8]" />
               </div>
             </div>
+
+            {/* Tombol Lihat & Download */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handlePreviewMainDoc}
+                disabled={previewLoading || !doc.file_path}
+                title={doc.file_path ? 'Lihat isi berkas (Pratinjau)' : 'Berkas fisik belum ada'}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3 py-2 text-xs font-semibold text-[#1F2333] shadow-xs transition-colors hover:bg-[#EEF7FD] hover:text-[#1E86C8] hover:border-[#3BA4E8] disabled:opacity-50 cursor-pointer"
+              >
+                {previewLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-[#1E86C8]" />
+                ) : (
+                  <Eye className="h-4 w-4 text-[#1E86C8]" />
+                )}
+                <span>Lihat</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={!doc.file_path}
+                title={doc.file_path ? 'Unduh berkas' : 'Berkas fisik belum ada'}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#3BA4E8] px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download</span>
+              </button>
+            </div>
           </div>
 
           {/* Pecahan kode arsip */}
@@ -1026,12 +1056,17 @@ export default function DetailDokumenPage({ params }: PageProps) {
               )}
             </div>
 
-            {/* Berkas digital */}
+            {/* Bukti Ada Berkas Fisik */}
             <div className={cardClass}>
               <div className="border-b border-[#ECEEF5] px-5 py-4">
-                <h2 className="text-base font-semibold text-[#1F2333]">Berkas Digital</h2>
+                <h2 className="text-base font-semibold text-[#1F2333]">Bukti Ada Berkas Fisik</h2>
               </div>
               <div className="space-y-3 p-5">
+                {!doc.file_path ? (
+                  <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
+                    <p className="text-sm font-medium text-[#64748B]">Berkas fisik belum ada</p>
+                  </div>
+                ) : (
                 <div className="flex flex-col gap-3 rounded-xl border border-[#ECEEF5] bg-[#F8FBFE] p-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#3BA4E8] shadow-sm">
@@ -1128,53 +1163,69 @@ export default function DetailDokumenPage({ params }: PageProps) {
               </div>
             </div>
 
-            {/* Riwayat */}
+            {/* Riwayat (Dropdown) */}
             <div className={cardClass}>
-              <div className="flex items-center gap-2 border-b border-[#ECEEF5] px-5 py-4">
-                <History className="h-4 w-4 text-[#3BA4E8]" />
-                <h2 className="text-base font-semibold text-[#1F2333]">Riwayat Dokumen</h2>
-              </div>
-              {logList.length === 0 ? (
-                <p className="px-5 py-8 text-center text-sm text-[#8A90A2]">
-                  Belum ada riwayat aktivitas untuk dokumen ini.
-                </p>
-              ) : (
-                <ol className="relative px-5 py-4">
-                  {logList.map((log, idx) => {
-                    const userDisplay = log.user?.nama_lengkap || log.user?.email || 'Sistem'
-                    const last = idx === logList.length - 1
-                    return (
-                      <li key={log.id} className="relative flex gap-3 pb-5 last:pb-0">
-                        {!last && <span className="absolute left-[7px] top-4 bottom-0 w-px bg-[#E3E6F0]" />}
-                        <span
-                          className={`relative mt-1 h-[15px] w-[15px] shrink-0 rounded-full border-[3px] ${
-                            idx === 0 ? 'border-[#BCE1F9] bg-[#3BA4E8]' : 'border-white bg-[#C9D3DE] ring-1 ring-[#E3E6F0]'
-                          }`}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                            <p className="text-sm font-semibold capitalize text-[#1F2333]">
-                              {log.aksi.replace(/_/g, ' ').toLowerCase()}
-                            </p>
-                            <span className="shrink-0 text-xs text-[#9AA0B2]">
-                              {new Date(log.created_at).toLocaleString('id-ID', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </div>
-                          {log.keterangan && (
-                            <p className="mt-0.5 break-words text-sm leading-relaxed text-[#4B5163]">{log.keterangan}</p>
-                          )}
-                          <p className="mt-0.5 text-xs text-[#9AA0B2]">oleh {userDisplay}</p>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ol>
+              <button
+                type="button"
+                onClick={() => setShowRiwayat((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 px-5 py-4 text-left hover:bg-[#F8FBFE] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <History className="h-4 w-4 text-[#3BA4E8]" />
+                  <h2 className="text-base font-semibold text-[#1F2333]">Riwayat Dokumen</h2>
+                  <span className="rounded-full bg-[#EAF5FD] px-2 py-0.5 text-[11px] font-semibold text-[#1E86C8]">
+                    {logList.length}
+                  </span>
+                </div>
+                <ChevronDown
+                  className={`h-4 w-4 text-[#64748B] transition-transform duration-200 ${showRiwayat ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {showRiwayat && (
+                <div className="border-t border-[#ECEEF5]">
+                  {logList.length === 0 ? (
+                    <p className="px-5 py-8 text-center text-sm text-[#8A90A2]">
+                      Belum ada riwayat aktivitas untuk dokumen ini.
+                    </p>
+                  ) : (
+                    <ol className="relative px-5 py-4">
+                      {logList.map((log, idx) => {
+                        const userDisplay = log.user?.nama_lengkap || log.user?.email || 'Sistem'
+                        const last = idx === logList.length - 1
+                        return (
+                          <li key={log.id} className="relative flex gap-3 pb-5 last:pb-0">
+                            {!last && <span className="absolute left-[7px] top-4 bottom-0 w-px bg-[#E3E6F0]" />}
+                            <span
+                              className={`relative mt-1 h-[15px] w-[15px] shrink-0 rounded-full border-[3px] ${
+                                idx === 0 ? 'border-[#BCE1F9] bg-[#3BA4E8]' : 'border-white bg-[#C9D3DE] ring-1 ring-[#E3E6F0]'
+                              }`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                                <p className="text-sm font-semibold capitalize text-[#1F2333]">
+                                  {log.aksi.replace(/_/g, ' ').toLowerCase()}
+                                </p>
+                                <span className="shrink-0 text-xs text-[#9AA0B2]">
+                                  {new Date(log.created_at).toLocaleString('id-ID', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                              {log.keterangan && (
+                                <p className="mt-0.5 break-words text-sm leading-relaxed text-[#4B5163]">{log.keterangan}</p>
+                              )}
+                              <p className="mt-0.5 text-xs text-[#9AA0B2]">oleh {userDisplay}</p>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  )}
+                </div>
               )}
             </div>
           </div>
