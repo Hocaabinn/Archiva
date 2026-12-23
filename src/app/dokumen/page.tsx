@@ -73,21 +73,6 @@ import { DOC_SELECT, mapDocRow, type DocRow, type LokasiNode } from '@/lib/dokum
 // ============================================================
 // TIPE & DATA
 // ============================================================
-interface Kategori {
-  id: string
-  nama: string
-}
-
-interface FormState {
-  judul: string
-  nomor_dokumen: string
-  kategori_id: string
-  tanggal_dokumen: string
-  lokasi_saat_ini: string
-  deskripsi: string
-  status: DokumenStatus
-  file: File | null
-}
 
 function DaftarDokumenContent() {
   const router = useRouter()
