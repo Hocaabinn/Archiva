@@ -39,6 +39,8 @@ import {
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
+import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 
 const STATUS_PILL: Record<DokumenStatus, { label: string; className: string; icon: React.ComponentType<{ className?: string }> }> = {
   aktif: { label: 'Dokumen Aktif', className: 'bg-[#E6F4EA] text-[#137333] border-[#A7F3D0] font-bold', icon: CheckCircle2 },
@@ -140,7 +142,9 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [editNomorPpl, setEditNomorPpl] = useState('')
   const [editPenandatangan, setEditPenandatangan] = useState('')
   const [editDeskripsi, setEditDeskripsi] = useState('')
-  const [editLokasi, setEditLokasi] = useState('')
+  const [editSelectedLokasi, setEditSelectedLokasi] = useState<LokasiCascadeValue | null>(null)
+  const [editSelectedBoks, setEditSelectedBoks] = useState<PilihanBoksValue | null>(null)
+  const [initialRakId, setInitialRakId] = useState('')
   const [editFile, setEditFile] = useState<File | null>(null)
 
   const showToast = (type: 'success' | 'error', text: string) => {
@@ -230,7 +234,6 @@ export default function DetailDokumenPage({ params }: PageProps) {
       setEditNomorPpl(formatted.nomor_ppl || '')
       setEditPenandatangan(formatted.penandatangan || '')
       setEditDeskripsi(formatted.deskripsi || '')
-      setEditLokasi(formatted.lokasi_saat_ini)
 
       // Query Dokumen Box (Multi-Box M9)
       try {
@@ -239,7 +242,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
           .select(`
             id, boks_id, jumlah_lembar, urutan,
             boks:boks_id (
-              id, nomor_boks, status,
+              id, rak_id, nomor_boks, status,
               lokasi:rak_id ( nama, parent:parent_id ( nama, parent:parent_id ( nama ) ) )
             )
           `)
@@ -263,14 +266,17 @@ export default function DetailDokumenPage({ params }: PageProps) {
             }
           })
           setDokumenBoksList(formattedBoks)
+          const firstRakId = (dboksData[0] as any)?.boks?.rak_id
+          if (firstRakId) setInitialRakId(firstRakId)
         } else if (d.boks_id) {
           const { data: singleBoks } = await supabase
             .from('boks')
-            .select('id, nomor_boks, status')
+            .select('id, rak_id, nomor_boks, status')
             .eq('id', d.boks_id)
             .single()
 
           if (singleBoks) {
+            if (singleBoks.rak_id) setInitialRakId(singleBoks.rak_id)
             setDokumenBoksList([
               {
                 id: singleBoks.id,
@@ -456,7 +462,13 @@ export default function DetailDokumenPage({ params }: PageProps) {
         fd.append('nomor_ppl', editNomorPpl.trim())
         fd.append('penandatangan', editPenandatangan.trim())
         fd.append('deskripsi', editDeskripsi.trim())
-        fd.append('lokasi_saat_ini', editLokasi.trim() || doc.lokasi_saat_ini)
+        if (editSelectedLokasi?.rakId) {
+          fd.append('rak_id', editSelectedLokasi.rakId)
+          fd.append('lokasi_saat_ini', editSelectedLokasi.lokasiString)
+        }
+        if (editSelectedBoks?.boksId) {
+          fd.append('boks_id', editSelectedBoks.boksId)
+        }
         if (editFile) fd.append('file', editFile)
         const res = await fetch(`/api/dokumen/${doc.id}/ajukan-ulang`, { method: 'POST', body: fd })
         const data = await res.json()
@@ -1372,9 +1384,24 @@ export default function DetailDokumenPage({ params }: PageProps) {
                       />
                     </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">Lokasi Fisik Berkas</label>
-                    <input type="text" value={editLokasi} onChange={(e) => setEditLokasi(e.target.value)} className={fieldInput} />
+                  <div className="space-y-3 rounded-xl border border-[#BAE6FD] bg-[#F8FBFE] p-3.5">
+                    <label className="block text-sm font-medium text-[#1F2333]">Lokasi Berkas</label>
+                    <LokasiCascadeSelect
+                      excludeInaktif
+                      valueRakId={editSelectedLokasi?.rakId || initialRakId}
+                      onChange={(val) => {
+                        setEditSelectedLokasi(val)
+                        if (!val) setEditSelectedBoks(null)
+                      }}
+                      label="Pilih Gedung > Ruangan > Rak"
+                    />
+                    <RekomendasiBoksPicker
+                      rakId={editSelectedLokasi?.rakId || initialRakId || undefined}
+                      jumlahHalaman={doc.jumlah_halaman || 1}
+                      excludeDokumenId={doc.id}
+                      value={editSelectedBoks}
+                      onChange={setEditSelectedBoks}
+                    />
                   </div>
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
@@ -1434,8 +1461,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   isSubmittingModal ||
                   (modalType === 'tolak' && !alasanTolak.trim()) ||
                   (modalType === 'batal' && !alasanBatal.trim()) ||
-                  (modalType === 'persetujuan_hapus' && !alasanPersetujuanHapus.trim()) ||
-                  (modalType === 'hapus_permanen' && !alasanHapusPermanen.trim())
+                  (modalType === 'persetujuan_hapus' && !alasanPersetujuanHapus.trim())
                 }
                 onClick={handleExecuteModal}
                 className={`flex items-center justify-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors disabled:opacity-50 ${

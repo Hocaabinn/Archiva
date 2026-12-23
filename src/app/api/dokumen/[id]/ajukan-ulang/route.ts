@@ -80,7 +80,7 @@ export async function POST(
 
     if (contentType.includes('multipart/form-data')) {
       const form = await request.formData()
-      for (const key of ['judul', 'penandatangan', 'kategori_id', 'deskripsi', 'lokasi_saat_ini', 'jumlah_halaman']) {
+      for (const key of ['judul', 'penandatangan', 'kategori_id', 'deskripsi', 'lokasi_saat_ini', 'jumlah_halaman', 'rak_id', 'boks_id']) {
         const v = form.get(key)
         if (typeof v === 'string') body[key] = v.trim()
       }
@@ -185,6 +185,9 @@ export async function POST(
     if (body.jumlah_halaman) {
       const jml = parseInt(String(body.jumlah_halaman), 10)
       if (!isNaN(jml) && jml > 0) updatePayload.jumlah_halaman = jml
+    }
+    if (body.boks_id && typeof body.boks_id === 'string') {
+      updatePayload.boks_id = body.boks_id
     }
 
     // 5. Eksekusi update
