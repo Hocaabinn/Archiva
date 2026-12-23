@@ -160,7 +160,10 @@ export default function PenyimpananDokumenPage() {
     }
   }, [stopPhotoCamera])
 
+  const MAX_HARDCOPY_PHOTOS = 3
+
   const capture4kPhoto = () => {
+    if (hardcopyPhotos.length >= MAX_HARDCOPY_PHOTOS) return
     const video = photoVideoRef.current
     if (!video || !video.videoWidth || !video.videoHeight) return
     const canvas = document.createElement('canvas')
@@ -170,7 +173,7 @@ export default function PenyimpananDokumenPage() {
     if (!ctx) return
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
     const dataUrl = canvas.toDataURL('image/jpeg', 0.92)
-    setHardcopyPhotos((prev) => [...prev, dataUrl])
+    setHardcopyPhotos((prev) => (prev.length >= MAX_HARDCOPY_PHOTOS ? prev : [...prev, dataUrl]))
   }
 
   useEffect(() => {
@@ -1531,19 +1534,26 @@ export default function PenyimpananDokumenPage() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-xs font-semibold text-[#1E3A5F]">
-                              Foto Dokumen Fisik (Kamera 4K, Opsional)
+                              Foto Dokumen Fisik (Maks. {MAX_HARDCOPY_PHOTOS} Foto)
                             </p>
                             <p className="text-[11px] text-[#64748B]">
-                              Ambil foto langsung dari kamera biasa (4K) jika berkas fisik baru diserahkan.
+                              Ambil foto berkas fisik langsung dengan kamera 4K (opsional, maksimal {MAX_HARDCOPY_PHOTOS} foto).
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={startPhotoCamera}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors cursor-pointer"
+                            disabled={hardcopyPhotos.length >= MAX_HARDCOPY_PHOTOS}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                           >
                             <Camera className="h-3.5 w-3.5 text-[#0284C7]" />
-                            <span>{hardcopyPhotos.length > 0 ? 'Tambah Foto 4K' : 'Buka Kamera 4K'}</span>
+                            <span>
+                              {hardcopyPhotos.length >= MAX_HARDCOPY_PHOTOS
+                                ? `Maks. ${MAX_HARDCOPY_PHOTOS}/${MAX_HARDCOPY_PHOTOS} Foto`
+                                : hardcopyPhotos.length > 0
+                                  ? `Tambah Foto (${hardcopyPhotos.length}/${MAX_HARDCOPY_PHOTOS})`
+                                  : 'Buka Kamera 4K'}
+                            </span>
                           </button>
                         </div>
                         {photoCamError && (
@@ -1678,7 +1688,7 @@ export default function PenyimpananDokumenPage() {
                 <span>Kamera Foto Dokumen Fisik (4K)</span>
                 {hardcopyPhotos.length > 0 && (
                   <span className="rounded-full bg-[#3BA4E8] px-2 py-0.5 text-[10px] text-white">
-                    {hardcopyPhotos.length} foto
+                    {hardcopyPhotos.length}/{MAX_HARDCOPY_PHOTOS} foto
                   </span>
                 )}
               </div>
@@ -1698,10 +1708,15 @@ export default function PenyimpananDokumenPage() {
               <button
                 type="button"
                 onClick={capture4kPhoto}
-                className="inline-flex items-center gap-2 rounded-full bg-[#3BA4E8] px-6 py-3 text-sm font-semibold text-white shadow-lg hover:bg-[#2A92D6] active:scale-95 transition-all cursor-pointer"
+                disabled={hardcopyPhotos.length >= MAX_HARDCOPY_PHOTOS}
+                className="inline-flex items-center gap-2 rounded-full bg-[#3BA4E8] px-6 py-3 text-sm font-semibold text-white shadow-lg hover:bg-[#2A92D6] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
               >
                 <Camera className="h-4 w-4" />
-                <span>Ambil Foto 4K</span>
+                <span>
+                  {hardcopyPhotos.length >= MAX_HARDCOPY_PHOTOS
+                    ? `Maksimal ${MAX_HARDCOPY_PHOTOS} Foto`
+                    : 'Ambil Foto 4K'}
+                </span>
               </button>
               {hardcopyPhotos.length > 0 && (
                 <button
