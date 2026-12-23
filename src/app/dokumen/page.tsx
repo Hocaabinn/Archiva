@@ -972,7 +972,8 @@ function DaftarDokumenContent() {
       const { default: writeXlsxFile } = await import('write-excel-file/browser')
       const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
         { judul: 'No.', lebar: 6, tengah: true },
-        { judul: 'Nomor Payment', lebar: 20 },
+        { judul: 'Nomor Payment', lebar: 18, tengah: true },
+        { judul: 'Doc Voucher', lebar: 18, tengah: true },
         { judul: 'Kode Perusahaan SIG', lebar: 22, tengah: true },
         { judul: 'Judul Dokumen', lebar: 50 },
         { judul: 'Kategori', lebar: 16 },
@@ -996,7 +997,8 @@ function DaftarDokumenContent() {
         [
           i + 1,
           // Nomor disimpan sebagai teks agar Excel tidak mengubahnya
-          [d.nomor_ppl || '-', d.nomor_dokumen && `Doc: ${d.nomor_dokumen}`].filter(Boolean).join('\n'),
+          d.nomor_ppl || '-',
+          d.nomor_dokumen || '-',
           d.kode_sig,
           d.judul,
           d.kategori,
@@ -1666,10 +1668,13 @@ function DaftarDokumenContent() {
                       </th>
                     )}
                     <th className="w-12 bg-[#F7F8FC] px-3 py-2.5 text-center">No.</th>
-                    <th className="bg-[#F7F8FC] px-4 py-2.5">
+                    <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">
                       <FilterKolom label="Nomor Payment" aktif={Boolean(filterPayment)}>
                         {isianCari(filterPayment, setFilterPayment, 'No. payment / doc voucher')}
                       </FilterKolom>
+                    </th>
+                    <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">
+                      Doc Voucher
                     </th>
                     <th className="bg-[#F7F8FC] px-4 py-2.5">
                       Kode Perusahaan SIG
@@ -1740,7 +1745,7 @@ function DaftarDokumenContent() {
                 <tbody className="divide-y divide-[#F1F2F7]">
                   {pagedDocs.length === 0 && (
                     <tr>
-                      <td colSpan={canBulkDelete ? 12 : 11} className="px-4 py-16 text-center text-sm text-[#6B7185]">
+                      <td colSpan={canBulkDelete ? 13 : 12} className="px-4 py-16 text-center text-sm text-[#6B7185]">
                         Belum ada dokumen yang cocok. Ubah kata kunci atau filter.
                       </td>
                     </tr>
@@ -1768,16 +1773,20 @@ function DaftarDokumenContent() {
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5">
                           {doc.nomor_ppl ? (
-                            <span className="font-mono text-xs font-bold text-[#1E3A5F] block">
+                            <span className="font-mono text-xs font-bold text-[#1E3A5F]">
                               {doc.nomor_ppl}
                             </span>
                           ) : (
-                            <span className="font-mono text-xs text-[#9AA0B2] block">-</span>
+                            <span className="font-mono text-xs text-[#9AA0B2]">-</span>
                           )}
-                          {doc.nomor_dokumen && (
-                            <span className="font-mono text-[11px] text-[#64748B] block mt-0.5">
-                              Doc: {doc.nomor_dokumen}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2.5">
+                          {doc.nomor_dokumen ? (
+                            <span className="font-mono text-xs text-[#4B5163]">
+                              {doc.nomor_dokumen}
                             </span>
+                          ) : (
+                            <span className="font-mono text-xs text-[#9AA0B2]">-</span>
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-2.5">
