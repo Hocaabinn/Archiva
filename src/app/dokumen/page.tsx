@@ -973,23 +973,6 @@ function DaftarDokumenContent() {
   // ---------------- EKSPOR EXCEL ----------------
   // Mengikuti pencarian, filter, dan urutan yang sedang dipakai (semua halaman).
   const exportExcel = () => exportDokumenToExcel(filteredDocs, formatTanggal, formatWaktuUpload, formatSize, sisaHari, statusPill, showToast)
-          return typeof value === 'number'
-            ? { ...gaya, type: Number, value }
-            : { ...gaya, type: String, value }
-        })
-      )
-      await writeXlsxFile([kepala, ...baris], {
-        columns: kolom.map((k) => ({ width: k.lebar })),
-        sheet: 'Daftar Dokumen',
-        stickyRowsCount: 1,
-        orientation: 'landscape',
-      }).toFile(`daftar-dokumen-${todayISO()}.xlsx`)
-      showToast('success', `Berhasil diunduh: ${filteredDocs.length} dokumen (daftar-dokumen-${todayISO()}.xlsx).`)
-    } catch (err) {
-      console.error('Gagal membuat Excel:', err)
-      showToast('error', 'Gagal membuat berkas Excel.')
-    }
-  }
 
   const adaFilter = Boolean(
     filterPayment || filterJudul || startDateFilter || endDateFilter || selectedTahun ||
