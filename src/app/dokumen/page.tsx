@@ -496,8 +496,11 @@ function DaftarDokumenContent() {
     return role === 'pic_aktif' && (doc.status === 'menunggu_persetujuan' || doc.status === 'ditolak')
   }
 
-  // Tombol hapus ditiadakan di halaman daftar dokumen (hanya di halaman detail dokumen sesuai aturan kedinasan)
-  const canDelete = (_doc: DocRow) => {
+  // PIC, Atasan, dan Superadmin dapat menghapus dokumen sesuai ruang lingkupnya (Staff dilarang)
+  const canDelete = (doc: DocRow) => {
+    if (role === 'superadmin') return true
+    if (role === 'pic_aktif' || role === 'atasan_aktif') return doc.status !== 'inaktif'
+    if (role === 'pic_inaktif' || role === 'atasan_inaktif') return doc.status === 'inaktif'
     return false
   }
 
@@ -506,8 +509,13 @@ function DaftarDokumenContent() {
 
   // Seluruh peran berhak mengunduh/ekspor
   const canExport = true
-  // Hapus massal hanya untuk Superadmin
-  const canBulkDelete = role === 'superadmin'
+  // Hapus massal untuk Superadmin, PIC, dan Atasan
+  const canBulkDelete =
+    role === 'superadmin' ||
+    role === 'pic_aktif' ||
+    role === 'atasan_aktif' ||
+    role === 'pic_inaktif' ||
+    role === 'atasan_inaktif'
 
   const roleHeader = roleHeaderConfig[role] || roleHeaderConfig.staff
 
@@ -652,10 +660,6 @@ function DaftarDokumenContent() {
 
   const handleBulkDeleteConfirm = async () => {
     if (selectedIds.size === 0) return
-    if (!bulkDeleteReason.trim()) {
-      showToast('error', 'Alasan penghapusan massal wajib diisi.')
-      return
-    }
     setIsBulkDeleting(true)
     try {
       const res = await fetch('/api/dokumen/hapus-massal', {
@@ -1181,28 +1185,16 @@ function DaftarDokumenContent() {
           <Download className="h-3.5 w-3.5" />
         </a>
 
-        {/* Opsi Khusus Superadmin: Hapus Permanen */}
-        {role === 'superadmin' && (
+        {/* Tombol Hapus Dokumen (PIC, Atasan, Superadmin sesuai lingkup) */}
+        {canDelete(doc) && (
           <button
             type="button"
             onClick={() => {
               setSuperadminDeletingDoc(doc)
               setSuperadminDeleteReason('')
             }}
-            title="Hapus Permanen Dokumen"
+            title="Hapus Dokumen"
             className="rounded-md p-1.5 transition-colors text-[#D64545] hover:bg-[#FDECEC] hover:text-[#991B1B] cursor-pointer"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        )}
-
-        {/* Tombol Hapus Biasa untuk peran lain yang berhak (bila ada) */}
-        {role !== 'superadmin' && canDelete(doc) && (
-          <button
-            type="button"
-            onClick={() => setDeleting(doc)}
-            title="Hapus"
-            className="rounded-md p-1.5 text-[#6B7185] hover:bg-[#FDECEC] hover:text-[#D64545] transition-colors"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -1217,7 +1209,7 @@ function DaftarDokumenContent() {
     <AppLayout currentRole={role}>
       <div className="mx-auto max-w-7xl space-y-6">
         {/* Bagian Atas Sticky (Freeze hanya di desktop agar tidak menutupi daftar di HP) */}
-        <div className="lg:sticky lg:top-16 lg:z-30 -mx-2 space-y-3 bg-[#F7F8FC] px-2 pt-2 pb-3">
+        <div className="lg:sticky lg:top-16 lg:z-20 -mx-2 space-y-3 bg-[#F7F8FC] px-2 pt-2 pb-3">
           {/* Header */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -1764,9 +1756,10 @@ function DaftarDokumenContent() {
                             <input
                               type="checkbox"
                               checked={isChecked}
+                              disabled={!canDelete(doc)}
                               onChange={() => toggleSelectRow(doc.id)}
                               aria-label={`Pilih dokumen ${doc.judul}`}
-                              className="h-4 w-4 rounded border-[#CBD7E3] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
+                              className="h-4 w-4 rounded border-[#CBD7E3] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                             />
                           </td>
                         )}
@@ -2149,10 +2142,10 @@ function DaftarDokumenContent() {
         </Modal>
       )}
 
-      {/* ================= MODAL HAPUS PERMANEN (SUPERADMIN) ================= */}
+      {/* ================= MODAL HAPUS PERMANEN ================= */}
       {superadminDeletingDoc && (
         <Modal
-          title="Eksekusi Hapus Permanen Dokumen"
+          title="Hapus Dokumen"
           subtitle={`Kode Arsip: #${superadminDeletingDoc.kode_arsip}`}
           onClose={() => !isSuperadminDeleting && setSuperadminDeletingDoc(null)}
           maxWidth="max-w-lg"
@@ -2161,10 +2154,10 @@ function DaftarDokumenContent() {
             <div className="p-3.5 bg-[#FEF2F2] border border-[#FCA5A5] rounded-xl space-y-2">
               <div className="flex items-center gap-2 text-[#991B1B] font-bold text-sm">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>Peringatan Audit Pemusnahan Arsip</span>
+                <span>Konfirmasi Hapus Permanen</span>
               </div>
               <p className="leading-relaxed text-[#7F1D1D]">
-                Penghapusan ini bersifat <strong>PERMANEN</strong>. Berkas PDF/lampiran pada Supabase Storage akan dimusnahkan dan baris database dihapus. Dokumen: <strong>{superadminDeletingDoc.judul}</strong>.
+                Dokumen <strong>{superadminDeletingDoc.judul}</strong> beserta berkas PDF/lampirannya di storage akan <strong>dihapus permanen</strong>.
               </p>
             </div>
 
@@ -2185,22 +2178,18 @@ function DaftarDokumenContent() {
               </div>
             )}
 
-            {/* Input Alasan Eksekusi Superadmin */}
+            {/* Input Alasan Penghapusan (Opsional) */}
             <div>
               <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                Alasan Penghapusan Permanen oleh Superadmin <span className="text-[#D64545]">*</span>
+                Alasan Penghapusan <span className="text-[#64748B] font-normal">(opsional)</span>
               </label>
               <textarea
-                required
-                rows={3}
+                rows={2}
                 value={superadminDeleteReason}
                 onChange={(e) => setSuperadminDeleteReason(e.target.value)}
-                placeholder="Tuliskan dasar/nomor surat atau alasan eksekusi penghapusan permanen untuk audit..."
+                placeholder="Catatan alasan penghapusan (jika perlu)..."
                 className="w-full rounded-lg border border-[#CBD7E3] p-2.5 text-xs text-[#111827] focus:outline-none focus:border-[#091E42]"
               />
-              <p className="text-[11px] text-[#64748B] mt-1">
-                Alasan ini akan dicatat ke dalam tabel <code>log_aktivitas</code> sebagai rekam jejak audit independen.
-              </p>
             </div>
           </div>
 
@@ -2215,9 +2204,9 @@ function DaftarDokumenContent() {
             </button>
             <button
               type="button"
-              disabled={isSuperadminDeleting || !superadminDeleteReason.trim()}
+              disabled={isSuperadminDeleting}
               onClick={async () => {
-                if (!superadminDeletingDoc || !superadminDeleteReason.trim()) return
+                if (!superadminDeletingDoc) return
                 try {
                   setIsSuperadminDeleting(true)
                   const res = await fetch(`/api/dokumen/${superadminDeletingDoc.id}/hapus-permanen`, {
@@ -2226,8 +2215,8 @@ function DaftarDokumenContent() {
                     body: JSON.stringify({ alasan: superadminDeleteReason.trim() }),
                   })
                   const json = await res.json()
-                  if (!res.ok) throw new Error(json.error || 'Gagal menghapus permanen dokumen.')
-                  showToast('success', json.message || 'Dokumen berhasil dihapus permanen.')
+                  if (!res.ok) throw new Error(json.error || 'Gagal menghapus dokumen.')
+                  showToast('success', json.message || 'Dokumen berhasil dihapus.')
                   setSuperadminDeletingDoc(null)
                   await loadDocuments()
                 } catch (delErr: any) {
@@ -2236,20 +2225,20 @@ function DaftarDokumenContent() {
                   setIsSuperadminDeleting(false)
                 }
               }}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#D64545] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#D64545] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
             >
               {isSuperadminDeleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Eksekusi Hapus Permanen
+              Hapus Dokumen
             </button>
           </div>
         </Modal>
       )}
 
-      {/* ================= MODAL HAPUS MASSAL (SUPERADMIN) ================= */}
+      {/* ================= MODAL HAPUS MASSAL ================= */}
       {showBulkDeleteModal && selectedIds.size > 0 && (
         <Modal
-          title={`Hapus Permanen ${selectedIds.size} Dokumen Terpilih`}
-          subtitle="Penghapusan massal oleh Superadmin"
+          title={`Hapus ${selectedIds.size} Dokumen Terpilih`}
+          subtitle="Penghapusan massal dokumen"
           onClose={() => !isBulkDeleting && setShowBulkDeleteModal(false)}
           maxWidth="max-w-lg"
         >
@@ -2257,7 +2246,7 @@ function DaftarDokumenContent() {
             <div className="p-3.5 bg-[#FEF2F2] border border-[#FCA5A5] rounded-xl space-y-2">
               <div className="flex items-center gap-2 text-[#991B1B] font-bold text-sm">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>Peringatan Penghapusan Massal Permanen</span>
+                <span>Konfirmasi Hapus Massal</span>
               </div>
               <p className="leading-relaxed text-[#7F1D1D]">
                 Anda akan menghapus <strong>{selectedIds.size} dokumen</strong> secara <strong>PERMANEN</strong> beserta berkasnya dari database dan penyimpanan. Tindakan ini tidak dapat dibatalkan.
@@ -2266,19 +2255,15 @@ function DaftarDokumenContent() {
 
             <div>
               <label className="block text-xs font-semibold text-[#1F2333] mb-1">
-                Alasan Penghapusan Permanen <span className="text-[#D64545]">*</span>
+                Alasan Penghapusan <span className="text-[#64748B] font-normal">(opsional)</span>
               </label>
               <textarea
-                required
-                rows={3}
+                rows={2}
                 value={bulkDeleteReason}
                 onChange={(e) => setBulkDeleteReason(e.target.value)}
-                placeholder="Contoh: Pembersihan data demo pengujian / pemusnahan arsip sesuai berita acara..."
+                placeholder="Catatan alasan penghapusan (jika perlu)..."
                 className="w-full rounded-lg border border-[#CBD7E3] p-2.5 text-xs text-[#111827] focus:outline-none focus:border-[#3BA4E8]"
               />
-              <p className="text-[11px] text-[#64748B] mt-1">
-                Alasan akan dicatat pada <code>log_aktivitas</code> sebagai jejak audit.
-              </p>
             </div>
           </div>
           <div className="flex items-center justify-end gap-3 border-t border-[#ECEEF5] px-6 py-4">
@@ -2292,7 +2277,7 @@ function DaftarDokumenContent() {
             </button>
             <button
               type="button"
-              disabled={isBulkDeleting || !bulkDeleteReason.trim()}
+              disabled={isBulkDeleting}
               onClick={handleBulkDeleteConfirm}
               className="inline-flex items-center gap-2 rounded-lg bg-[#D64545] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50 cursor-pointer"
             >
