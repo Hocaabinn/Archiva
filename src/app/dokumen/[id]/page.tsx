@@ -239,7 +239,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
     setUploadingBuktiFisik(true)
     try {
       const supabase = createClient()
-      const { error } = await supabase.from('lampiran_dokumen').delete().in('id', ids)
+      const { error } = await supabase.from('lampiran').delete().in('id', ids)
       if (error) {
         setToast({ type: 'error', text: `Gagal menghapus semua foto bukti fisik: ${error.message}` })
         return

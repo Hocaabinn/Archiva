@@ -284,7 +284,7 @@ export async function POST(
       } else {
         // Dokumen asli sudah ada: simpan foto berkas fisik sebagai lampiran bukti fisik
         // agar file_path dokumen asli tidak tertimpa saat Simpan Fisik.
-        const { error: lampInsertErr } = await admin.from('lampiran_dokumen').insert({
+        const { error: lampInsertErr } = await admin.from('lampiran').insert({
           dokumen_id: doc.id,
           nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
           file_path: filePath,
@@ -293,7 +293,7 @@ export async function POST(
           uploaded_by: user.id,
         })
         if (lampInsertErr) {
-          const { error: fallbackErr } = await admin.from('lampiran_dokumen').insert({
+          const { error: fallbackErr } = await admin.from('lampiran').insert({
             dokumen_id: doc.id,
             nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
             file_path: filePath,
