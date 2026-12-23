@@ -9,6 +9,16 @@ import { UserRole, DokumenStatus } from '@/types'
 import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
+import {
+  BaseAlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogMedia,
+  AlertDialogTitle,
+} from '@/components/ui/base-alert-dialog'
 import { hitungJumlahKata, MIN_KATA_KEPERLUAN } from '@/lib/peminjaman-validasi'
 import {
   ArrowRight,
@@ -967,6 +977,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   } | null>(null)
   const [rejectAlasan, setRejectAlasan] = useState<string>('')
   const [isActionLoading, setIsActionLoading] = useState<boolean>(false)
+  const [draftApprovedDialog, setDraftApprovedDialog] = useState<{
+    open: boolean
+    judul: string
+    lokasi: string
+  } | null>(null)
   const [actionToast, setActionToast] = useState<{ type: 'success' | 'reject'; text: string } | null>(null)
 
   const showActionToast = (type: 'success' | 'reject', text: string) => {
@@ -1572,7 +1587,23 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         method: 'POST',
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Gagal menyetujui dokumen.')
+      if (!res.ok) {
+        const errMsg = String(data.error || 'Gagal menyetujui dokumen.')
+        if (
+          errMsg.includes('Draft') ||
+          errMsg.includes('Menunggu Hardcopy') ||
+          errMsg.includes('Berkas fisik wajib')
+        ) {
+          setApprovalModal(null)
+          setDraftApprovedDialog({
+            open: true,
+            judul: doc.judul,
+            lokasi: doc.lokasi_saat_ini || 'Rak/Boks yang Anda pilih',
+          })
+          return
+        }
+        throw new Error(errMsg)
+      }
 
       showActionToast(
         'success',
@@ -5288,7 +5319,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3.5 space-y-2 text-[#0369A1]">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-[#0284C7]">KODE ARSIP SIG:</span>
-                  <KodeArsip kode={approvalModal.item.kode_arsip} className="text-xs" />
+                  <span className="font-mono text-xs font-bold text-[#0369A1] bg-white px-2 py-0.5 rounded border border-[#BAE6FD]">
+                    {approvalModal.item.kode_arsip?.split('_')[1] || '2000'}
+                  </span>
                 </div>
                 <div>
                   <span className="text-[11px] font-semibold text-[#0284C7] block">JUDUL DOKUMEN:</span>
@@ -5337,8 +5370,11 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   </>
                 ) : (
                   <>
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Konfirmasi Setujui (Aktif 3 Thn)</span>
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span className="flex flex-col items-center leading-tight sm:inline">
+                      <span>Konfirmasi Setujui</span>
+                      <span className="sm:ml-1">(Aktif 3 Thn)</span>
+                    </span>
                   </>
                 )}
               </button>
@@ -6094,6 +6130,39 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           </div>
         )
       })()}
+
+      {/* Base Alert Dialog: Berhasil Disetujui (Status Draft - Menunggu Berkas Fisik) */}
+      <BaseAlertDialog
+        open={Boolean(draftApprovedDialog?.open)}
+        onOpenChange={(open) => {
+          if (!open) setDraftApprovedDialog(null)
+        }}
+      >
+        <AlertDialogContent className="border-[#A7F3D0] bg-white">
+          <AlertDialogHeader>
+            <AlertDialogMedia className="bg-[#ECFDF5] text-[#059669]">
+              <Check className="h-5 w-5" />
+            </AlertDialogMedia>
+            <AlertDialogTitle className="text-[#065F46]">
+              Berhasil Disetujui
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-[#334155]">
+              Dokumen <strong className="text-[#0F172A]">{draftApprovedDialog?.judul}</strong> telah disetujui, namun masih berstatus{' '}
+              <strong className="text-[#059669]">Draft (Menunggu Berkas Fisik)</strong> karena belum ada bukti berkas fisik yang ditempatkan di lokasi{' '}
+              <strong className="text-[#0F172A]">{draftApprovedDialog?.lokasi}</strong>. Silakan unggah foto bukti berkas fisik di lokasi tersebut agar dokumen menjadi Aktif.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="bg-[#ECFDF5]/50 border-[#A7F3D0]/60">
+            <AlertDialogAction
+              closeOnClick
+              onClick={() => setDraftApprovedDialog(null)}
+              className="bg-[#059669] hover:bg-[#047857] text-white"
+            >
+              Mengerti
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </BaseAlertDialog>
 
       {/* 5. Toast Notifikasi Aksi */}
       {actionToast && (
