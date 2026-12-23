@@ -293,7 +293,18 @@ export async function POST(
           uploaded_by: user.id,
         })
         if (lampInsertErr) {
-          console.warn('Gagal insert lampiran bukti fisik:', lampInsertErr.message)
+          const { error: fallbackErr } = await admin.from('lampiran_dokumen').insert({
+            dokumen_id: doc.id,
+            nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
+            file_path: filePath,
+            file_size: berkasBaru.size,
+          })
+          if (fallbackErr) {
+            return NextResponse.json(
+              { error: `Gagal menyimpan catatan foto bukti fisik: ${fallbackErr.message}` },
+              { status: 500 }
+            )
+          }
         }
         if (jumlahHalamanBaru) {
           fileUpdate = { jumlah_halaman: jumlahHalamanBaru }

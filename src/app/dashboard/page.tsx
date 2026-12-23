@@ -4319,8 +4319,15 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       </td>
                       <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
                       <td className="py-3 px-3 max-w-xs">
-                        <span className="font-semibold text-[#1F2333] line-clamp-1">{doc.judul}</span>
-                        <span className="text-[11px] text-[#8A90A2]">
+                        <button
+                          type="button"
+                          onClick={() => setApprovalModal({ item: doc, type: 'preview' })}
+                          className="font-semibold text-[#0284C7] hover:underline text-left line-clamp-1"
+                          title="Klik untuk melihat isi dokumen & download"
+                        >
+                          {doc.judul}
+                        </button>
+                        <span className="text-[11px] text-[#8A90A2] block">
                           {doc.kategori} &bull; {doc.lokasi_saat_ini}
                         </span>
                       </td>
@@ -4339,10 +4346,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                             type="button"
                             onClick={() => setApprovalModal({ item: doc, type: 'preview' })}
                             className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors"
-                            title="Lihat Berkas Dokumen"
+                            title="Lihat bukti dokumentasi berkas fisik yang sudah ditempatkan di Rak/Boks"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>Lihat</span>
+                            <span>Lihat Bukti Fisik</span>
                           </button>
                           <button
                             type="button"
@@ -5492,6 +5499,14 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </div>
 
               <div className="flex items-center gap-2">
+                <a
+                  href={`/api/dokumen/${approvalModal.item.id}/download`}
+                  download
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#3BA4E8] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2A92D6]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download</span>
+                </a>
                 <Link
                   href={`/dokumen/${approvalModal.item.id}`}
                   className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC]"
