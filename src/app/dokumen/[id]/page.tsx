@@ -493,11 +493,6 @@ export default function DetailDokumenPage({ params }: PageProps) {
         showToast('success', data.message || 'Persetujuan hapus berhasil dicatat di log aktivitas.')
         setAlasanPersetujuanHapus('')
       } else if (modalType === 'hapus_permanen') {
-        if (!alasanHapusPermanen.trim()) {
-          showToast('error', 'Alasan penghapusan permanen wajib diisi.')
-          setIsSubmittingModal(false)
-          return
-        }
         const res = await fetch(`/api/dokumen/${doc.id}/hapus-permanen`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -651,29 +646,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
               </Link>
             )}
 
-            {/* Aksi Persetujuan Hapus hanya untuk Atasan Arsip Aktif (disembunyikan untuk Atasan Inaktif) */}
-            {currentUserRole === 'atasan_aktif' && !hasApprovalHapus && (
-              <button
-                type="button"
-                onClick={() => setModalType('persetujuan_hapus')}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-[#FEEFC3] bg-[#FEF7E0] px-4 py-2 text-sm font-semibold text-[#B06000] transition-colors hover:bg-[#FEEFC3] sm:flex-none"
-                title="Beri persetujuan hapus dokumen untuk dieksekusi Superadmin"
-              >
-                <ShieldAlert className="h-4 w-4" />
-                Izinkan Hapus Permanen
-              </button>
-            )}
-
-            {/* Status bila Atasan telah menyetujui hapus */}
-            {hasApprovalHapus && (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#CEEAD6] bg-[#E6F4EA] px-3 py-2 text-xs font-semibold text-[#137333]">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Persetujuan Hapus Atasan Terverifikasi
-              </span>
-            )}
-
-            {/* Aksi Hapus Permanen HANYA untuk Superadmin */}
-            {currentUserRole === 'superadmin' && (
+            {/* Aksi Hapus Dokumen langsung untuk Superadmin, PIC, dan Atasan sesuai lingkup */}
+            {(currentUserRole === 'superadmin' ||
+              ((currentUserRole === 'pic_aktif' || currentUserRole === 'atasan_aktif') && doc.status !== 'inaktif') ||
+              ((currentUserRole === 'pic_inaktif' || currentUserRole === 'atasan_inaktif') && doc.status === 'inaktif')) && (
               <button
                 type="button"
                 onClick={() => setModalType('hapus_permanen')}
@@ -681,7 +657,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 title="Hapus permanen berkas dan dokumen"
               >
                 <Trash2 className="h-4 w-4" />
-                Hapus Permanen
+                Hapus Dokumen
               </button>
             )}
           </div>
@@ -1249,7 +1225,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                       : modalType === 'persetujuan_hapus'
                       ? 'Izin Hapus Permanen (Atasan)'
                       : modalType === 'hapus_permanen'
-                      ? 'Hapus Permanen Dokumen (Superadmin)'
+                      ? 'Hapus Dokumen'
                       : 'Perbaiki & Ajukan Ulang'}
                   </h3>
                   <KodeArsip kode={doc.kode_arsip} className="block mt-0.5 font-mono text-xs text-[#6B7185]" />
@@ -1342,14 +1318,13 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   </div>
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
-                      Alasan Penghapusan Permanen (Audit) <span className="text-[#D64545]">*</span>
+                      Alasan Penghapusan <span className="text-xs font-normal text-[#6B7185]">(opsional)</span>
                     </label>
                     <textarea
-                      rows={3}
-                      required
+                      rows={2}
                       value={alasanHapusPermanen}
                       onChange={(e) => setAlasanHapusPermanen(e.target.value)}
-                      placeholder="Tuliskan alasan pemusnahan dokumen untuk catatan audit Superadmin..."
+                      placeholder="Catatan alasan penghapusan (jika perlu)..."
                       className={`${fieldInput} resize-none focus:border-[#D64545] focus:ring-[#D64545]/15`}
                     />
                   </div>
@@ -1483,7 +1458,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   : modalType === 'persetujuan_hapus'
                   ? 'Izinkan Hapus Permanen'
                   : modalType === 'hapus_permanen'
-                  ? 'Eksekusi Hapus Permanen'
+                  ? 'Hapus Dokumen'
                   : 'Kirim Ajukan Ulang'}
               </button>
             </div>
