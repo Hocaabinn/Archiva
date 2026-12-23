@@ -2086,13 +2086,16 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       const { default: writeXlsxFile } = await import('write-excel-file/browser')
       const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
         { judul: 'No.', lebar: 6, tengah: true },
-        { judul: 'Judul Dokumen', lebar: 42 },
-        { judul: 'Pemegang', lebar: 24 },
-        { judul: 'Kategori', lebar: 18 },
-        { judul: 'Status', lebar: 22, tengah: true },
-        { judul: 'Kode Arsip SIG', lebar: 30, tengah: true },
-        { judul: 'Waktu', lebar: 18, tengah: true },
-        { judul: 'Ukuran', lebar: 14, tengah: true },
+        { judul: 'Judul Dokumen', lebar: 38 },
+        { judul: 'Pemegang', lebar: 22 },
+        { judul: 'Kategori', lebar: 16 },
+        { judul: 'Status', lebar: 20, tengah: true },
+        { judul: 'Tahun', lebar: 10, tengah: true },
+        { judul: 'Kode Perusahaan', lebar: 16, tengah: true },
+        { judul: 'Nomor Payment', lebar: 18, tengah: true },
+        { judul: 'Doc Voucher', lebar: 18, tengah: true },
+        { judul: 'Waktu', lebar: 16, tengah: true },
+        { judul: 'Ukuran', lebar: 12, tengah: true },
       ]
       const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
       const kepala = kolom.map((k) => ({
@@ -2104,14 +2107,25 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         align: 'center' as const,
         alignVertical: 'center' as const,
       }))
+      const parseKode = (kode?: string | null) => {
+        const p = (kode || '').split('_')
+        if (p.length === 4) {
+          return { tahun: p[0] || '-', kodePerusahaan: p[1] || '-', noPayment: p[2] || '-', docVoucher: p[3] || '-' }
+        }
+        return { tahun: '-', kodePerusahaan: '-', noPayment: kode || '-', docVoucher: '-' }
+      }
       const baris = activities.map((doc, i) => {
+        const k = parseKode(doc.kode_arsip)
         const values = [
           i + 1,
           doc.judul,
           doc.pemegang || '-',
           doc.kategori || '-',
           statusPill[doc.status]?.label || doc.status,
-          doc.kode_arsip || '-',
+          k.tahun,
+          k.kodePerusahaan,
+          k.noPayment,
+          k.docVoucher,
           doc.waktu || '-',
           doc.ukuran_file || '-',
         ]
@@ -2151,13 +2165,16 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
       const trunc = (s: string, max: number) => (s.length > max ? s.slice(0, max - 2) + '..' : s)
 
       const cols = [
-        { label: 'No', x: margin, w: 28 },
-        { label: 'Judul Dokumen', x: margin + 28, w: 230 },
-        { label: 'Pemegang', x: margin + 258, w: 110 },
-        { label: 'Kategori', x: margin + 368, w: 80 },
-        { label: 'Status', x: margin + 448, w: 100 },
-        { label: 'Kode Arsip SIG', x: margin + 548, w: 140 },
-        { label: 'Waktu', x: margin + 688, w: 80 },
+        { label: 'No', x: margin, w: 24 },
+        { label: 'Judul Dokumen', x: margin + 24, w: 180 },
+        { label: 'Pemegang', x: margin + 204, w: 96 },
+        { label: 'Kategori', x: margin + 300, w: 72 },
+        { label: 'Status', x: margin + 372, w: 84 },
+        { label: 'Tahun', x: margin + 456, w: 40 },
+        { label: 'Kode Perus.', x: margin + 496, w: 58 },
+        { label: 'No. Payment', x: margin + 554, w: 76 },
+        { label: 'Doc Voucher', x: margin + 630, w: 76 },
+        { label: 'Waktu', x: margin + 706, w: 64 },
       ]
 
       let page = pdfDoc.addPage([pageW, pageH])
@@ -2199,14 +2216,21 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           page = pdfDoc.addPage([pageW, pageH])
           y = drawHeader(page, pageH - 42)
         }
+        const p = (doc.kode_arsip || '').split('_')
+        const k = p.length === 4
+          ? { tahun: p[0] || '-', kodePerusahaan: p[1] || '-', noPayment: p[2] || '-', docVoucher: p[3] || '-' }
+          : { tahun: '-', kodePerusahaan: '-', noPayment: doc.kode_arsip || '-', docVoucher: '-' }
         const vals = [
           String(idx + 1),
-          trunc(doc.judul || '-', 42),
-          trunc(doc.pemegang || '-', 18),
-          trunc(doc.kategori || '-', 14),
-          trunc(statusPill[doc.status]?.label || doc.status, 18),
-          trunc(doc.kode_arsip || '-', 26),
-          trunc(doc.waktu || '-', 14),
+          trunc(doc.judul || '-', 32),
+          trunc(doc.pemegang || '-', 16),
+          trunc(doc.kategori || '-', 12),
+          trunc(statusPill[doc.status]?.label || doc.status, 15),
+          k.tahun,
+          k.kodePerusahaan,
+          trunc(k.noPayment, 12),
+          trunc(k.docVoucher, 12),
+          trunc(doc.waktu || '-', 12),
         ]
         vals.forEach((v, ci) => {
           page.drawText(v, { x: cols[ci].x + 4, y: y - 4, size: 7.5, font: fontRegular, color: rgb(0.15, 0.17, 0.22) })
@@ -4236,8 +4260,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 <thead>
                   <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-[#4B5163]">
                     <th className="py-2.5 px-3 font-semibold w-12 text-center">No</th>
+                    <th className="py-2.5 px-3 font-semibold">Tahun</th>
+                    <th className="py-2.5 px-3 font-semibold">Kode Perusahaan</th>
                     <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
-                    <th className="py-2.5 px-3 font-semibold">Kode Arsip SIG</th>
+                    <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                     <th className="py-2.5 px-3 font-semibold">Judul Dokumen</th>
                     <th className="py-2.5 px-3 font-semibold">PIC Arsip Aktif</th>
                     <th className="py-2.5 px-3 font-semibold text-center">Lembar</th>
@@ -4246,15 +4272,21 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECEEF5]">
-                  {docsMenunggu.map((doc, idx) => (
+                  {docsMenunggu.map((doc, idx) => {
+                    const p = (doc.kode_arsip || '').split('_')
+                    const tahun = p.length === 4 ? p[0] : '-'
+                    const kodePerusahaan = p.length === 4 ? p[1] : '-'
+                    const noPayment = p.length === 4 ? p[2] : (doc.nomor_ppl || doc.nomor_surat || '-')
+                    const docVoucher = p.length === 4 ? p[3] : '-'
+                    return (
                     <tr key={doc.id} className="hover:bg-[#F0F9FF]/40 transition-colors">
                       <td className="py-3 px-3 text-center text-[#6B7185] font-semibold">{idx + 1}</td>
+                      <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{tahun}</td>
+                      <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{kodePerusahaan}</td>
                       <td className="py-3 px-3 font-mono font-bold text-[#0284C7] whitespace-nowrap">
-                        {doc.nomor_ppl || doc.nomor_surat || '-'}
+                        {noPayment}
                       </td>
-                      <td className="py-3 px-3 min-w-[140px]">
-                        <KodeArsip kode={doc.kode_arsip} className="text-[11px]" />
-                      </td>
+                      <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
                       <td className="py-3 px-3 max-w-xs">
                         <span className="font-semibold text-[#1F2333] line-clamp-1">{doc.judul}</span>
                         <span className="text-[11px] text-[#8A90A2]">
@@ -4305,7 +4337,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -4347,7 +4380,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <thead>
                     <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-[#4B5163]">
                       <th className="py-2.5 px-3 font-semibold w-12 text-center">No</th>
-                      <th className="py-2.5 px-3 font-semibold">Kode Arsip SIG</th>
+                      <th className="py-2.5 px-3 font-semibold">Tahun</th>
+                      <th className="py-2.5 px-3 font-semibold">Kode Perusahaan</th>
+                      <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
+                      <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                       <th className="py-2.5 px-3 font-semibold">Judul Dokumen</th>
                       <th className="py-2.5 px-3 font-semibold">Peminjam / Unit</th>
                       <th className="py-2.5 px-3 font-semibold">Tanggal Pinjam</th>
@@ -4361,13 +4397,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       const isOverdue = pj.status === 'Dipinjam' && pj.tanggal_kembali && new Date(pj.tanggal_kembali) < new Date()
                       const tglPinjam = pj.tanggal_pinjam ? formatLogDate(pj.tanggal_pinjam) : '-'
                       const tglKembali = pj.tanggal_kembali ? formatLogDate(pj.tanggal_kembali) : '-'
+                      const p = (pj.dokumen?.kode_arsip || '').split('_')
+                      const tahun = p.length === 4 ? p[0] : '-'
+                      const kodePerusahaan = p.length === 4 ? p[1] : '-'
+                      const noPayment = p.length === 4 ? p[2] : (pj.dokumen?.kode_arsip || '-')
+                      const docVoucher = p.length === 4 ? p[3] : '-'
 
                       return (
                         <tr key={pj.id} className="hover:bg-[#F0F9FF]/40 transition-colors">
                           <td className="py-3 px-3 text-center text-[#6B7185] font-semibold">{idx + 1}</td>
-                          <td className="py-3 px-3 min-w-[140px]">
-                            <KodeArsip kode={pj.dokumen?.kode_arsip || '-'} className="text-[11px]" />
-                          </td>
+                          <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{tahun}</td>
+                          <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{kodePerusahaan}</td>
+                          <td className="py-3 px-3 font-mono font-bold text-[#0284C7] whitespace-nowrap">{noPayment}</td>
+                          <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
                           <td className="py-3 px-3 max-w-xs">
                             <span className="font-semibold text-[#1F2333] line-clamp-1">{pj.dokumen?.judul || '-'}</span>
                             <span className="text-[11px] text-[#8A90A2]">
@@ -4669,7 +4711,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <thead>
                     <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-[#4B5163]">
                       <th className="py-2.5 px-3 font-semibold w-12 text-center">No</th>
-                      <th className="py-2.5 px-3 font-semibold">Kode Arsip SIG</th>
+                      <th className="py-2.5 px-3 font-semibold">Tahun</th>
+                      <th className="py-2.5 px-3 font-semibold">Kode Perusahaan</th>
+                      <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
+                      <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                       <th className="py-2.5 px-3 font-semibold">Judul Dokumen</th>
                       <th className="py-2.5 px-3 font-semibold">Nama Peminjam</th>
                       <th className="py-2.5 px-3 font-semibold">Tanggal Pinjam</th>
@@ -4684,13 +4729,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                       const isOverdue = pj.status === 'Dipinjam' && pj.tanggal_kembali && new Date(pj.tanggal_kembali) < new Date()
                       const tglPinjam = pj.tanggal_pinjam ? formatLogDate(pj.tanggal_pinjam) : '-'
                       const tglKembali = pj.tanggal_kembali ? formatLogDate(pj.tanggal_kembali) : '-'
+                      const p = (pj.dokumen?.kode_arsip || '').split('_')
+                      const tahun = p.length === 4 ? p[0] : '-'
+                      const kodePerusahaan = p.length === 4 ? p[1] : '-'
+                      const noPayment = p.length === 4 ? p[2] : (pj.dokumen?.kode_arsip || '-')
+                      const docVoucher = p.length === 4 ? p[3] : '-'
 
                       return (
                         <tr key={pj.id} className="hover:bg-[#FDF4FF]/40 transition-colors">
                           <td className="py-3 px-3 text-center text-[#6B7185] font-semibold">{idx + 1}</td>
-                          <td className="py-3 px-3 min-w-[140px]">
-                            <KodeArsip kode={pj.dokumen?.kode_arsip || '-'} className="text-[11px]" />
-                          </td>
+                          <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{tahun}</td>
+                          <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{kodePerusahaan}</td>
+                          <td className="py-3 px-3 font-mono font-bold text-[#0284C7] whitespace-nowrap">{noPayment}</td>
+                          <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
                           <td className="py-3 px-3 max-w-xs">
                             <span className="font-semibold text-[#1F2333] line-clamp-1">{pj.dokumen?.judul || '-'}</span>
                             <span className="text-[11px] text-[#8A90A2]">
@@ -4904,7 +4955,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     </div>
                   )}
                 </th>
-                <th className="py-2.5 px-3 font-semibold">Kode Arsip SIG</th>
+                <th className="py-2.5 px-3 font-semibold">Tahun</th>
+                <th className="py-2.5 px-3 font-semibold">Kode Perusahaan</th>
+                <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
+                <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                 <th className="py-2.5 px-3 font-semibold">
                   <button
                     type="button"
@@ -4921,12 +4975,18 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
             <tbody className="divide-y divide-[#ECEEF5]">
               {activities.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm text-[#8A90A2]">
+                  <td colSpan={9} className="py-10 text-center text-sm text-[#8A90A2]">
                     Tidak ada dokumen untuk filter status ini.
                   </td>
                 </tr>
               ) : (
-                activities.slice(0, 10).map((doc, idx) => (
+                activities.slice(0, 10).map((doc, idx) => {
+                  const p = (doc.kode_arsip || '').split('_')
+                  const tahun = p.length === 4 ? p[0] : '-'
+                  const kodePerusahaan = p.length === 4 ? p[1] : '-'
+                  const noPayment = p.length === 4 ? p[2] : (doc.kode_arsip || '-')
+                  const docVoucher = p.length === 4 ? p[3] : '-'
+                  return (
                   <tr key={doc.id} className="align-middle hover:bg-[#F7F8FC] transition-colors">
                     <td className="py-2.5 px-3 text-center font-mono text-xs font-semibold text-[#64748B]">
                       {idx + 1}
@@ -4951,13 +5011,15 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         {statusPill[doc.status].label}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 min-w-[120px] max-w-[180px] text-[#4B5163]">
-                      <KodeArsip kode={doc.kode_arsip} prefix="#" className="block font-mono text-xs" />
-                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#4B5163]">{tahun}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#4B5163]">{kodePerusahaan}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs font-semibold text-[#0284C7]">{noPayment}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap font-mono text-xs text-[#1F2333]">{docVoucher}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-xs text-[#4B5163]">{doc.waktu}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-right text-xs text-[#4B5163]">{doc.ukuran_file}</td>
                   </tr>
-                ))
+                  )
+                })
               )}
             </tbody>
           </table>
@@ -5109,8 +5171,10 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 <thead>
                   <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-[#4B5163]">
                     <th className="py-2.5 px-3 font-semibold w-12 text-center">No</th>
+                    <th className="py-2.5 px-3 font-semibold">Tahun</th>
+                    <th className="py-2.5 px-3 font-semibold">Kode Perusahaan</th>
                     <th className="py-2.5 px-3 font-semibold">Nomor Payment</th>
-                    <th className="py-2.5 px-3 font-semibold">Kode Arsip SIG</th>
+                    <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                     <th className="py-2.5 px-3 font-semibold">Judul Dokumen</th>
                     <th className="py-2.5 px-3 font-semibold">Kategori</th>
                     <th className="py-2.5 px-3 font-semibold text-center">Status</th>
@@ -5120,15 +5184,20 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 <tbody className="divide-y divide-[#ECEEF5]">
                   {staffRecentDocs.map((doc, idx) => {
                     const isInactive = doc.status === 'inaktif'
+                    const p = (doc.kode_arsip || '').split('_')
+                    const tahun = p.length === 4 ? p[0] : '-'
+                    const kodePerusahaan = p.length === 4 ? p[1] : '-'
+                    const noPayment = p.length === 4 ? p[2] : (doc.nomor_ppl || '-')
+                    const docVoucher = p.length === 4 ? p[3] : '-'
                     return (
                       <tr key={doc.id} className="hover:bg-[#F0F9FF]/40 transition-colors">
                         <td className="py-3 px-3 text-center text-[#6B7185] font-semibold">{idx + 1}</td>
-                        <td className="py-3 px-3 font-mono font-medium text-[#0F172A]">
-                          {doc.nomor_ppl || '-'}
+                        <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{tahun}</td>
+                        <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{kodePerusahaan}</td>
+                        <td className="py-3 px-3 font-mono font-medium text-[#0F172A] whitespace-nowrap">
+                          {noPayment}
                         </td>
-                        <td className="py-3 px-3 min-w-[150px]">
-                          <KodeArsip kode={doc.kode_arsip} className="text-[11px]" />
-                        </td>
+                        <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
                         <td className="py-3 px-3 max-w-xs">
                           <span className="font-semibold text-[#1F2333] line-clamp-1">{doc.judul}</span>
                           <span className="text-[10px] text-[#8A90A2]">
