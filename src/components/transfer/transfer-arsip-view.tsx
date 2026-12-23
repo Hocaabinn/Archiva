@@ -1767,7 +1767,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <thead className="bg-[#FCFDFF] border-b border-[#ECEEF5] text-[#64748B] font-semibold">
                           <tr>
                             <th className="py-2.5 px-3 text-center w-12">NO</th>
-                            <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
+                            <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
+                      <th className="py-2.5 px-4">Dokumen</th>
                             <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
                             <th className="py-2.5 px-4">Lokasi Asal</th>
                             <th className="py-2.5 px-4 text-center whitespace-nowrap">Status Scan</th>
@@ -1924,7 +1926,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-[#1F2333] flex items-center gap-2">
                   <Send className="h-5 w-5 text-[#3BA4E8]" />
-                  Proses Transfer Dokumen (Hardcopy Aktif)
+                  Proses Transfer Dokumen
                 </h2>
                 <p className="text-xs text-[#6B7185] mt-0.5">
                   Pilih arsip Aktif yang memiliki <strong>dokumen fisik (Hardcopy)</strong> untuk dimasukkan ke Berita Acara (BST/BA) transfer ke Gudang Inaktif.
@@ -2019,7 +2021,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] cursor-pointer"
                         />
                       </th>
-                      <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
+                      <th className="py-2.5 px-4">Dokumen</th>
                       <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
                       <th className="py-2.5 px-4">Tanggal &amp; Retensi</th>
                       <th className="py-2.5 px-4">Status</th>
@@ -2029,6 +2033,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     {filteredHardcopyDocs.map((doc) => {
                       const isChecked = selectedIds.has(doc.id)
                       const isPending = doc.isPendingTransfer
+                      const parts = (doc.kode_arsip || '').split('_')
+                      const noPayment = parts.length === 4 ? parts[2] : (doc.kode_arsip || '-')
+                      const docVoucher = parts.length === 4 ? parts[3] : (doc.nomor_dokumen || '-')
                       return (
                         <tr
                           key={doc.id}
@@ -2051,13 +2058,15 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                               className="rounded border-[#D5D9E2] text-[#3BA4E8] focus:ring-[#3BA4E8] disabled:cursor-not-allowed cursor-pointer"
                             />
                           </td>
+                          <td className="py-3 px-4 whitespace-nowrap font-mono text-xs font-semibold text-[#0284C7]">
+                            {noPayment}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap font-mono text-xs text-[#4B5163]">
+                            {docVoucher}
+                          </td>
                           <td className="py-3 px-4">
-                            <KodeArsip kode={doc.kode_arsip} className="text-xs" />
-                            <p className="font-semibold text-[#1F2333] line-clamp-1 mt-0.5">
+                            <p className="font-semibold text-[#1F2333] line-clamp-1">
                               {doc.judul}
-                            </p>
-                            <p className="text-[11px] text-[#6B7185]">
-                              No. Dok: <span className="font-mono">{doc.nomor_dokumen}</span>
                             </p>
                           </td>
                           <td className="py-3 px-4">
