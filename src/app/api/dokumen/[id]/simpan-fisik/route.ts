@@ -273,12 +273,28 @@ export async function POST(
           { status: 500 }
         )
       }
-      fileUpdate = {
-        bucket: 'arsip-aktif',
-        file_path: filePath,
-        file_tipe: 'application/pdf',
-        ukuran_file: berkasBaru.size,
-        ...(jumlahHalamanBaru ? { jumlah_halaman: jumlahHalamanBaru } : {}),
+      if (!doc.file_path) {
+        fileUpdate = {
+          bucket: 'arsip-aktif',
+          file_path: filePath,
+          file_tipe: 'application/pdf',
+          ukuran_file: berkasBaru.size,
+          ...(jumlahHalamanBaru ? { jumlah_halaman: jumlahHalamanBaru } : {}),
+        }
+      } else {
+        // Dokumen asli sudah ada: simpan foto berkas fisik sebagai lampiran bukti fisik
+        // agar file_path dokumen asli tidak tertimpa saat Simpan Fisik.
+        await admin.from('lampiran_dokumen').insert({
+          dokumen_id: doc.id,
+          nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
+          file_path: filePath,
+          ukuran_file: berkasBaru.size,
+          tipe_file: 'application/pdf',
+          diunggah_oleh: user.id,
+        })
+        if (jumlahHalamanBaru) {
+          fileUpdate = { jumlah_halaman: jumlahHalamanBaru }
+        }
       }
     }
 
