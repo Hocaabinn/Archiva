@@ -973,8 +973,35 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   // State Aksi Approval & Preview Cepat (Khusus Atasan Aktif)
   const [approvalModal, setApprovalModal] = useState<{
     item: DocumentItem
-    type: 'approve' | 'reject' | 'preview'
+    type: 'approve' | 'reject' | 'preview' | 'bukti_fisik'
   } | null>(null)
+  const [buktiFisikModalData, setBuktiFisikModalData] = useState<{
+    loading: boolean
+    files: Array<{ id: string; nama_file: string; url: string }>
+  }>({ loading: false, files: [] })
+
+  const openBuktiFisikModal = async (doc: DocumentItem) => {
+    setApprovalModal({ item: doc, type: 'bukti_fisik' })
+    setBuktiFisikModalData({ loading: true, files: [] })
+    try {
+      const supabase = createClient()
+      const { data: lamps } = await supabase
+        .from('lampiran')
+        .select('id, nama_file, file_path')
+        .eq('dokumen_id', doc.id)
+        .like('nama_file', 'Bukti_Berkas_Fisik_%')
+        .order('created_at', { ascending: true })
+
+      const files = (lamps || []).map((l) => ({
+        id: l.id,
+        nama_file: l.nama_file,
+        url: `/api/dokumen/${doc.id}/lampiran/${l.id}?preview=true`,
+      }))
+      setBuktiFisikModalData({ loading: false, files })
+    } catch {
+      setBuktiFisikModalData({ loading: false, files: [] })
+    }
+  }
   const [rejectAlasan, setRejectAlasan] = useState<string>('')
   const [isActionLoading, setIsActionLoading] = useState<boolean>(false)
   const [draftApprovedDialog, setDraftApprovedDialog] = useState<{
@@ -4344,7 +4371,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setApprovalModal({ item: doc, type: 'preview' })}
+                            onClick={() => openBuktiFisikModal(doc)}
                             className="inline-flex items-center gap-1 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors"
                             title="Lihat bukti dokumentasi berkas fisik yang sudah ditempatkan di Rak/Boks"
                           >
@@ -5471,7 +5498,76 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         </div>
       )}
 
-      {/* 3. Modal Preview Berkas Dokumen PDF */}
+      {/* 3b. Modal Lihat Bukti Dokumentasi Berkas Fisik */}
+      {approvalModal?.type === 'bukti_fisik' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-xs">
+          <div className="w-full max-w-3xl max-h-[90vh] rounded-2xl border border-[#ECEEF5] bg-white flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-[#ECEEF5] px-5 py-3.5 bg-[#F7F8FC]">
+              <div>
+                <h3 className="text-sm font-bold text-[#1F2333]">
+                  Bukti Dokumentasi Berkas Fisik
+                </h3>
+                <p className="text-xs text-[#6B7185] mt-0.5">
+                  {approvalModal.item.judul} &bull; {approvalModal.item.lokasi_saat_ini}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApprovalModal(null)}
+                className="text-[#8A90A2] hover:text-[#1F2333] p-1.5 rounded-lg hover:bg-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 bg-[#F8FAFC]">
+              {buktiFisikModalData.loading ? (
+                <div className="flex flex-col items-center justify-center py-12 text-[#64748B]">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#0284C7]" />
+                  <p className="mt-2 text-xs font-medium">Memuat foto bukti berkas fisik...</p>
+                </div>
+              ) : buktiFisikModalData.files.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD7E3] bg-white p-8 text-center">
+                  <p className="text-sm font-semibold text-[#475569]">
+                    Belum ada foto bukti berkas fisik
+                  </p>
+                  <p className="mt-1 text-xs text-[#94A3B8]">
+                    PIC Arsip Aktif belum mengunggah foto bukti penempatan berkas fisik di Rak/Boks ({approvalModal.item.lokasi_saat_ini}).
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {buktiFisikModalData.files.map((f, idx) => (
+                    <div key={f.id} className="rounded-xl border border-[#E2E8F0] bg-white p-3 space-y-2">
+                      <div className="text-xs font-semibold text-[#1F2333] truncate">
+                        Foto {idx + 1}: {f.nama_file}
+                      </div>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={f.url}
+                        alt={f.nama_file}
+                        className="max-h-72 w-full rounded-lg object-contain bg-[#F8FAFC]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[#ECEEF5] px-5 py-3 bg-white">
+              <button
+                type="button"
+                onClick={() => setApprovalModal(null)}
+                className="rounded-xl border border-[#D5D9E2] px-4 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC]"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Modal Preview Dokumen PDF/Gambar */}
       {approvalModal?.type === 'preview' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-xs">
           <div className="w-full max-w-5xl h-[90vh] rounded-2xl border border-[#ECEEF5] bg-white flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
