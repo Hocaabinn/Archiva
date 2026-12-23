@@ -284,14 +284,17 @@ export async function POST(
       } else {
         // Dokumen asli sudah ada: simpan foto berkas fisik sebagai lampiran bukti fisik
         // agar file_path dokumen asli tidak tertimpa saat Simpan Fisik.
-        await admin.from('lampiran_dokumen').insert({
+        const { error: lampInsertErr } = await admin.from('lampiran_dokumen').insert({
           dokumen_id: doc.id,
           nama_file: `Bukti_Berkas_Fisik_${cleanName}`,
           file_path: filePath,
-          ukuran_file: berkasBaru.size,
-          tipe_file: 'application/pdf',
-          diunggah_oleh: user.id,
+          file_size: berkasBaru.size,
+          file_type: berkasBaru.type || 'image/jpeg',
+          uploaded_by: user.id,
         })
+        if (lampInsertErr) {
+          console.warn('Gagal insert lampiran bukti fisik:', lampInsertErr.message)
+        }
         if (jumlahHalamanBaru) {
           fileUpdate = { jumlah_halaman: jumlahHalamanBaru }
         }

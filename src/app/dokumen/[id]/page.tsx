@@ -234,6 +234,25 @@ export default function DetailDokumenPage({ params }: PageProps) {
     }
   }
 
+  const handleHapusBuktiFisik = async (lampId: string) => {
+    if (!doc) return
+    setUploadingBuktiFisik(true)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from('lampiran_dokumen').delete().eq('id', lampId)
+      if (error) {
+        setToast({ type: 'error', text: `Gagal menghapus foto bukti fisik: ${error.message}` })
+        return
+      }
+      setToast({ type: 'success', text: 'Foto bukti berkas fisik berhasil dihapus.' })
+      window.location.reload()
+    } catch {
+      setToast({ type: 'error', text: 'Terjadi kesalahan saat menghapus foto bukti fisik.' })
+    } finally {
+      setUploadingBuktiFisik(false)
+    }
+  }
+
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
@@ -1123,8 +1142,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
               const lampiranLain = lampiranList.filter((l) => !l.nama_file?.startsWith('Bukti_Berkas_Fisik_'))
               return (
             <div className={cardClass}>
-              <div className="border-b border-[#ECEEF5] px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] px-5 py-4">
                 <h2 className="text-base font-semibold text-[#1F2333]">Bukti Ada Berkas Fisik</h2>
+                {doc.status === 'menunggu_persetujuan' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
+                    <Clock className="h-3 w-3" />
+                    <span>Menunggu Atasan Menyetujui</span>
+                  </span>
+                )}
               </div>
               <div className="space-y-3 p-5">
                 {!buktiFisikLamp ? (
@@ -1241,6 +1266,24 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     >
                       <Download className="h-4 w-4" />
                       <span>Unduh</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => buktiFisikInputRef.current?.click()}
+                      disabled={uploadingBuktiFisik}
+                      title="Foto ulang bukti berkas fisik"
+                      className="flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1F2333] shadow-xs transition-colors hover:bg-[#EEF7FD] hover:text-[#1E86C8] hover:border-[#3BA4E8] disabled:opacity-50"
+                    >
+                      <Camera className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleHapusBuktiFisik(buktiFisikLamp.id)}
+                      disabled={uploadingBuktiFisik}
+                      title="Hapus foto bukti berkas fisik"
+                      className="flex items-center justify-center rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2 text-[#DC2626] shadow-xs transition-colors hover:bg-[#FEE2E2] disabled:opacity-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </button>
 
                     {/* Ikon Sampah Hapus File Khusus Superadmin */}
