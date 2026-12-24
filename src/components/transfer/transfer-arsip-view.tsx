@@ -2279,31 +2279,36 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
                   <tr>
-                    <th className="py-2.5 px-4 w-10 text-center">No.</th>
-                    <th className="py-2.5 px-4">Dokumen &amp; Kode Arsip</th>
-                    <th className="py-2.5 px-4">Kategori &amp; Lembar</th>
-                    <th className="py-2.5 px-4">Lokasi Asal</th>
-                    <th className="py-2.5 px-4 text-right">Status Berkas</th>
+                    <th className="py-2.5 px-3 w-10 text-center whitespace-nowrap">No.</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Kode Perusahaan</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Nomor Payment</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Doc Voucher</th>
+                    <th className="py-2.5 px-4 whitespace-nowrap">Nama Dokumen</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Kategori &amp; Lembar</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Lokasi Asal</th>
+                    <th className="py-2.5 px-4 text-right whitespace-nowrap">Status Berkas</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECEEF5]">
-                  {viewedBatch.items.map((item, idx) => (
+                  {viewedBatch.items.map((item, idx) => {
+                    const bagianKode = (item.dokumen.kode_arsip || '').split('_')
+                    const kodePerusahaan = bagianKode[1] || '-'
+                    const nomorPayment = bagianKode[2] || '-'
+                    const docVoucher = bagianKode[3] || item.dokumen.nomor_dokumen || '-'
+                    return (
                     <tr key={item.id} className="hover:bg-[#F9FBFE]">
-                      <td className="py-3 px-4 text-center text-[#8A90A2]">{idx + 1}</td>
+                      <td className="py-3 px-3 text-center text-[#8A90A2] font-mono">{idx + 1}</td>
+                      <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{kodePerusahaan}</td>
+                      <td className="py-3 px-3 font-mono font-semibold text-[#1E86C8] whitespace-nowrap">{nomorPayment}</td>
+                      <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
                       <td className="py-3 px-4">
-                        <KodeArsip kode={item.dokumen.kode_arsip} className="text-xs" />
-                        <p className="font-semibold text-[#1F2333] mt-0.5">{item.dokumen.judul}</p>
-                        {item.dokumen.nomor_dokumen && (
-                          <p className="text-[11px] text-[#8A90A2]">
-                            No. Dok: <span className="font-mono">{item.dokumen.nomor_dokumen}</span>
-                          </p>
-                        )}
+                        <p className="font-semibold text-[#1F2333]">{item.dokumen.judul}</p>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
                           {item.dokumen.kategori_nama}
                         </span>
@@ -2311,7 +2316,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           {item.dokumen.jumlah_halaman} lembar
                         </p>
                       </td>
-                      <td className="py-3 px-4 text-[#6B7185]">{item.dari_lokasi}</td>
+                      <td className="py-3 px-3 text-[#6B7185]">{item.dari_lokasi}</td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         {item.tahap === 'menunggu_atasan' && (
                           <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 font-semibold text-[#B06000]">
@@ -2335,7 +2340,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
