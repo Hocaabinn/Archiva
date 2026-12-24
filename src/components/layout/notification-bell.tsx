@@ -207,7 +207,7 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
       <button
         type="button"
         onClick={toggle}
-        className={`relative rounded-lg p-1.5 transition-colors ${
+        className={`relative rounded-lg p-3 lg:p-1.5 transition-colors ${
           open ? 'bg-[#EAF5FD] text-[#1E86C8]' : 'text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333]'
         }`}
         title="Notifikasi"
@@ -223,7 +223,7 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
       </button>
 
       {open && (
-        <div className="fixed inset-x-3 top-[68px] z-50 overflow-hidden rounded-xl border border-[#ECEEF5] bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 animate-in fade-in slide-in-from-top-1 duration-150">
+        <div className="fixed inset-x-3 top-[68px] z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl border border-[#ECEEF5] bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 animate-in fade-in slide-in-from-top-1 duration-150">
           <div className="flex items-center justify-between gap-2 border-b border-[#ECEEF5] px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-[#1F2333]">Notifikasi</p>
@@ -309,7 +309,7 @@ export function NotificationBell({ supabase }: { supabase: SupabaseClient }) {
             </div>
           )}
 
-          <div className="max-h-[60vh] overflow-y-auto sm:max-h-[420px]">
+          <div className="lg:max-h-[420px] lg:overflow-y-auto">
             {loading ? (
               <div className="flex items-center justify-center gap-2 py-10 text-sm text-[#8A90A2]">
                 <Loader2 className="h-4 w-4 animate-spin text-[#3BA4E8]" />

@@ -43,6 +43,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Hindari pembesaran otomatis saat kolom mendapat fokus di Safari. */
+@media (max-width: 639px), (pointer: coarse) and (max-height: 500px) {
+  :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), textarea, select) {
+    font-size: 16px;
+  }
+}
+
 /* Stempel / Stamp Badge Utilitas Modern */
 .stamp-badge {
   display: inline-flex;

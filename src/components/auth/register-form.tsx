@@ -172,11 +172,11 @@ export default function RegisterForm() {
 
   return (
     <section className="min-h-dvh bg-[#F0F5FA] p-3 sm:p-4 md:p-6 text-[#1A232E] antialiased">
-      <div className="grid gap-3 sm:gap-4 md:gap-6 lg:min-h-[calc(100dvh-3rem)] lg:grid-cols-[1.1fr_0.9fr]">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 md:gap-6 lg:min-h-[calc(100dvh-3rem)] lg:grid-cols-[1.1fr_0.9fr]">
         
         {/* Kolom Kiri: Formulir Register Berarsitektur Split Panel */}
-        <div className="order-2 lg:order-1 flex items-center rounded-xl border border-[#CBD7E3] bg-white px-5 py-7 sm:px-10 sm:py-10 lg:px-12 lg:py-14 shadow-xs">
-          <div className="mx-auto w-full max-w-[560px]">
+        <div className="order-2 lg:order-1 min-w-0 flex items-center rounded-xl border border-[#CBD7E3] bg-white px-5 py-7 sm:px-10 sm:py-10 lg:px-12 lg:py-14 shadow-xs">
+          <div className="mx-auto min-w-0 w-full max-w-[560px]">
             
             {/* Header Form */}
             <div className="border-b border-[#CBD7E3] pb-5 mb-6">
@@ -404,7 +404,7 @@ export default function RegisterForm() {
         </div>
 
         {/* Kolom Kanan: Panel Kartu Brand / Identitas Arsip Instansi */}
-        <div className="order-1 lg:order-2 relative flex flex-col justify-between overflow-hidden rounded-xl bg-[#081528] gap-6 p-5 sm:p-8 lg:p-12 text-white border border-[#1E3A5F] shadow-lg min-h-[220px] sm:min-h-[300px] lg:min-h-0">
+        <div className="order-1 lg:order-2 relative hidden sm:[@media(min-height:501px)]:flex lg:flex flex-col justify-between overflow-hidden rounded-xl bg-[#081528] gap-6 p-5 sm:p-8 lg:p-12 text-white border border-[#1E3A5F] shadow-lg min-h-[220px] sm:min-h-[300px] lg:min-h-0">
           <ArchiveAnimation />
 
           <div className="relative z-10 space-y-3 sm:space-y-4">

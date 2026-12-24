@@ -248,11 +248,11 @@ export default function LoginForm() {
 
   return (
     <section className="min-h-dvh bg-[#F0F5FA] p-3 sm:p-4 md:p-6 text-[#1A232E] antialiased">
-      <div className="grid gap-3 sm:gap-4 md:gap-6 lg:min-h-[calc(100dvh-3rem)] lg:grid-cols-[1.1fr_0.9fr]">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 md:gap-6 lg:min-h-[calc(100dvh-3rem)] lg:grid-cols-[1.1fr_0.9fr]">
         
         {/* Kolom Kiri: Formulir Masuk Tunggal (BLUEPRINT 9.1: Email + Kata Sandi, 1 Tombol Masuk ke Sistem) */}
-        <div className="order-2 lg:order-1 flex items-center rounded-xl border border-[#CBD7E3] bg-white px-5 py-7 sm:px-10 sm:py-10 lg:px-12 lg:py-14 shadow-xs">
-          <div className="mx-auto w-full max-w-[560px]">
+        <div className="order-2 lg:order-1 min-w-0 flex items-center rounded-xl border border-[#CBD7E3] bg-white px-5 py-7 sm:px-10 sm:py-10 lg:px-12 lg:py-14 shadow-xs">
+          <div className="mx-auto min-w-0 w-full max-w-[560px]">
             
             {/* Header Form */}
             <div className="border-b border-[#CBD7E3] pb-5 mb-6">
@@ -399,7 +399,7 @@ export default function LoginForm() {
         </div>
 
         {/* Kolom Kanan: Panel Kartu Brand / Identitas Arsip Instansi */}
-        <div className="order-1 lg:order-2 relative flex flex-col justify-between overflow-hidden rounded-xl bg-[#081528] gap-6 p-5 sm:p-8 lg:p-12 text-white border border-[#1E3A5F] shadow-lg min-h-[220px] sm:min-h-[300px] lg:min-h-0">
+        <div className="order-1 lg:order-2 relative hidden sm:[@media(min-height:501px)]:flex lg:flex flex-col justify-between overflow-hidden rounded-xl bg-[#081528] gap-6 p-5 sm:p-8 lg:p-12 text-white border border-[#1E3A5F] shadow-lg min-h-[220px] sm:min-h-[300px] lg:min-h-0">
           <ArchiveAnimation />
 
           <div className="relative z-10 space-y-3 sm:space-y-4">
@@ -431,7 +431,7 @@ export default function LoginForm() {
       {/* Modal Lupa Kata Sandi (Pemulihan Akses via OTP Surel - BLUEPRINT 4.2) */}
       {isForgotModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md bg-white border border-[#CBD7E3] rounded-xl shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white border border-[#CBD7E3] rounded-xl shadow-2xl p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
             <div className="border-b border-[#CBD7E3] pb-4 mb-5">
               <div className="flex items-center gap-2 mb-1">
                 <KeyRound className="w-5 h-5 text-[#1E3A5F]" />

@@ -367,15 +367,15 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
 
   return (
     <AppUserContext.Provider value={{ name: userName, role: currentRole, roleTitle }}>
-      <div className="min-h-screen flex flex-col md:flex-row bg-[#F7F8FC] text-[#1F2333]">
+      <div className="min-h-dvh flex flex-col lg:flex-row bg-[#F7F8FC] text-[#1F2333]">
         {/* ================= DRAWER MOBILE ================= */}
         {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-50 md:hidden flex animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-50 lg:hidden flex animate-in fade-in duration-200">
             <div
               className="fixed inset-0 bg-black/40 backdrop-blur-xs"
               onClick={() => setIsMobileMenuOpen(false)}
             />
-            <div className="relative w-72 max-w-[85vw] bg-white h-full flex flex-col z-10 shadow-2xl">
+            <div className="relative w-80 max-w-[88vw] bg-white h-dvh [&_.sidebar-nav-item]:min-h-11 flex flex-col z-10 shadow-2xl">
               <div className="h-16 px-5 flex items-center justify-between border-b border-[#ECEEF5]">
                 <Image
                   src="/pic/Logo-gabungan-gelap.png"
@@ -388,7 +388,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                 <button
                   type="button"
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className="p-1.5 rounded-lg border border-[#E3E6F0] text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]"
+                  className="p-2.5 rounded-lg border border-[#E3E6F0] text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]"
                   title="Tutup menu"
                 >
                   <X className="w-5 h-5" />
@@ -399,7 +399,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                 <RoleCard fotoUrl={fotoUrl} initials={getInitials(userName)} onEditFoto={() => setFotoOpen(true)} role={currentRole} roleTitle={roleTitle} />
               </div>
 
-              <nav className="px-3 pb-4 space-y-1 flex-1 overflow-y-auto overflow-x-hidden">
+              <nav className="px-3 pb-4 space-y-1 min-h-0 flex-1 overflow-y-auto overscroll-contain overflow-x-hidden">
                 {accessibleNavs.map((item) => {
                   const Icon = item.icon
                   if (item.children) {
@@ -432,7 +432,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                                   key={subItem.href}
                                   href={subItem.href}
                                   onClick={() => setIsMobileMenuOpen(false)}
-                                  className={`sidebar-nav-item flex items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-[13px] font-medium ${
+                                  className={`sidebar-nav-item flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium ${
                                     isSubActive
                                       ? 'bg-[#3BA4E8] text-white'
                                       : 'text-[#6B7185] hover:text-[#1F2333] hover:bg-[#EEF7FD]'
@@ -488,7 +488,7 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
 
         {/* ================= SIDEBAR DESKTOP ================= */}
         <aside
-          className={`hidden md:flex md:flex-col ${isCollapsed ? 'md:w-20' : 'md:w-64'} bg-white shrink-0 border-r border-[#ECEEF5] md:sticky md:top-0 md:h-screen transition-[width] duration-200`}
+          className={`hidden lg:flex lg:flex-col ${isCollapsed ? 'md:w-20' : 'md:w-64'} bg-white shrink-0 border-r border-[#ECEEF5] md:sticky md:top-0 md:h-dvh transition-[width] duration-200`}
         >
           {/* Brand */}
           <div className="h-16 px-5 flex items-center justify-between border-b border-[#ECEEF5]">
@@ -607,13 +607,13 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
         {/* ================= KONTEN ================= */}
         <div className="flex-1 flex flex-col min-w-0">
           {/* Topbar */}
-          <header className="h-16 bg-white border-b border-[#ECEEF5] px-4 sm:px-8 flex items-center justify-between gap-3 md:sticky md:top-0 z-40">
+          <header className="h-16 bg-white border-b border-[#ECEEF5] px-4 sm:px-8 flex items-center justify-between gap-3 sticky top-0 z-40">
             {/* Pencarian hanya ada di halaman Daftar Dokumen (Blueprint 3.7), bukan di bar atas */}
-            <div className="flex items-center gap-2.5 min-w-0 md:hidden">
+            <div className="flex items-center gap-2.5 min-w-0 lg:hidden">
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(true)}
-                className="p-2 -ml-2 rounded-lg text-[#4B5163] hover:text-[#1F2333] hover:bg-[#EEF7FD]"
+                className="p-3 -ml-3 rounded-lg text-[#4B5163] hover:text-[#1F2333] hover:bg-[#EEF7FD]"
                 title="Buka menu navigasi"
               >
                 <Menu className="w-5 h-5" />
@@ -626,13 +626,13 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
                 className="h-5 w-auto object-contain"
               />
             </div>
-            <div className="hidden md:block" />
+            <div className="hidden lg:block" />
 
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
               <NotificationBell supabase={supabase} />
               <span className="hidden sm:block w-px h-7 bg-[#E3E6F0]" />
               <div className="flex items-center gap-3">
-                <button type="button" onClick={() => setFotoOpen(true)} title="Ubah foto profil" className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4E8]"><RoleAvatar role={currentRole} initials={getInitials(userName)} size={36} fotoUrl={fotoUrl} /></button>
+                <button type="button" onClick={() => setFotoOpen(true)} title="Ubah foto profil" className="max-lg:p-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4E8]"><RoleAvatar role={currentRole} initials={getInitials(userName)} size={36} fotoUrl={fotoUrl} /></button>
                 <div className="hidden sm:block leading-tight" suppressHydrationWarning>
                   <p className="text-sm font-semibold text-[#1F2333] max-w-[200px] truncate" suppressHydrationWarning>{userName}</p>
                   <p className="text-xs text-[#8A90A2]" suppressHydrationWarning>{roleTitle}</p>
