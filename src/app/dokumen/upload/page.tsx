@@ -360,7 +360,8 @@ export default function UploadDokumenPage() {
 
     try {
       const stream = await openCameraStream([
-        ...(initialMode === 'foto' ? [getFallbackCameraConstraints()] : [getOptimalCameraConstraints(), getFallbackCameraConstraints()]),
+        getOptimalCameraConstraints(),
+        getFallbackCameraConstraints(),
       ])
       streamRef.current = stream
       const caps = await applyCameraEnhancements(stream)
