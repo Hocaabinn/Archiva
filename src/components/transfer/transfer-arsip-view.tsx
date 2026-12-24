@@ -1268,7 +1268,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             </h1>
             <p className="text-xs sm:text-sm text-[#4B5163]">
               {mode === 'terima'
-                ? 'Verifikasi fisik berkas Hardcopy yang ditransfer dari Unit Pengolah ke Gudang Inaktif melalui scan Kode Arsip dan rekomendasi Rak & Boks Inaktif.'
+                ? 'Memverifikasi berkas transfer dengan memindai kode arsip dan memilih rak serta boks inaktif.'
                 : 'Menampilkan daftar Berita Acara Serah Terima (BST/BA) untuk pemindahan dokumen fisik (Hardcopy) dari arsip Aktif ke Gudang Inaktif.'}
             </p>
           </div>
@@ -1728,6 +1728,26 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 </div>
               </div>
 
+              <div className="border-b border-[#ECEEF5] px-5 py-4">
+                <h2 className="mb-3 text-sm font-semibold text-[#1F2333]">Berita Acara</h2>
+                <div className="overflow-x-auto rounded-lg border border-[#ECEEF5]">
+                  <table className="w-full min-w-[620px] text-left text-xs">
+                    <thead className="bg-[#F8FAFC] text-[#64748B]"><tr><th className="px-4 py-2.5">Nomor Berita Acara</th><th className="px-4 py-2.5">Penyerah</th><th className="px-4 py-2.5">Tanggal</th><th className="px-4 py-2.5">Penerimaan</th><th className="px-4 py-2.5">PDF</th></tr></thead>
+                    <tbody className="divide-y divide-[#ECEEF5]">
+                      {pendingReceiveBatches.map((batch) => (
+                        <tr key={batch.nomor_ba}>
+                          <td className="px-4 py-3 font-mono font-semibold text-[#1E86C8]">{batch.nomor_ba}</td>
+                          <td className="px-4 py-3 text-[#334155]">{batch.penyerah.nama_lengkap}</td>
+                          <td className="px-4 py-3 text-[#64748B]">{formatTglSlash(batch.tanggal_pengajuan)}</td>
+                          <td className="px-4 py-3 text-[#334155]">{batch.diterima_count}/{batch.items.length} diterima</td>
+                          <td className="px-4 py-3">{batch.bukti_pdf_path ? <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`} target="_blank" rel="noreferrer" className="font-semibold text-[#0284C7] hover:underline">Unduh PDF</a> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center gap-2.5 border-b border-[#ECEEF5] bg-[#FCFDFF] px-5 py-3">
                 <div className="relative min-w-[200px] flex-1">
                   <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
@@ -1769,7 +1789,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               <div className="overflow-x-auto">
                 <table className="min-w-[2028px] w-full table-fixed text-left text-xs">
                   <colgroup>
-                    <col className="w-12" /><col className="w-[160px]" /><col className="w-[90px]" />
+                    <col className="w-12" /><col className="w-[90px]" />
                     <col className="w-[130px]" /><col className="w-[145px]" /><col className="w-[145px]" />
                     <col className="w-[240px]" /><col className="w-[130px]" /><col className="w-[100px]" />
                     <col className="w-[310px]" /><col className="w-[220px]" /><col className="w-[310px]" />
@@ -1777,7 +1797,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   <thead className="border-b border-[#ECEEF5] bg-[#FCFDFF] font-semibold text-[#64748B]">
                     <tr>
                       <th className="whitespace-nowrap px-3 py-2.5 text-center">No.</th>
-                      <th className="whitespace-nowrap px-4 py-2.5">Berita Acara</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Tahun</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Kode Perusahaan</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Nomor Payment</th>
@@ -1792,7 +1811,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   </thead>
                   <tbody className="divide-y divide-[#F1F2F7]">
                     {receiveTableRows.length === 0 ? (
-                      <tr><td colSpan={12} className="py-8 text-center text-xs text-[#64748B]">Tidak ada berkas yang sesuai dengan filter saat ini.</td></tr>
+                      <tr><td colSpan={11} className="py-8 text-center text-xs text-[#64748B]">Tidak ada berkas yang sesuai dengan filter saat ini.</td></tr>
                     ) : receiveTableRows.map(({ batch, item }, idx) => {
                       const scanRecord = verifiedScans[item.dokumen.kode_arsip.toUpperCase()]
                       const isScanned = Boolean(scanRecord)
@@ -1804,11 +1823,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       return (
                         <tr key={item.id} className={item.tahap === 'diterima' ? 'bg-[#F8FAFC] opacity-75' : isScanned ? (scanRecord.tanpaFoto ? 'bg-[#FFFBEB]' : 'bg-[#F0FDF4]') : 'hover:bg-[#F9FBFE]'}>
                           <td className="px-3 py-3 text-center font-mono font-semibold text-[#64748B]">{idx + 1}</td>
-                          <td className="px-4 py-3">
-                            <span className="rounded border border-[#BCE1F9] bg-[#EEF7FD] px-2 py-0.5 font-mono font-bold text-[#1E86C8]">{batch.nomor_ba}</span>
-                            <p className="mt-1 text-[10px] text-[#64748B]">{batch.penyerah.nama_lengkap} · {formatTglSlash(batch.tanggal_pengajuan)}</p>
-                            {batch.bukti_pdf_path && <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex text-[10px] font-semibold text-[#0284C7] hover:underline">Unduh PDF BA</a>}
-                          </td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[#4B5163]">{tahun}</td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[#4B5163]">{kodePerusahaan}</td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-[#1E86C8]">{nomorPayment}</td>
