@@ -73,6 +73,24 @@ export async function GET(request: NextRequest) {
 
     if (listErr) throw listErr
 
+    const namaAtasanList = Array.from(new Set(
+      (list || [])
+        .map((st: any) => parseKeteranganTransfer(st.keterangan).disetujuiAtasanOleh)
+        .filter((nama: string | null): nama is string => Boolean(nama))
+    ))
+    const avatarAtasanByNama = new Map<string, string>()
+    if (namaAtasanList.length > 0) {
+      const { data: profilAtasan } = await admin
+        .from('profiles')
+        .select('nama_lengkap, avatar_url')
+        .in('nama_lengkap', namaAtasanList)
+      for (const profil of profilAtasan || []) {
+        if (profil.nama_lengkap && profil.avatar_url) {
+          avatarAtasanByNama.set(profil.nama_lengkap, profil.avatar_url)
+        }
+      }
+    }
+
     const normalized = (list || [])
       .filter((st: any) => Boolean(st.dokumen))
       .map((st: any) => {
@@ -92,6 +110,9 @@ export async function GET(request: NextRequest) {
           status_serah: st.status_serah,
           tahap,
           disetujui_atasan_oleh: parsed.disetujuiAtasanOleh,
+          disetujui_atasan_avatar_url: parsed.disetujuiAtasanOleh
+            ? avatarAtasanByNama.get(parsed.disetujuiAtasanOleh) || null
+            : null,
           catatan: parsed.catatan,
           scan_verifikasi: parsed.scanVerifikasi,
           // PDF BA hanya tersedia untuk diunduh setelah disetujui Atasan
