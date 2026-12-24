@@ -850,7 +850,7 @@ export default function PenyimpananDokumenPage() {
                   }`}
               >
                 <div>
-                  <p className="text-xs font-medium text-[#065F46]">Aktif &bull; Hardcopy</p>
+                  <p className="text-xs font-medium text-[#065F46]">Dokumen Aktif &amp; Ada Hardcopy</p>
                   <p className="text-[11px] text-[#1E6B3E]/80">Fisik sudah tersimpan di Rak/Box</p>
                   <p className="mt-1 text-2xl font-bold text-[#1E6B3E]">{counts.hardcopyTersimpan}</p>
                 </div>
@@ -971,7 +971,7 @@ export default function PenyimpananDokumenPage() {
                       ) : (
                         <>
                           <option value="menunggu_hardcopy">Antrean: Draft • Menunggu Hardcopy ({counts.menungguHardcopy})</option>
-                          <option value="hardcopy_tersimpan">Sudah Tersimpan: Aktif • Hardcopy ({counts.hardcopyTersimpan})</option>
+                          <option value="hardcopy_tersimpan">Sudah Tersimpan: Dokumen Aktif & Ada Hardcopy ({counts.hardcopyTersimpan})</option>
                           <option value="semua_fisik">Semua Dokumen Fisik ({counts.menungguHardcopy + counts.hardcopyTersimpan})</option>
                           <option value="semua_register">Semua Register (Termasuk Dokumen Digital)</option>
                         </>
@@ -1087,14 +1087,14 @@ export default function PenyimpananDokumenPage() {
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <StampBadge status={doc.status} />
-                              {doc.status === 'aktif' && (
+                              {(doc.status === 'aktif' || doc.status === 'inaktif') && (
                                 <span
                                   className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${doc.isHardcopy
                                       ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
                                       : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
                                     }`}
                                 >
-                                  {doc.isHardcopy ? 'Hardcopy' : 'Dokumen Digital'}
+                                  {doc.isHardcopy ? '& Ada Hardcopy' : 'Dokumen Digital'}
                                 </span>
                               )}
                             </div>
@@ -1486,7 +1486,7 @@ export default function PenyimpananDokumenPage() {
                           <p className="text-[11px] text-emerald-900/90 leading-relaxed">
                             Berkas fisik (<strong>{scannedDoc.jumlah_halaman || 1} lembar</strong>) langsung diarahkan ke{' '}
                             <strong>BOX-{scannedDoc.boks_nomor || '-'}</strong>. Klik konfirmasi di bawah setelah berkas dimasukkan ke boks agar status menjadi{' '}
-                            <strong>Aktif &bull; Hardcopy</strong>.
+                            <strong>Dokumen Aktif &amp; Ada Hardcopy</strong>.
                           </p>
                         </div>
                       ) : (
@@ -1507,7 +1507,7 @@ export default function PenyimpananDokumenPage() {
                             <p>
                               Pilih Rak tujuan untuk melihat rekomendasi boks otomatis bagi{' '}
                               <strong>{scannedDoc.jumlah_halaman || 1} lembar</strong>. Setelah disimpan, status register menjadi{' '}
-                              <strong>Aktif &bull; Hardcopy</strong>.
+                              <strong>Dokumen Aktif &amp; Ada Hardcopy</strong>.
                             </p>
                           </div>
 
@@ -1647,10 +1647,10 @@ export default function PenyimpananDokumenPage() {
                                     ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Gudang Inaktif)`
                                     : 'Simpan Lokasi Rak & Box Inaktif'
                                   : !isEditingTargetLokasi && scannedDoc.boks_nomor
-                                    ? `Konfirmasi Simpan ke BOX-${scannedDoc.boks_nomor} (Aktif • Hardcopy)`
+                                    ? `Konfirmasi Simpan ke BOX-${scannedDoc.boks_nomor} (Dokumen Aktif & Ada Hardcopy)`
                                     : selectedTargetBoks
-                                      ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Aktif • Hardcopy)`
-                                      : 'Simpan ke Box (Aktif • Hardcopy)'}
+                                      ? `Simpan ke BOX-${selectedTargetBoks.nomorBoks} (Dokumen Aktif & Ada Hardcopy)`
+                                      : 'Simpan ke Box (Dokumen Aktif & Ada Hardcopy)'}
                               </span>
                               <ArrowRight className="h-3.5 w-3.5" />
                             </>

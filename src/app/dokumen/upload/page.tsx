@@ -1711,7 +1711,7 @@ export default function UploadDokumenPage() {
                     {selectedLokasi ? selectedLokasi.lokasiString : 'Rak'}
                     {selectedBoks ? ` • BOX-${selectedBoks.nomorBoks}` : ''}
                   </strong>{' '}
-                  untuk dikonfirmasi menjadi <strong>Aktif &bull; Hardcopy</strong>.
+                  untuk dikonfirmasi menjadi <strong>Dokumen Aktif &amp; Ada Hardcopy</strong>.
                 </p>
               </div>
             ) : null}

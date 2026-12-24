@@ -54,7 +54,7 @@ function nilaiKolomTransfer(doc: { judul: string; kategori_nama: string; jumlah_
     case 'Lembar': return String(doc.jumlah_halaman)
     case 'Tanggal': return formatTglSlash(doc.tanggal_dokumen)
     case 'Retensi': return doc.sisa_hari <= 0 ? 'Lewat Retensi' : doc.sisa_hari <= 90 ? 'Mendekati Retensi (≤ 90 Hari)' : 'Lebih dari 90 Hari'
-    case 'Status': return doc.isPendingTransfer ? 'Sedang Proses Transfer' : 'Aktif • Hardcopy'
+    case 'Status': return doc.isPendingTransfer ? 'Sedang Proses Transfer' : 'Dokumen Aktif & Ada Hardcopy'
   }
 }
 
@@ -2011,7 +2011,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           doc.jumlah_halaman || 1,
                           formatTglSlash(doc.tanggal_dokumen),
                           sisaH !== null ? `${sisaH} hari` : '-',
-                          doc.isPendingTransfer ? 'Sedang Proses Transfer' : 'Aktif • Hardcopy',
+                          doc.isPendingTransfer ? 'Sedang Proses Transfer' : 'Dokumen Aktif & Ada Hardcopy',
                         ]
                         return vals.map((value, c) => {
                           const gaya = {
@@ -2111,7 +2111,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     setDocTab('semua')
                   }}>Hapus semua filter</button>
                   <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
-                    Hanya dokumen berstatus <strong>Aktif • Hardcopy</strong> yang dapat ditransfer ke Gudang Inaktif (dokumen Digital dan Draft tidak termasuk).
+                    Hanya dokumen berstatus <strong>Dokumen Aktif & Ada Hardcopy</strong> yang dapat ditransfer ke Gudang Inaktif (dokumen Digital dan Draft tidak termasuk).
                   </p>
                 </div>
               ) : (
@@ -2237,7 +2237,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#E6F4EA] border border-[#CEEAD6] px-2.5 py-0.5 text-[11px] font-semibold text-[#137333]">
-                                Aktif • Hardcopy
+                                Dokumen Aktif & Ada Hardcopy
                               </span>
                             )}
                           </td>

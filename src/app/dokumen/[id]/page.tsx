@@ -761,10 +761,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const hasApprovalHapus = logList.some((l) => l.aksi === 'persetujuan_hapus')
   const baseStatus = STATUS_PILL[doc.status] || STATUS_PILL.inaktif
   const status =
-    doc.status === 'aktif'
+    (doc.status === 'aktif' || doc.status === 'inaktif')
       ? {
           ...baseStatus,
-          label: inferensiJenisDokumen(doc) === 'hardcopy' ? 'Aktif • Hardcopy' : 'Aktif • Dokumen Digital',
+          label: inferensiJenisDokumen(doc) === 'hardcopy' ? `Dokumen ${doc.status === 'aktif' ? 'Aktif' : 'Inaktif'} & Ada Hardcopy` : `Dokumen ${doc.status === 'aktif' ? 'Aktif' : 'Inaktif'} • Dokumen Digital`,
         }
       : baseStatus
   const StatusIcon = status.icon

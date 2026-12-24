@@ -836,7 +836,7 @@ function PeminjamanContent() {
           parsed.docVoucher,
           loan.dokumen?.judul || 'Dokumen telah dihapus',
           loan.dokumen ? statusArsipLabel : '-',
-          loan.dokumen ? (inferensiJenisDokumen(loan.dokumen) === 'hardcopy' ? 'Hardcopy' : 'Dokumen Digital') : '-',
+          loan.dokumen ? (inferensiJenisDokumen(loan.dokumen) === 'hardcopy' ? 'Ada Hardcopy' : 'Dokumen Digital') : '-',
           loan.dokumen?.lokasi_saat_ini || '-',
           loan.peminjam?.nama_lengkap || loan.peminjam?.email || 'Pengguna',
           loan.peminjam?.email || '-',
@@ -988,7 +988,7 @@ function parseKodeArsip(kode?: string | null) {
               : 'Dokumen Digital (tersertifikasi, tanpa berkas fisik)'
           }
         >
-          {isHardcopy ? 'Hardcopy' : 'Dokumen Digital'}
+          {isHardcopy ? 'Ada Hardcopy' : 'Dokumen Digital'}
         </span>
       </div>
     )
@@ -1997,7 +1997,7 @@ function parseKodeArsip(kode?: string | null) {
                               : 'border-[#BAE6FD] bg-white text-[#0284C7]'
                           }`}
                         >
-                          {inferensiJenisDokumen(selectedPickerDoc) === 'hardcopy' ? 'Hardcopy' : 'Dokumen Digital'}
+                          {inferensiJenisDokumen(selectedPickerDoc) === 'hardcopy' ? 'Ada Hardcopy' : 'Dokumen Digital'}
                         </span>
                         <span className="font-mono text-xs font-semibold text-[#0284C7]">
                           {selectedPickerDoc.kode_arsip}
@@ -2131,7 +2131,7 @@ function parseKodeArsip(kode?: string | null) {
                                         : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
                                     }`}
                                   >
-                                    {inferensiJenisDokumen(doc) === 'hardcopy' ? 'Hardcopy' : 'Dokumen Digital'}
+                                    {inferensiJenisDokumen(doc) === 'hardcopy' ? 'Ada Hardcopy' : 'Dokumen Digital'}
                                   </span>
                                   {activeLoanStatus && (
                                     <span

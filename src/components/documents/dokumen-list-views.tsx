@@ -334,7 +334,7 @@ export function DokumenListViews(props: Record<string, any>) {
                               <td className="whitespace-nowrap px-4 py-2.5">
                                 <div className="flex flex-wrap items-center gap-1">
                                   <StampBadge status={doc.status} className="!text-[10px] !px-2 !py-0.5" />
-                                  {doc.status === 'aktif' && (
+                                  {(doc.status === 'aktif' || doc.status === 'inaktif') && (
                                     <span
                                       className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${doc.isHardcopy
                                         ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
@@ -342,11 +342,11 @@ export function DokumenListViews(props: Record<string, any>) {
                                         }`}
                                       title={
                                         doc.isHardcopy
-                                          ? 'Aktif • Hardcopy: hasil scan ada dan berkas fisik sudah tersimpan di rak/boks'
+                                          ? 'Ada Hardcopy: berkas fisik tersedia di rak/boks'
                                           : 'Aktif • Dokumen Digital: murni digital/tersertifikasi (tidak ada wujud fisik)'
                                       }
                                     >
-                                      {doc.isHardcopy ? 'Hardcopy' : 'Dokumen Digital'}
+                                      {doc.isHardcopy ? '& Ada Hardcopy' : 'Dokumen Digital'}
                                     </span>
                                   )}
                                 </div>
@@ -378,7 +378,12 @@ export function DokumenListViews(props: Record<string, any>) {
                                 Milik Anda
                               </span>
                             )}
-                            <StampBadge status={doc.status} />
+                            <span className="flex flex-wrap items-center gap-1">
+                              <StampBadge status={doc.status} />
+                              {(doc.status === 'aktif' || doc.status === 'inaktif') && doc.isHardcopy && (
+                                <span className="text-xs font-semibold text-[#4B5163]">&amp; Ada Hardcopy</span>
+                              )}
+                            </span>
                           </div>
                         </div>
 
