@@ -2578,7 +2578,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
           onClick={() => setPreviewItem(null)}
         >
           <div
-            className="w-full max-w-5xl h-[86vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden"
+            className="w-full max-w-5xl h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden lg:h-[86vh] lg:max-h-[86vh]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 px-5 py-3.5 bg-[#F8FAFC] border-b border-[#ECEEF5]">
@@ -2616,7 +2616,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             </div>
 
             <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-              <div className="lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-[#ECEEF5] bg-[#FCFDFF] p-3 overflow-y-auto space-y-2.5 text-xs">
+              <div className="max-h-[52%] shrink-0 border-b lg:max-h-none lg:w-80 lg:border-b-0 lg:border-r border-[#ECEEF5] bg-[#FCFDFF] p-3 overflow-y-auto space-y-2.5 text-xs">
                 {/* Dropdown 1: Detail Dokumen */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
                   <button
@@ -2966,11 +2966,25 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 </div>
               </div>
 
-              <div className="flex-1 min-h-[360px] bg-[#F1F5F9] p-3">
+              <div className="flex-1 min-h-[220px] bg-[#F1F5F9] p-3 lg:min-h-[360px]">
+                <div className="flex h-full flex-col items-center justify-center gap-3 rounded-lg border border-[#DCE3EE] bg-white p-4 text-center lg:hidden">
+                  <FileText className="h-8 w-8 text-[#3BA4E8]" />
+                  <p className="max-w-xs text-xs text-[#64748B]">
+                    Buka dokumen asli di penampil iPhone agar halaman dapat digeser dan diperbesar dengan nyaman.
+                  </p>
+                  <a
+                    href={`/api/dokumen/${previewItem.dokumen.id}/download?preview=true`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-2 text-xs font-semibold text-[#0284C7]"
+                  >
+                    <Eye className="h-4 w-4" /> Buka Dokumen Asli
+                  </a>
+                </div>
                 <iframe
                   src={`/api/dokumen/${previewItem.dokumen.id}/download?preview=true`}
                   title={`Pratinjau ${previewItem.dokumen.judul}`}
-                  className="w-full h-full rounded-lg border border-[#DCE3EE] bg-white"
+                  className="hidden h-full w-full rounded-lg border border-[#DCE3EE] bg-white lg:block"
                 />
               </div>
             </div>
