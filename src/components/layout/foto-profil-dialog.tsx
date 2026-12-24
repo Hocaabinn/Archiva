@@ -78,7 +78,7 @@ export function FotoProfilDialog({ role, initials, userName, fotoUrl, onClose, o
       aria-modal="true"
       aria-label="Ubah foto profil"
     >
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-start justify-between">
           <div>
             <h2 className="text-base font-semibold text-[#1F2333]">Foto Profil</h2>
