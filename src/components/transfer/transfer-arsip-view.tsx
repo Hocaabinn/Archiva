@@ -139,6 +139,7 @@ interface TransferQueueItem {
     tanggal_kadaluarsa: string | null
     lokasi_saat_ini: string
     kategori_nama: string
+    boks_nomor?: string | null
   }
 }
 
@@ -2316,31 +2317,31 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 </div>
                 <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Penyerah</p>
-                    <p className="mt-0.5 font-semibold text-[#1F2333]">{viewedBatch.penyerah.nama_lengkap}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-black">Penyerah</p>
+                    <p className="mt-0.5 font-bold text-black">{viewedBatch.penyerah.nama_lengkap}</p>
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Waktu pengajuan</p>
-                    <p className="mt-0.5 text-[#4B5163]">{formatTglWaktu(viewedBatch.tanggal_pengajuan)} WIB</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-black">Waktu pengajuan</p>
+                    <p className="mt-0.5 font-bold text-black">{formatTglWaktu(viewedBatch.tanggal_pengajuan)} WIB</p>
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Jumlah dokumen</p>
-                    <p className="mt-0.5 text-[#4B5163]">{viewedBatch.items.length} berkas</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-black">Jumlah dokumen</p>
+                    <p className="mt-0.5 font-bold text-black">{viewedBatch.items.length} berkas</p>
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Jumlah lembar</p>
-                    <p className="mt-0.5 text-[#4B5163]">{viewedBatch.total_lembar} lembar</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-black">Jumlah lembar</p>
+                    <p className="mt-0.5 font-bold text-black">{viewedBatch.total_lembar} lembar</p>
                   </div>
                   {viewedBatch.disetujui_atasan_oleh && (
                     <div className="rounded-lg border border-[#CEEAD6] bg-[#F0F9F2] px-3 py-2">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[#137333]">Disetujui oleh</p>
-                      <p className="mt-0.5 font-semibold text-[#137333]">{viewedBatch.disetujui_atasan_oleh}</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-black">Disetujui oleh</p>
+                      <p className="mt-0.5 font-bold text-black">{viewedBatch.disetujui_atasan_oleh}</p>
                     </div>
                   )}
                   {viewedBatch.catatan && (
                     <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 sm:col-span-2 xl:col-span-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Catatan</p>
-                      <p className="mt-0.5 text-[#4B5163]">{viewedBatch.catatan}</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-black">Catatan</p>
+                      <p className="mt-0.5 font-bold text-black">{viewedBatch.catatan}</p>
                     </div>
                   )}
                 </div>
@@ -2365,7 +2366,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     <th className="py-2.5 px-4 whitespace-nowrap">Nama Dokumen</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">Kategori</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">Jumlah Lembar</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Lokasi Asal</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Lokasi</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Rak/Box</th>
                     <th className="py-2.5 px-4 text-right whitespace-nowrap">Status Berkas</th>
                   </tr>
                 </thead>
@@ -2375,6 +2377,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     const kodePerusahaan = bagianKode[1] || '2000'
                     const nomorPayment = bagianKode[2] || '-'
                     const docVoucher = bagianKode[3] || item.dokumen.nomor_dokumen || '-'
+                    const rak = item.dari_lokasi.match(/Rak\s*[^>→]+/i)?.[0]?.trim() || '-'
+                    const box = item.dokumen.boks_nomor ? `BOX-${item.dokumen.boks_nomor}` : '-'
                     return (
                     <tr key={item.id} className="hover:bg-[#F9FBFE]">
                       <td className="py-3 px-3 text-center text-[#8A90A2]">{idx + 1}</td>
@@ -2391,6 +2395,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
                       <td className="py-3 px-3 text-[#6B7185]">{item.dari_lokasi}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-[#4B5163]">{rak} / {box}</td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         {item.tahap === 'menunggu_atasan' && (
                           <span className="rounded-full bg-[#FEF7E0] px-2.5 py-0.5 font-semibold text-[#B06000]">
@@ -2484,13 +2489,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   </Link>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setViewBatchNo(null)}
-                  className="rounded-lg border border-[#D5D9E2] bg-white px-3.5 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC] cursor-pointer"
-                >
-                  Tutup
-                </button>
               </div>
             </div>
           </div>
