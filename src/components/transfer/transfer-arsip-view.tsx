@@ -1775,7 +1775,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     <col className="w-[240px]" /><col className="w-[130px]" /><col className="w-[100px]" />
                     <col className="w-[310px]" /><col className="w-[220px]" /><col className="w-[310px]" />
                   </colgroup>
-                  <thead className="border-b border-[#ECEEF5] bg-[#FCFDFF] font-semibold text-[#64748B]">
+                  <thead className="border-b border-[#ECEEF5] bg-[#FCFDFF] font-bold text-[#64748B] [&_th]:font-bold">
                     <tr>
                       <th className="whitespace-nowrap px-3 py-2.5 text-center">No.</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Tahun</th>
@@ -1808,7 +1808,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[#4B5163]">{kodePerusahaan}</td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-[#1E86C8]">{nomorPayment}</td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[#4B5163]">{docVoucher}</td>
-                          <td className="px-4 py-3"><p className="line-clamp-2 font-semibold text-[#1F2333]">{item.dokumen.judul}</p></td>
+                          <td className="px-4 py-3"><p className="line-clamp-2 font-normal text-[#1F2333]">{item.dokumen.judul}</p></td>
                           <td className="px-4 py-3"><span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">{item.dokumen.kategori_nama}</span></td>
                           <td className="whitespace-nowrap px-4 py-3 text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
                           <td className="px-4 py-3 text-[#6B7185]">{item.dari_lokasi}</td>
@@ -1849,7 +1849,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-xs">
-                  <thead className="bg-[#F8FAFC] text-[#64748B]"><tr>
+                  <thead className="bg-[#F8FAFC] font-bold text-[#64748B] [&_th]:font-bold"><tr>
                     <th className="px-4 py-3">No.</th><th className="px-4 py-3">Nomor Berita Acara</th><th className="px-4 py-3">Penyerah</th>
                     <th className="px-4 py-3"><FilterKolom label="Tanggal" aktif={urutanBeritaAcara === 'terlama'}><label className="block font-semibold" htmlFor="urutan-ba-terima">Urutan tanggal</label><select id="urutan-ba-terima" value={urutanBeritaAcara} onChange={(e) => setUrutanBeritaAcara(e.target.value as 'terbaru' | 'terlama')} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="terbaru">Terbaru</option><option value="terlama">Terlama</option></select></FilterKolom></th>
                     <th className="px-4 py-3">Penerimaan</th><th className="px-4 py-3">Aksi</th>
