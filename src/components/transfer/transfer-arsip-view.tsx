@@ -2811,20 +2811,36 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                               {(!draftTanpaFoto || canUploadFollowUpPhoto) && (
                                 <div className="space-y-2">
                                   {(!isVerificationLocked || canUploadFollowUpPhoto) && (
-                                    <label className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
-                                      <ImagePlus className="h-3.5 w-3.5" />
-                                      <span>{draftFotoDataUrl ? 'Ganti Foto Fisik' : 'Ambil / Unggah Foto Fisik'}</span>
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        capture="environment"
-                                        onChange={(e) => {
-                                          if (canUploadFollowUpPhoto) setDraftLengkap(true)
-                                          handlePhotoUpload(e)
-                                        }}
-                                        className="hidden"
-                                      />
-                                    </label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <label className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#93C5FD] bg-[#EFF6FF] px-2 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
+                                        <ImagePlus className="h-4 w-4 shrink-0" />
+                                        <span>{draftFotoDataUrl ? 'Unggah Ulang' : 'Unggah Foto'}</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          onChange={(e) => {
+                                            if (canUploadFollowUpPhoto) setDraftLengkap(true)
+                                            handlePhotoUpload(e)
+                                          }}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                      <label className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#93C5FD] bg-[#EFF6FF] px-2 py-2 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer">
+                                        <Camera className="h-4 w-4 shrink-0" />
+                                        <span>{draftFotoDataUrl ? 'Ambil Ulang' : 'Ambil Foto'}</span>
+                                        <span className="rounded bg-white/80 px-1 py-0.5 text-[9px] font-bold text-[#0369A1]">HD · 4K</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          capture="environment"
+                                          onChange={(e) => {
+                                            if (canUploadFollowUpPhoto) setDraftLengkap(true)
+                                            handlePhotoUpload(e)
+                                          }}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                    </div>
                                   )}
                                   {draftFotoDataUrl && (
                                     <div className="relative rounded-lg border border-[#DCE3EE] overflow-hidden bg-white">
