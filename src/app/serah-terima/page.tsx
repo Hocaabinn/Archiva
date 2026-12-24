@@ -4,6 +4,8 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { AppLayout } from '@/components/layout/app-layout'
+import { MiniGlassFolder } from '@/components/ui/glass-folder-cards'
+import { FilterKolom } from '@/components/documents/filter-kolom'
 import { StampBadge } from '@/components/ui/stamp-badge'
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
@@ -39,6 +41,7 @@ import {
   UploadCloud,
   FileCheck2,
   FileText,
+  FileSpreadsheet,
 } from 'lucide-react'
 
 interface ScannedDoc {
@@ -69,6 +72,20 @@ function formatTanggal(iso: string | null | undefined) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
 }
 
+const kolomPenyimpanan = ['Nama Dokumen', 'Lembar', 'Kategori', 'Lokasi Rak', 'Box', 'Status'] as const
+
+function nilaiKolomPenyimpanan(doc: DocRow, kolom: string): string {
+  switch (kolom) {
+    case 'Nama Dokumen': return doc.judul
+    case 'Lembar': return String(doc.jumlah_halaman || 1)
+    case 'Kategori': return doc.kategori
+    case 'Lokasi Rak': return doc.lokasi_saat_ini || '-'
+    case 'Box': return doc.boks_nomor ? `BOX-${doc.boks_nomor}` : '-'
+    case 'Status': return doc.status === 'aktif' ? 'Dokumen Aktif' : doc.status === 'inaktif' ? 'Dokumen Inaktif' : doc.status
+    default: return ''
+  }
+}
+
 /**
  * Modul Penyimpanan Dokumen (Terpadu dengan Daftar Dokumen)
  * - Menggunakan satu sumber data/register yang sama (`dokumen`) dengan Daftar Dokumen.
@@ -93,7 +110,7 @@ export default function PenyimpananDokumenPage() {
   const [filterAntrean, setFilterAntrean] = useState<
     'menunggu_hardcopy' | 'hardcopy_tersimpan' | 'semua_fisik' | 'semua_register'
   >('menunggu_hardcopy')
-  const [filterKategori, setFilterKategori] = useState<string>('semua')
+  const [filterTabel, setFilterTabel] = useState<Record<string, string>>({})
 
   // Scanner QR & Penempatan Fisik (Rak & Box) untuk dokumen yang sudah ada
   const [scanCode, setScanCode] = useState('')
@@ -601,14 +618,6 @@ export default function PenyimpananDokumenPage() {
     [documents, bolehLihatInaktif, isPicInaktif]
   )
 
-  const kategoriOptions = useMemo(() => {
-    const set = new Set<string>()
-    visibleDocuments.forEach((d) => {
-      if (d.kategori) set.add(d.kategori)
-    })
-    return Array.from(set).sort()
-  }, [visibleDocuments])
-
   const counts = useMemo(() => {
     const menungguHardcopy = visibleDocuments.filter((d) => d.status === 'menunggu_persetujuan').length
     const hardcopyTersimpan = visibleDocuments.filter((d) => d.status === 'aktif' && d.isHardcopy).length
@@ -636,7 +645,7 @@ export default function PenyimpananDokumenPage() {
           return false
         }
       }
-      if (filterKategori !== 'semua' && doc.kategori !== filterKategori) return false
+      if (Object.entries(filterTabel).some(([kolom, nilai]) => nilai && nilaiKolomPenyimpanan(doc, kolom) !== nilai)) return false
       if (q) {
         const skor = skorPencarian(q, doc)
         const qLower = q.toLowerCase()
@@ -648,7 +657,7 @@ export default function PenyimpananDokumenPage() {
       }
       return true
     })
-  }, [visibleDocuments, searchQuery, filterAntrean, filterKategori, isPicInaktif])
+  }, [visibleDocuments, searchQuery, filterAntrean, filterTabel, isPicInaktif])
 
   // Live browse Daftar Dokumen saat user mengetik di kotak cari/pilih dokumen
   const scanBrowseResults = useMemo(() => {
@@ -948,49 +957,34 @@ export default function PenyimpananDokumenPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={filterAntrean}
-                      onChange={(e) =>
-                        setFilterAntrean(
-                          e.target.value as
-                          | 'menunggu_hardcopy'
-                          | 'hardcopy_tersimpan'
-                          | 'semua_fisik'
-                          | 'semua_register'
-                        )
-                      }
-                      className="h-10 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs font-medium text-[#1E3A5F] focus:border-[#1E3A5F] focus:outline-none cursor-pointer"
-                    >
-                      {isPicInaktif ? (
-                        <>
-                          <option value="semua_register">Semua Arsip Inaktif ({counts.inaktifTotal})</option>
-                          <option value="hardcopy_tersimpan">Sudah di Rak &amp; Box ({counts.inaktifBerbox})</option>
-                          <option value="menunggu_hardcopy">Belum Ada Box ({counts.inaktifTanpaBox})</option>
-                        </>
-                      ) : (
-                        <>
-                          <option value="menunggu_hardcopy">Antrean: Draft • Menunggu Hardcopy ({counts.menungguHardcopy})</option>
-                          <option value="hardcopy_tersimpan">Sudah Tersimpan: Dokumen Aktif & Ada Hardcopy ({counts.hardcopyTersimpan})</option>
-                          <option value="semua_fisik">Semua Dokumen Fisik ({counts.menungguHardcopy + counts.hardcopyTersimpan})</option>
-                          <option value="semua_register">Semua Register (Termasuk Dokumen Digital)</option>
-                        </>
-                      )}
-                    </select>
-
-                    <select
-                      value={filterKategori}
-                      onChange={(e) => setFilterKategori(e.target.value)}
-                      className="h-10 rounded-lg border border-[#CBD7E3] bg-white px-3 text-xs font-medium text-[#1E3A5F] focus:border-[#1E3A5F] focus:outline-none cursor-pointer"
-                    >
-                      <option value="semua">Semua Kategori</option>
-                      {kategoriOptions.map((kat) => (
-                        <option key={kat} value={kat}>
-                          {kat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <button type="button" onClick={async () => {
+                    try {
+                      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+                      const judul = ['No.', 'Nomor Payment', 'Doc Voucher', 'Tanggal Dokumen', 'Nama Dokumen', 'Lembar', 'Kategori', 'Lokasi Rak', 'Box', 'Status']
+                      const lebar = [6, 18, 18, 18, 40, 10, 18, 48, 16, 24]
+                      const garis = { borderStyle: 'thin' as const, borderColor: '#CBD5E1', wrap: true }
+                      const baris = filteredDocuments.map((doc, index) => {
+                        const bagian = doc.kode_arsip.split('_')
+                        return [
+                          index + 1, bagian.length === 4 ? bagian[2] : (doc.nomor_ppl || doc.kode_arsip),
+                          bagian.length === 4 ? bagian[3] : (doc.nomor_dokumen || '-'),
+                          formatTanggal(doc.tanggal_dokumen), doc.judul, doc.jumlah_halaman || 1,
+                          doc.kategori, doc.lokasi_saat_ini || '-', doc.boks_nomor ? `BOX-${doc.boks_nomor}` : '-',
+                          doc.status === 'aktif' ? 'Dokumen Aktif' : doc.status === 'inaktif' ? 'Dokumen Inaktif' : doc.status,
+                        ].map((value) => ({ ...garis, type: typeof value === 'number' ? Number : String, value, alignVertical: 'top' as const }))
+                      })
+                      await writeXlsxFile([
+                        judul.map((value) => ({ ...garis, type: String, value, fontWeight: 'bold' as const, backgroundColor: '#DBEAFE', align: 'center' as const })),
+                        ...baris,
+                      ], { columns: lebar.map((width) => ({ width })), sheet: 'Penyimpanan Dokumen', stickyRowsCount: 1, orientation: 'landscape' })
+                        .toFile(`penyimpanan-dokumen-${new Date().toISOString().slice(0, 10)}.xlsx`)
+                      showToast('success', `Berhasil mengunduh ${filteredDocuments.length} dokumen.`)
+                    } catch {
+                      showToast('error', 'Gagal mengunduh Excel penyimpanan dokumen.')
+                    }
+                  }} disabled={filteredDocuments.length === 0} className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-3 text-xs font-semibold text-[#0369A1] hover:bg-[#D9EFFD] disabled:opacity-50">
+                    <FileSpreadsheet className="h-4 w-4" /> Download Excel
+                  </button>
                 </div>
               </div>
 
@@ -1031,10 +1025,16 @@ export default function PenyimpananDokumenPage() {
                         <th className="py-3 px-3 whitespace-nowrap">Nomor Payment</th>
                         <th className="py-3 px-3 whitespace-nowrap">Doc Voucher</th>
                         <th className="py-3 px-3 whitespace-nowrap">Tanggal Dokumen</th>
-                        <th className="py-3 px-3 whitespace-nowrap">Dokumen</th>
-                        <th className="py-3 px-3 whitespace-nowrap">Kategori</th>
-                        <th className="py-3 px-3 whitespace-nowrap">Lokasi Rak &amp; Box</th>
-                        <th className="py-3 px-3 whitespace-nowrap">Status &amp; Kondisi Fisik</th>
+                        {kolomPenyimpanan.map((kolom) => (
+                          <th key={kolom} className="py-3 px-3 whitespace-nowrap">
+                            <FilterKolom label={kolom} aktif={Boolean(filterTabel[kolom])}>
+                              <select aria-label={`Filter ${kolom}`} value={filterTabel[kolom] || ''} onChange={(event) => setFilterTabel((prev) => ({ ...prev, [kolom]: event.target.value }))} className="w-full rounded border border-[#CBD7E3] bg-white p-2 text-sm normal-case tracking-normal">
+                                <option value="">Semua</option>
+                                {Array.from(new Set(visibleDocuments.map((doc) => nilaiKolomPenyimpanan(doc, kolom)))).sort((a, b) => a.localeCompare(b, 'id', { numeric: true })).map((nilai) => <option key={nilai} value={nilai}>{nilai}</option>)}
+                              </select>
+                            </FilterKolom>
+                          </th>
+                        ))}
                         <th className="py-3 px-3 text-right whitespace-nowrap">Aksi</th>
                       </tr>
                     </thead>
@@ -1044,7 +1044,7 @@ export default function PenyimpananDokumenPage() {
                         const noPayment = parts.length === 4 ? parts[2] : (doc.nomor_ppl || doc.kode_arsip || '-')
                         const docVoucher = parts.length === 4 ? parts[3] : (doc.nomor_dokumen || '-')
                         return (
-                        <tr key={doc.id} className="hover:bg-[#F8FAFC]">
+                        <tr key={doc.id} className="group hover:bg-[#F8FAFC]">
                           <td className="py-3 px-3 text-center font-medium text-[#64748B] whitespace-nowrap">
                             {idx + 1}
                           </td>
@@ -1058,31 +1058,23 @@ export default function PenyimpananDokumenPage() {
                             {formatTanggal(doc.tanggal_dokumen)}
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
-                            <Link
-                              href={`/dokumen/${doc.id}`}
-                              className="font-semibold text-[#1E3A5F] hover:text-[#0284C7] hover:underline block max-w-[260px] truncate"
-                              title={doc.judul}
-                            >
-                              {doc.judul}
-                            </Link>
-                            <span className="text-[10px] text-[#94A3B8] block mt-0.5">
-                              {doc.jumlah_halaman || 1} lbr
-                            </span>
+                            <div className="flex items-center gap-2.5">
+                              <MiniGlassFolder kategori={doc.kategori} status={doc.status} />
+                              <Link href={`/dokumen/${doc.id}`} className="font-semibold text-[#1E3A5F] hover:text-[#0284C7] hover:underline block max-w-[260px] truncate" title={doc.judul}>{doc.judul}</Link>
+                            </div>
                           </td>
+                          <td className="py-3 px-3 whitespace-nowrap text-[#4B5E76]">{doc.jumlah_halaman || 1} lbr</td>
                           <td className="py-3 px-3 text-[#334155] whitespace-nowrap">
                             {doc.kategori}
                           </td>
                           <td className="py-3 px-3">
                             <div className="flex items-start gap-1.5 text-[#334155]">
                               <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0284C7] mt-0.5" />
-                              <span>{doc.lokasi_saat_ini}</span>
+                              <span>{doc.lokasi_saat_ini || '-'}</span>
                             </div>
-                            {doc.boks_nomor && (
-                              <span className="mt-1 inline-flex items-center gap-1 rounded bg-[#EEF7FD] border border-[#BAE6FD] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]">
-                                <Box className="h-2.5 w-2.5" />
-                                BOX-{doc.boks_nomor}
-                              </span>
-                            )}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {doc.boks_nomor ? <span className="inline-flex items-center gap-1 rounded bg-[#EEF7FD] border border-[#BAE6FD] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0369A1]"><Box className="h-2.5 w-2.5" />BOX-{doc.boks_nomor}</span> : '-'}
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-wrap items-center gap-1.5">
