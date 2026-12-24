@@ -824,16 +824,16 @@ export default function PenyimpananDokumenPage() {
                   setActiveTab('browse')
                 }}
                 className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${filterAntrean === 'menunggu_hardcopy'
-                    ? 'border-[#D97706] bg-[#FFFBEB] ring-1 ring-[#D97706]/30'
-                    : 'border-[#CBD7E3] bg-white hover:bg-[#FFFBEB]/40'
+                    ? 'border-[#7E3FBF] bg-[#F8F4FE] ring-1 ring-[#7E3FBF]/30'
+                    : 'border-[#CBD7E3] bg-white hover:bg-[#F8F4FE]/50'
                   }`}
               >
                 <div>
-                  <p className="text-xs font-medium text-[#92400E]">Draft &bull; Menunggu Hardcopy</p>
-                  <p className="text-[11px] text-[#B45309]/80">Antrean fisik belum masuk Rak/Box</p>
-                  <p className="mt-1 text-2xl font-bold text-[#B45309]">{counts.menungguHardcopy}</p>
+                  <p className="text-xs font-medium text-[#6B21A8]">Draft &bull; Menunggu Hardcopy</p>
+                  <p className="text-[11px] text-[#7E3FBF]/80">Antrean fisik belum masuk Rak/Box</p>
+                  <p className="mt-1 text-2xl font-bold text-[#7E3FBF]">{counts.menungguHardcopy}</p>
                 </div>
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF4DE] text-[#D97706]">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F3E8FD] text-[#7E3FBF]">
                   <Box className="h-5 w-5" />
                 </span>
               </button>
