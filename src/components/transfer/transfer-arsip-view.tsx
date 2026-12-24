@@ -1407,7 +1407,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           {formatTglWaktu(batch.tanggal_pengajuan).split(',')[0] || '-'}
                         </td>
                         <td className="py-3.5 px-4 text-[#6B7185] whitespace-nowrap font-mono text-xs">
-                          {(formatTglWaktu(batch.tanggal_pengajuan).split(',')[1] || '').trim().replace('.', ':') || '-'}
+                          {(() => {
+                            const jam = (formatTglWaktu(batch.tanggal_pengajuan).split(',')[1] || '').trim().replace('.', ':')
+                            return jam ? `${jam} WIB` : '-'
+                          })()}
                         </td>
                         <td className="py-3.5 px-4">
                           <p className="font-semibold text-[#1F2333]">{batch.penyerah.nama_lengkap}</p>
