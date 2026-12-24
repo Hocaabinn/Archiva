@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react'
 import Link from 'next/link'
+import { FilterKolom } from '@/components/documents/filter-kolom'
 import { MiniGlassFolder } from '@/components/ui/glass-folder-cards'
 import { AppLayout } from '@/components/layout/app-layout'
 import { UserRole } from '@/types'
@@ -42,6 +43,20 @@ import { DocumentQR } from '@/components/documents/qr-code'
 import { LokasiCascadeSelect, type LokasiCascadeValue } from '@/components/documents/lokasi-cascade-select'
 import { RekomendasiBoksPicker, type PilihanBoksValue } from '@/components/documents/rekomendasi-boks-picker'
 import { openCameraStream, startQrDetectionLoop } from '@/lib/camera-qr'
+
+const kolomTransfer = ['Dokumen', 'Kategori', 'Lembar', 'Tanggal', 'Retensi', 'Status'] as const
+type KolomTransfer = typeof kolomTransfer[number]
+
+function nilaiKolomTransfer(doc: { judul: string; kategori_nama: string; jumlah_halaman: number; tanggal_dokumen?: string | null; sisa_hari: number; isPendingTransfer?: boolean }, kolom: KolomTransfer): string {
+  switch (kolom) {
+    case 'Dokumen': return doc.judul
+    case 'Kategori': return doc.kategori_nama
+    case 'Lembar': return String(doc.jumlah_halaman)
+    case 'Tanggal': return formatTglSlash(doc.tanggal_dokumen)
+    case 'Retensi': return doc.sisa_hari <= 0 ? 'Lewat Retensi' : doc.sisa_hari <= 90 ? 'Mendekati Retensi (≤ 90 Hari)' : 'Lebih dari 90 Hari'
+    case 'Status': return doc.isPendingTransfer ? 'Sedang Proses Transfer' : 'Aktif • Hardcopy'
+  }
+}
 
 function formatTglSlash(iso: string | null | undefined): string {
   if (!iso) return '-'
@@ -203,6 +218,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
   // Modal Proses Transfer (Keranjang Pilih Dokumen Hardcopy)
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
+  const [filterKolomTransfer, setFilterKolomTransfer] = useState<Partial<Record<KolomTransfer, string>>>({})
   const [docSearch, setDocSearch] = useState('')
   const [docTab, setDocTab] = useState<'semua' | 'retensi'>('semua')
   const [docKategoriFilter, setDocKategoriFilter] = useState('semua')
@@ -643,7 +659,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
   // Dokumen Hardcopy yang bisa dipilih di Modal Proses Transfer
   const filteredHardcopyDocs = useMemo(() => {
-    let result = hardcopyDocs
+    let result = hardcopyDocs.filter((doc) => kolomTransfer.every((kolom) =>
+      !filterKolomTransfer[kolom] || nilaiKolomTransfer(doc, kolom) === filterKolomTransfer[kolom]
+    ))
     if (docTab === 'retensi') {
       result = result.filter((d) => d.sisa_hari <= 90)
     }
@@ -661,7 +679,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       )
     }
     return result
-  }, [hardcopyDocs, docTab, docKategoriFilter, docSearch])
+  }, [hardcopyDocs, docTab, docKategoriFilter, docSearch, filterKolomTransfer])
 
   const selectableHardcopyDocs = useMemo(
     () => filteredHardcopyDocs.filter((d) => !d.isPendingTransfer),
@@ -2089,6 +2107,12 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   <p className="text-sm font-semibold text-[#1F2333]">
                     Tidak Ada Dokumen Hardcopy Aktif
                   </p>
+                  <button type="button" className="text-sm text-[#1E86C8] underline" onClick={() => {
+                    setFilterKolomTransfer({})
+                    setDocSearch('')
+                    setDocKategoriFilter('semua')
+                    setDocTab('semua')
+                  }}>Hapus semua filter</button>
                   <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
                     Hanya dokumen berstatus <strong>Aktif • Hardcopy</strong> yang dapat ditransfer ke Gudang Inaktif (dokumen Digital dan Draft tidak termasuk).
                   </p>
@@ -2108,11 +2132,23 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       <th className="py-2.5 px-3 w-12 text-center whitespace-nowrap">No.</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Dokumen</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Tanggal</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Retensi</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Status</th>
+                      {kolomTransfer.map((kolom) => (
+                        <th key={kolom} className="py-2.5 px-4 whitespace-nowrap">
+                          <FilterKolom label={kolom} aktif={Boolean(filterKolomTransfer[kolom])}>
+                            <select
+                              aria-label={`Filter ${kolom}`}
+                              value={filterKolomTransfer[kolom] || ''}
+                              onChange={(event) => setFilterKolomTransfer((prev) => ({ ...prev, [kolom]: event.target.value }))}
+                              className="w-full rounded border border-[#D5D9E2] bg-white p-2 text-sm normal-case tracking-normal"
+                            >
+                              <option value="">Semua</option>
+                              {Array.from(new Set(hardcopyDocs.map((doc) => nilaiKolomTransfer(doc, kolom)))).sort((a, b) => a.localeCompare(b, 'id', { numeric: true })).map((nilai) => (
+                                <option key={nilai} value={nilai}>{nilai}</option>
+                              ))}
+                            </select>
+                          </FilterKolom>
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECEEF5]">
