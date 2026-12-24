@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react'
 import Link from 'next/link'
+import { MiniGlassFolder } from '@/components/ui/glass-folder-cards'
 import { AppLayout } from '@/components/layout/app-layout'
 import { UserRole } from '@/types'
 import {
@@ -2125,7 +2126,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           onClick={() => {
                             if (!isPending) handleToggleSelect(doc.id)
                           }}
-                          className={`transition-colors ${isPending
+                          className={`group transition-colors ${isPending
                               ? 'opacity-55 bg-gray-50 cursor-not-allowed'
                               : isChecked
                                 ? 'bg-[#EEF7FD]/60 cursor-pointer'
@@ -2151,9 +2152,12 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             {docVoucher}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <p className="font-semibold text-[#1F2333] max-w-[260px] truncate" title={doc.judul}>
-                              {doc.judul}
-                            </p>
+                            <div className="flex items-center gap-2.5">
+                              <MiniGlassFolder kategori={doc.kategori_nama} status="aktif" />
+                              <p className="font-semibold text-[#1F2333] max-w-[260px] truncate" title={doc.judul}>
+                                {doc.judul}
+                              </p>
+                            </div>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
