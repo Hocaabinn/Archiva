@@ -110,6 +110,7 @@ interface TransferQueueItem {
   status_serah: string
   tahap: 'menunggu_atasan' | 'siap_verifikasi_inaktif' | 'diterima' | 'ditolak'
   disetujui_atasan_oleh: string | null
+  disetujui_atasan_avatar_url?: string | null
   catatan: string
   scan_verifikasi?: {
     lengkap: boolean
@@ -153,6 +154,7 @@ interface TransferBatch {
   pending_penerima_count: number
   total_lembar: number
   disetujui_atasan_oleh: string | null
+  disetujui_atasan_avatar_url: string | null
   bukti_pdf_path: string | null
   tanggal_pengajuan: string
   catatan: string
@@ -514,6 +516,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         pending_penerima_count,
         total_lembar,
         disetujui_atasan_oleh: items.find((i) => i.disetujui_atasan_oleh)?.disetujui_atasan_oleh || null,
+        disetujui_atasan_avatar_url: items.find((i) => i.disetujui_atasan_avatar_url)?.disetujui_atasan_avatar_url || null,
         bukti_pdf_path: pdfPath,
         tanggal_pengajuan: first.tanggal_pengajuan,
         catatan: first.catatan || '',
@@ -1449,7 +1452,17 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           </span>
                         </td>
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">{batch.total_lembar} lembar</td>
-                        <td className="py-3.5 px-4 text-[#137333] whitespace-nowrap">{batch.disetujui_atasan_oleh || '-'}</td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {batch.disetujui_atasan_oleh ? (
+                            <span className="inline-flex items-center gap-2 text-[#137333]">
+                              {batch.disetujui_atasan_avatar_url && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={batch.disetujui_atasan_avatar_url} alt="" className="h-7 w-7 rounded-full border border-[#CEEAD6] object-cover" />
+                              )}
+                              {batch.disetujui_atasan_oleh}
+                            </span>
+                          ) : '-'}
+                        </td>
                         <td className="py-3.5 px-4">{renderBatchStatusBadge(batch)}</td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
@@ -2318,7 +2331,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-black">Penyerah</p>
-                    <p className="mt-0.5 font-bold text-black">{viewedBatch.penyerah.nama_lengkap}</p>
+                    <p className="mt-0.5 text-[#6B7185]">{viewedBatch.penyerah.nama_lengkap}</p>
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-black">Waktu pengajuan</p>
@@ -2335,13 +2348,19 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   {viewedBatch.disetujui_atasan_oleh && (
                     <div className="rounded-lg border border-[#CEEAD6] bg-[#F0F9F2] px-3 py-2">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-black">Disetujui oleh</p>
-                      <p className="mt-0.5 font-bold text-black">{viewedBatch.disetujui_atasan_oleh}</p>
+                      <div className="mt-1 flex items-center gap-2">
+                        {viewedBatch.disetujui_atasan_avatar_url && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={viewedBatch.disetujui_atasan_avatar_url} alt="" className="h-8 w-8 rounded-full border border-[#CEEAD6] object-cover" />
+                        )}
+                        <p className="font-semibold text-[#137333]">{viewedBatch.disetujui_atasan_oleh}</p>
+                      </div>
                     </div>
                   )}
                   {viewedBatch.catatan && (
                     <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 sm:col-span-2 xl:col-span-3">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-black">Catatan</p>
-                      <p className="mt-0.5 font-bold text-black">{viewedBatch.catatan}</p>
+                      <p className="mt-0.5 text-[#6B7185]">{viewedBatch.catatan}</p>
                     </div>
                   )}
                 </div>
@@ -2356,7 +2375,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             </div>
 
             <div className="flex-1 overflow-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="min-w-[1350px] w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 bg-[#F7F8FC] border-b border-[#ECEEF5] text-[#4B5163] font-semibold">
                   <tr>
                     <th className="py-2.5 px-3 w-10 text-center whitespace-nowrap">No.</th>
@@ -2394,7 +2413,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         </span>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
-                      <td className="py-3 px-3 text-[#6B7185]">{item.dari_lokasi}</td>
+                      <td className="py-3 px-3 whitespace-nowrap text-[#6B7185]">{item.dari_lokasi}</td>
                       <td className="py-3 px-3 whitespace-nowrap text-[#4B5163]">{rak} / {box}</td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         {item.tahap === 'menunggu_atasan' && (
