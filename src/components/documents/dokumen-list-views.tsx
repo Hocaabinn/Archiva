@@ -32,7 +32,6 @@ export function DokumenListViews(props: Record<string, any>) {
     canDelete, canUpload, router, isLoading, RetensiCell, ActionButtons,
     folderGroups, openPreview, setQrDoc,
     filteredDocs, setViewMode, setPage, pageSizeOptions, setPageSize, totalPages,
-    transferBastMap,
   } = props
 
   return (
@@ -192,8 +191,6 @@ export function DokumenListViews(props: Record<string, any>) {
                           <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">
                             Pemegang Dokumen Saat Ini
                           </th>
-                          <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">Berita Acara</th>
-                          <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">Status Penerimaan</th>
                           <th className="bg-[#F7F8FC] px-4 py-2.5">
                             <FilterKolom label="Lokasi & Box" aktif={selectedLokasi !== 'semua'}>
                               {pilihan(selectedLokasi, setSelectedLokasi, [
@@ -235,7 +232,7 @@ export function DokumenListViews(props: Record<string, any>) {
                       <tbody className="divide-y divide-[#F1F2F7]">
                         {pagedDocs.length === 0 && (
                           <tr>
-                            <td colSpan={canBulkDelete ? 15 : 14} className="px-4 py-16 text-center text-sm text-[#6B7185]">
+                            <td colSpan={canBulkDelete ? 13 : 12} className="px-4 py-16 text-center text-sm text-[#6B7185]">
                               Belum ada dokumen yang cocok. Ubah kata kunci atau filter.
                             </td>
                           </tr>
@@ -314,26 +311,6 @@ export function DokumenListViews(props: Record<string, any>) {
                               </td>
                               <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
                                 <span className="font-medium text-[#111827] block">{doc.pemegang_nama || doc.pemilik_nama || 'PIC Unit'}</span>
-                              </td>
-                              <td className="whitespace-nowrap px-4 py-2.5 text-xs">
-                                {transferBastMap?.[doc.id] ? (
-                                  <a
-                                    href={transferBastMap[doc.id].path
-                                      ? `/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(transferBastMap[doc.id].path)}`
-                                      : `/api/serah-terima/${transferBastMap[doc.id].id}/bukti-pdf`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="font-semibold text-[#0284C7] hover:underline"
-                                    title="Buka Berita Acara Serah Terima"
-                                  >
-                                    {transferBastMap[doc.id].nomorBa}
-                                  </a>
-                                ) : <span className="text-[#9AA0B2]">-</span>}
-                              </td>
-                              <td className="whitespace-nowrap px-4 py-2.5 text-xs">
-                                {transferBastMap?.[doc.id] ? (
-                                  <span className="inline-flex rounded-full bg-[#E6F4EA] px-2.5 py-1 font-semibold text-[#137333]">Sudah Diterima</span>
-                                ) : <span className="text-[#9AA0B2]">-</span>}
                               </td>
                               <td className="px-4 py-2.5 text-xs text-[#4B5163] min-w-[220px]">
                                 <div className="flex flex-wrap items-center gap-1.5">

@@ -636,9 +636,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     }
   }
 
-  // Daftar BA yang siap diterima oleh PIC Inaktif (status = menunggu_penerima)
+  // Riwayat penerimaan tetap menampilkan berkas selesai bersama antrean.
   const pendingReceiveBatches = useMemo(
-    () => allBatches.filter((b) => b.status === 'menunggu_penerima'),
+    () => allBatches.filter((b) => b.status === 'menunggu_penerima' || b.status === 'diterima'),
     [allBatches]
   )
 
@@ -1706,22 +1706,22 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             </div>
           )}
 
-          {/* Daftar BA Menunggu Penerima */}
+          {/* Daftar BA Penerimaan */}
           {pendingReceiveBatches.length === 0 ? (
             <div className="bg-white rounded-xl border border-[#ECEEF5] py-16 text-center text-[#6B7185] space-y-2">
               <Inbox className="h-10 w-10 mx-auto text-[#8A90A2] stroke-[1.5]" />
               <p className="text-sm font-semibold text-[#1F2333]">
-                Tidak Ada Dokumen Menunggu Penerimaan
+                Belum Ada Dokumen Penerimaan
               </p>
               <p className="text-xs text-[#8A90A2]">
-                Semua Berita Acara yang telah disetujui Atasan sudah selesai diterima atau belum ada pengiriman baru.
+                Belum ada Berita Acara yang disetujui Atasan untuk ditampilkan.
               </p>
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-[#ECEEF5] bg-white shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEF5] bg-[#F8FAFC] px-5 py-3.5">
                 <div>
-                  <p className="text-sm font-semibold text-[#1F2333]">Antrean penerimaan dokumen</p>
+                  <p className="text-sm font-semibold text-[#1F2333]">Penerimaan dokumen</p>
                   <p className="mt-0.5 text-xs text-[#6B7185]">
                     {pendingReceiveBatches.length} Berita Acara · {totalReceivePending} berkas menunggu penerimaan · Ter-scan {totalReceiveScanned}/{totalReceivePending}
                   </p>

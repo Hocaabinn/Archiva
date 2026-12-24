@@ -69,7 +69,6 @@ import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { skorPencarian, SKOR } from '@/lib/pencarian-kode-arsip'
 import { DOC_SELECT, mapDocRow, type DocRow, type LokasiNode } from '@/lib/dokumen-register'
-import { parseKeteranganTransfer } from '@/lib/transfer-ba'
 
 // ============================================================
 // TIPE & DATA
@@ -90,7 +89,6 @@ function DaftarDokumenContent() {
 
   // Data
   const [semuaDokumen, setDocuments] = useState<DocRow[]>([])
-  const [transferBastMap, setTransferBastMap] = useState<Record<string, { id: string; nomorBa: string; path: string | null }>>({})
   const [kategoriList, setKategoriList] = useState<Kategori[]>(blueprintKategori)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -232,33 +230,6 @@ function DaftarDokumenContent() {
     const rows = data.map((row) => mapDocRow(row, lokasiMap))
     setDocuments(rows)
 
-    // Tampilkan BAST dan status penerimaan transfer pada daftar arsip inaktif.
-    const inaktifIds = rows.filter((row) => row.status === 'inaktif').map((row) => row.id)
-    if (inaktifIds.length) {
-      const { data: serahTerimaRows } = await supabase
-        .from('serah_terima')
-        .select('id, dokumen_id, status_serah, keterangan, bukti_pdf_path, created_at')
-        .in('dokumen_id', inaktifIds)
-        .eq('status_serah', 'Diterima')
-        .ilike('keterangan', 'TRANSFER_INAKTIF%')
-        .order('created_at', { ascending: false })
-
-      const nextMap: Record<string, { id: string; nomorBa: string; path: string | null }> = {}
-      for (const transfer of serahTerimaRows || []) {
-        if (!transfer.dokumen_id || nextMap[transfer.dokumen_id]) continue
-        const { nomorBa } = parseKeteranganTransfer(transfer.keterangan)
-        if (nomorBa) {
-          nextMap[transfer.dokumen_id] = {
-            id: transfer.id,
-            nomorBa,
-            path: transfer.bukti_pdf_path || null,
-          }
-        }
-      }
-      setTransferBastMap(nextMap)
-    } else {
-      setTransferBastMap({})
-    }
 
     // Load persetujuan_hapus logs untuk audit & hak hapus Superadmin
     try {
@@ -942,7 +913,6 @@ function DaftarDokumenContent() {
                 viewMode={viewMode} setViewMode={setViewMode} adaFilter={adaFilter} resetFilter={resetFilter}
                 selectedStatus={selectedStatus} setSelectedStatus={setSelectedStatus}
                 isRoleInaktif={isRoleInaktif} isAtasanAktif={isAtasanAktif} counts={counts} bolehLihatInaktif={bolehLihatInaktif}
-                transferBastMap={transferBastMap}
                 selectedKategori={selectedKategori} setSelectedKategori={setSelectedKategori} kategoriList={kategoriList}
                 selectedTahun={selectedTahun} setSelectedTahun={setSelectedTahun} sortBy={sortBy} setSortBy={setSortBy}
                 showFilterLanjutan={showFilterLanjutan} setShowFilterLanjutan={setShowFilterLanjutan}
