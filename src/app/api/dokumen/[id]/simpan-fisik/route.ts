@@ -366,8 +366,8 @@ export async function POST(
     const pesanSukses = isInaktifDoc
       ? `Lokasi arsip Inaktif ${doc.kode_arsip} berhasil diperbarui${allocatedNomorBoks ? ` ke Box ${allocatedNomorBoks}` : ''}.`
       : aktivasiDariDraft
-        ? `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Aktif • Hardcopy.`
-        : `Lokasi hardcopy ${doc.kode_arsip} berhasil diperbarui${allocatedNomorBoks ? ` ke Box ${allocatedNomorBoks}` : ''}. Status tetap Aktif • Hardcopy.`
+        ? `Hardcopy ${doc.kode_arsip} berhasil disimpan${allocatedNomorBoks ? ` di Box ${allocatedNomorBoks}` : ''}. Status kini Dokumen Aktif & Ada Hardcopy.`
+        : `Lokasi hardcopy ${doc.kode_arsip} berhasil diperbarui${allocatedNomorBoks ? ` ke Box ${allocatedNomorBoks}` : ''}. Status tetap Dokumen Aktif & Ada Hardcopy.`
 
     await catatLogAktivitas({
       dokumen_id: doc.id,
@@ -376,8 +376,8 @@ export async function POST(
       keterangan: isInaktifDoc
         ? `Lokasi fisik arsip Inaktif diperbarui oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}.`
         : aktivasiDariDraft
-          ? `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Aktif • Hardcopy.`
-          : `Relokasi fisik (Hardcopy) oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status tetap Aktif • Hardcopy.`,
+          ? `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Dokumen Aktif & Ada Hardcopy.`
+          : `Relokasi fisik (Hardcopy) oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status tetap Dokumen Aktif & Ada Hardcopy.`,
     })
 
     return NextResponse.json({
