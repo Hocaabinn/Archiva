@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { FilterKolom } from '@/components/documents/filter-kolom'
 import { MiniGlassFolder } from '@/components/ui/glass-folder-cards'
 import { AppLayout } from '@/components/layout/app-layout'
+import { RoleAvatar } from '@/components/layout/role-avatar'
 import { UserRole } from '@/types'
 import {
   Search,
@@ -1455,10 +1456,12 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           {batch.disetujui_atasan_oleh ? (
                             <span className="inline-flex items-center gap-2 text-[#137333]">
-                              {batch.disetujui_atasan_avatar_url && (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={batch.disetujui_atasan_avatar_url} alt="" className="h-7 w-7 rounded-full border border-[#CEEAD6] object-cover" />
-                              )}
+                              <RoleAvatar
+                                role="atasan_aktif"
+                                initials={batch.disetujui_atasan_oleh.split(/\s+/).map((bagian) => bagian[0]).join('').slice(0, 2).toUpperCase()}
+                                size={28}
+                                fotoUrl={batch.disetujui_atasan_avatar_url}
+                              />
                               {batch.disetujui_atasan_oleh}
                             </span>
                           ) : '-'}
@@ -2335,24 +2338,26 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-black">Waktu pengajuan</p>
-                    <p className="mt-0.5 font-bold text-black">{formatTglWaktu(viewedBatch.tanggal_pengajuan)} WIB</p>
+                    <p className="mt-0.5 text-[#4B5163]">{formatTglWaktu(viewedBatch.tanggal_pengajuan)} WIB</p>
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-black">Jumlah dokumen</p>
-                    <p className="mt-0.5 font-bold text-black">{viewedBatch.items.length} berkas</p>
+                    <p className="mt-0.5 text-[#4B5163]">{viewedBatch.items.length} berkas</p>
                   </div>
                   <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-black">Jumlah lembar</p>
-                    <p className="mt-0.5 font-bold text-black">{viewedBatch.total_lembar} lembar</p>
+                    <p className="mt-0.5 text-[#4B5163]">{viewedBatch.total_lembar} lembar</p>
                   </div>
                   {viewedBatch.disetujui_atasan_oleh && (
                     <div className="rounded-lg border border-[#CEEAD6] bg-[#F0F9F2] px-3 py-2">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-black">Disetujui oleh</p>
                       <div className="mt-1 flex items-center gap-2">
-                        {viewedBatch.disetujui_atasan_avatar_url && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={viewedBatch.disetujui_atasan_avatar_url} alt="" className="h-8 w-8 rounded-full border border-[#CEEAD6] object-cover" />
-                        )}
+                        <RoleAvatar
+                          role="atasan_aktif"
+                          initials={viewedBatch.disetujui_atasan_oleh.split(/\s+/).map((bagian) => bagian[0]).join('').slice(0, 2).toUpperCase()}
+                          size={32}
+                          fotoUrl={viewedBatch.disetujui_atasan_avatar_url}
+                        />
                         <p className="font-semibold text-[#137333]">{viewedBatch.disetujui_atasan_oleh}</p>
                       </div>
                     </div>
