@@ -181,7 +181,8 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
             setUserName(name)
             // Query terpisah: kegagalan kolom foto tidak boleh memengaruhi pembacaan role.
             supabase.from('profiles').select('avatar_url').eq('id', user.id).single()
-              .then(({ data }) => {
+              .then(({ data, error }) => {
+                if (error) return
                 const url = data?.avatar_url || null
                 setFotoUrl(url)
                 if (typeof window !== 'undefined') {
