@@ -1193,7 +1193,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               <Layers className="h-3.5 w-3.5" />
               {mode === 'terima'
                 ? 'Penerimaan Arsip Inaktif — Verifikasi Fisik & Penempatan Boks'
-                : 'Siklus Hidup Arsip — Daftar Berita Acara Transfer'}
+                : 'Pemindahan Arsip Aktif ke Gudang Inaktif'}
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2333]">
               {mode === 'terima' ? 'Terima Dokumen' : 'Transfer Dokumen'}
@@ -1201,7 +1201,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
             <p className="text-xs sm:text-sm text-[#4B5163]">
               {mode === 'terima'
                 ? 'Verifikasi fisik berkas Hardcopy yang ditransfer dari Unit Pengolah ke Gudang Inaktif melalui scan Kode Arsip dan rekomendasi Rak & Boks Inaktif.'
-                : 'Daftar Berita Acara Serah Terima (BST/BA) khusus transfer arsip yang memiliki dokumen fisik (Hardcopy) dari Aktif ke Gudang Inaktif.'}
+                : 'Menampilkan daftar Berita Acara Serah Terima (BST/BA) untuk pemindahan dokumen fisik (Hardcopy) dari arsip Aktif ke Gudang Inaktif.'}
             </p>
           </div>
 
