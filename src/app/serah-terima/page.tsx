@@ -108,9 +108,10 @@ export default function PenyimpananDokumenPage() {
   // Filter Browse Penyimpanan Dokumen (default: antrean Draft • Menunggu Hardcopy)
   const [searchQuery, setSearchQuery] = useState('')
   const [filterAntrean, setFilterAntrean] = useState<
-    'menunggu_hardcopy' | 'hardcopy_tersimpan' | 'semua_fisik' | 'semua_register'
+    'menunggu_hardcopy' | 'hardcopy_tersimpan' | 'semua_fisik' | 'semua_register' | 'digital'
   >('menunggu_hardcopy')
   const [filterTabel, setFilterTabel] = useState<Record<string, string>>({})
+  const [urutanTabel, setUrutanTabel] = useState<{ kolom: 'Nama Dokumen' | 'Lembar'; arah: 'asc' | 'desc' } | null>(null)
 
   // Scanner QR & Penempatan Fisik (Rak & Box) untuk dokumen yang sudah ada
   const [scanCode, setScanCode] = useState('')
@@ -630,13 +631,14 @@ export default function PenyimpananDokumenPage() {
 
   const filteredDocuments = useMemo(() => {
     const q = searchQuery.trim()
-    return visibleDocuments.filter((doc) => {
+    const hasil = visibleDocuments.filter((doc) => {
       if (isPicInaktif) {
         if (filterAntrean === 'hardcopy_tersimpan' && !doc.boks_id) return false
         if (filterAntrean === 'menunggu_hardcopy' && Boolean(doc.boks_id)) return false
       } else {
         if (filterAntrean === 'menunggu_hardcopy' && doc.status !== 'menunggu_persetujuan') return false
         if (filterAntrean === 'hardcopy_tersimpan' && !(doc.status === 'aktif' && doc.isHardcopy)) return false
+        if (filterAntrean === 'digital' && !(doc.status === 'aktif' && !doc.isHardcopy)) return false
         if (
           filterAntrean === 'semua_fisik' &&
           doc.status !== 'menunggu_persetujuan' &&
@@ -657,7 +659,17 @@ export default function PenyimpananDokumenPage() {
       }
       return true
     })
-  }, [visibleDocuments, searchQuery, filterAntrean, filterTabel, isPicInaktif])
+    if (urutanTabel) {
+      const { kolom, arah } = urutanTabel
+      hasil.sort((a, b) => {
+        const perbandingan = kolom === 'Lembar'
+          ? (a.jumlah_halaman || 1) - (b.jumlah_halaman || 1)
+          : a.judul.localeCompare(b.judul, 'id', { sensitivity: 'base' })
+        return arah === 'asc' ? perbandingan : -perbandingan
+      })
+    }
+    return hasil
+  }, [visibleDocuments, searchQuery, filterAntrean, filterTabel, urutanTabel, isPicInaktif])
 
   // Live browse Daftar Dokumen saat user mengetik di kotak cari/pilih dokumen
   const scanBrowseResults = useMemo(() => {
@@ -871,17 +883,17 @@ export default function PenyimpananDokumenPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setFilterAntrean('semua_register')
+                  setFilterAntrean('digital')
                   setActiveTab('browse')
                 }}
-                className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${filterAntrean === 'semua_register'
+                className={`text-left rounded-xl border p-4 shadow-2xs flex items-center justify-between transition-all cursor-pointer ${filterAntrean === 'digital'
                     ? 'border-[#0284C7] bg-[#F0F9FF] ring-1 ring-[#0284C7]/30'
                     : 'border-[#CBD7E3] bg-white hover:bg-[#F0F9FF]/40'
                   }`}
               >
                 <div>
-                  <p className="text-xs font-medium text-[#0369A1]">Aktif &bull; Dokumen Digital</p>
-                  <p className="text-[11px] text-[#0284C7]/80">Murni digital (tidak ada wujud fisik)</p>
+                  <p className="text-xs font-medium text-[#0369A1]">Dokumen Aktif • Digital</p>
+                  <p className="text-[11px] text-[#0284C7]/80">PDF digital tanpa berkas fisik</p>
                   <p className="mt-1 text-2xl font-bold text-[#0369A1]">{counts.dokumenDigital}</p>
                 </div>
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
@@ -982,7 +994,7 @@ export default function PenyimpananDokumenPage() {
                     } catch {
                       showToast('error', 'Gagal mengunduh Excel penyimpanan dokumen.')
                     }
-                  }} disabled={filteredDocuments.length === 0} className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-3 text-xs font-semibold text-[#0369A1] hover:bg-[#D9EFFD] disabled:opacity-50">
+                  }} disabled={filteredDocuments.length === 0} className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#A7E8C2] bg-[#E8F8EF] px-3 text-xs font-semibold text-[#137333] hover:bg-[#D7F3E3] disabled:opacity-50">
                     <FileSpreadsheet className="h-4 w-4" /> Download Excel
                   </button>
                 </div>
@@ -1004,16 +1016,16 @@ export default function PenyimpananDokumenPage() {
                 <div className="p-12 text-center text-xs text-[#64748B] space-y-2">
                   <FolderArchive className="mx-auto h-10 w-10 text-[#94A3B8] stroke-1" />
                   <p className="font-semibold text-[#111827]">
-                    {filterAntrean === 'menunggu_hardcopy'
-                      ? 'Tidak ada dokumen yang menunggu penyimpanan fisik.'
-                      : 'Tidak ada dokumen yang cocok dengan filter.'}
+                    {filterAntrean === 'digital'
+                      ? 'Tidak ada dokumen aktif digital.'
+                      : filterAntrean === 'menunggu_hardcopy'
+                        ? 'Tidak ada dokumen yang menunggu penyimpanan fisik.'
+                        : 'Tidak ada dokumen yang cocok dengan pencarian atau filter.'}
                   </p>
                   <p>
-                    Dokumen berjenis <strong>Hardcopy</strong> yang di-input di{' '}
-                    <Link href="/dokumen" className="font-semibold text-[#0284C7] hover:underline">
-                      Daftar Dokumen
-                    </Link>{' '}
-                    akan otomatis masuk ke antrean ini.
+                    {filterAntrean === 'digital'
+                      ? 'Dokumen digital yang aktif akan muncul di sini setelah diunggah.'
+                      : 'Coba ubah pencarian atau filter untuk melihat dokumen lain.'}
                   </p>
                 </div>
               ) : (
@@ -1027,7 +1039,14 @@ export default function PenyimpananDokumenPage() {
                         <th className="py-3 px-3 whitespace-nowrap">Tanggal Dokumen</th>
                         {kolomPenyimpanan.map((kolom) => (
                           <th key={kolom} className="py-3 px-3 whitespace-nowrap">
-                            <FilterKolom label={kolom} aktif={Boolean(filterTabel[kolom])}>
+                            <FilterKolom label={kolom} aktif={Boolean(filterTabel[kolom]) || urutanTabel?.kolom === kolom}>
+                              {(kolom === 'Nama Dokumen' || kolom === 'Lembar') && (
+                                <select aria-label={`Urutkan ${kolom}`} value={urutanTabel?.kolom === kolom ? urutanTabel.arah : ''} onChange={(event) => setUrutanTabel(event.target.value ? { kolom, arah: event.target.value as 'asc' | 'desc' } : null)} className="mb-2 w-full rounded border border-[#CBD7E3] bg-white p-2 text-sm normal-case tracking-normal">
+                                  <option value="">Urutan awal</option>
+                                  <option value="asc">{kolom === 'Nama Dokumen' ? 'A–Z' : 'Lembar tersedikit'}</option>
+                                  <option value="desc">{kolom === 'Nama Dokumen' ? 'Z–A' : 'Lembar terbanyak'}</option>
+                                </select>
+                              )}
                               <select aria-label={`Filter ${kolom}`} value={filterTabel[kolom] || ''} onChange={(event) => setFilterTabel((prev) => ({ ...prev, [kolom]: event.target.value }))} className="w-full rounded border border-[#CBD7E3] bg-white p-2 text-sm normal-case tracking-normal">
                                 <option value="">Semua</option>
                                 {Array.from(new Set(visibleDocuments.map((doc) => nilaiKolomPenyimpanan(doc, kolom)))).sort((a, b) => a.localeCompare(b, 'id', { numeric: true })).map((nilai) => <option key={nilai} value={nilai}>{nilai}</option>)}
