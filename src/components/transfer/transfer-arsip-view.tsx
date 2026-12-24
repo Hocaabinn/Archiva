@@ -1241,7 +1241,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#2A93D7] transition-all cursor-pointer"
               >
                 <Plus className="h-4 w-4 shrink-0" />
-                Proses Transfer
+                Ajukan Transfer
               </button>
             )}
           </div>
@@ -1331,7 +1331,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 </p>
                 <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
                   {canCreateTransfer
-                    ? 'Klik tombol "Proses Transfer" di kanan atas untuk memilih dokumen Hardcopy aktif dan membuat Berita Acara baru.'
+                    ? 'Klik tombol "Ajukan Transfer" di kanan atas untuk memilih dokumen Hardcopy aktif dan membuat Berita Acara baru.'
                     : 'Belum ada Berita Acara transfer dokumen yang sesuai dengan filter ini.'}
                 </p>
               </div>
@@ -1354,6 +1354,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           <Filter className={`h-3.5 w-3.5 ${baSortOrder === 'terlama' ? 'text-[#1E86C8] fill-[#1E86C8]/20' : 'text-[#94A3B8]'}`} />
                         </button>
                       </th>
+                      <th className="py-3 px-4 whitespace-nowrap">Waktu</th>
                       <th className="py-3 px-4 whitespace-nowrap">
                         <button
                           type="button"
@@ -1402,8 +1403,11 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             </p>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 text-[#4B5163] whitespace-nowrap">
-                          {formatTglWaktu(batch.tanggal_pengajuan)}
+                        <td className="py-3.5 px-4 text-[#4B5163] whitespace-nowrap font-mono text-xs">
+                          {formatTglWaktu(batch.tanggal_pengajuan).split(',')[0] || '-'}
+                        </td>
+                        <td className="py-3.5 px-4 text-[#6B7185] whitespace-nowrap font-mono text-xs">
+                          {(formatTglWaktu(batch.tanggal_pengajuan).split(',')[1] || '').trim().replace('.', ':') || '-'}
                         </td>
                         <td className="py-3.5 px-4">
                           <p className="font-semibold text-[#1F2333]">{batch.penyerah.nama_lengkap}</p>
