@@ -241,6 +241,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const [terimaSearch, setTerimaSearch] = useState('')
   const [urutanBeritaAcara, setUrutanBeritaAcara] = useState<'terbaru' | 'terlama'>('terbaru')
   const [terimaKategoriFilter, setTerimaKategoriFilter] = useState('semua')
+  const [terimaUrutanTanggal, setTerimaUrutanTanggal] = useState<'terbaru' | 'terlama'>('terbaru')
+  const [terimaUrutanLembar, setTerimaUrutanLembar] = useState<'terbanyak' | 'tersedikit' | 'semua'>('semua')
   const [terimaScanFilter, setTerimaScanFilter] = useState<'semua' | 'belum_scan' | 'ter_scan' | 'selesai'>('semua')
   const [isCameraActive, setIsCameraActive] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
@@ -645,7 +647,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
   const receiveTableRows = useMemo(() => {
     const q = terimaSearch.trim().toLowerCase()
-    return pendingReceiveBatches.flatMap((batch) =>
+    const rows = pendingReceiveBatches.flatMap((batch) =>
       batch.items
         .filter((item) => {
           const isScanned = Boolean(verifiedScans[item.dokumen.kode_arsip.toUpperCase()])
@@ -664,7 +666,17 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         })
         .map((item) => ({ batch, item }))
     )
-  }, [pendingReceiveBatches, terimaKategoriFilter, terimaScanFilter, terimaSearch, verifiedScans])
+    rows.sort((a, b) => {
+      if (terimaUrutanLembar !== 'semua') {
+        const diff = (a.item.dokumen.jumlah_halaman || 0) - (b.item.dokumen.jumlah_halaman || 0)
+        if (diff) return terimaUrutanLembar === 'terbanyak' ? -diff : diff
+      }
+      const tanggalA = a.batch.tanggal_pengajuan || ''
+      const tanggalB = b.batch.tanggal_pengajuan || ''
+      return terimaUrutanTanggal === 'terbaru' ? tanggalB.localeCompare(tanggalA) : tanggalA.localeCompare(tanggalB)
+    })
+    return rows
+  }, [pendingReceiveBatches, terimaKategoriFilter, terimaScanFilter, terimaSearch, terimaUrutanTanggal, terimaUrutanLembar, verifiedScans])
 
   const receiveKategoriList = useMemo(
     () => Array.from(new Set(pendingReceiveBatches.flatMap((batch) => batch.items.map((item) => item.dokumen.kategori_nama).filter(Boolean)))).sort(),
@@ -1778,13 +1790,13 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   <thead className="border-b border-[#ECEEF5] bg-[#FCFDFF] font-bold text-[#64748B] [&_th]:font-bold">
                     <tr>
                       <th className="whitespace-nowrap px-3 py-2.5 text-center">No.</th>
-                      <th className="whitespace-nowrap px-4 py-2.5">Tahun</th>
+                      <th className="whitespace-nowrap px-4 py-2.5"><FilterKolom label="Tahun" aktif={terimaUrutanTanggal === 'terlama'}><label className="block font-semibold" htmlFor="terima-urutan-tanggal">Urutkan dokumen</label><select id="terima-urutan-tanggal" value={terimaUrutanTanggal} onChange={(e) => setTerimaUrutanTanggal(e.target.value as 'terbaru' | 'terlama')} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="terbaru">Terbaru</option><option value="terlama">Terlama</option></select></FilterKolom></th>
                       <th className="whitespace-nowrap px-4 py-2.5">Kode Perusahaan</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Nomor Payment</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Doc Voucher</th>
                       <th className="px-4 py-2.5">Dokumen</th>
-                      <th className="whitespace-nowrap px-4 py-2.5">Kategori</th>
-                      <th className="whitespace-nowrap px-4 py-2.5">Lembar</th>
+                      <th className="whitespace-nowrap px-4 py-2.5"><FilterKolom label="Kategori" aktif={terimaKategoriFilter !== 'semua'}><label className="block font-semibold" htmlFor="terima-filter-kategori">Pilih kategori</label><select id="terima-filter-kategori" value={terimaKategoriFilter} onChange={(e) => setTerimaKategoriFilter(e.target.value)} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="semua">Semua kategori</option>{receiveKategoriList.map((kat) => <option key={kat} value={kat}>{kat}</option>)}</select></FilterKolom></th>
+                      <th className="whitespace-nowrap px-4 py-2.5"><FilterKolom label="Lembar" aktif={terimaUrutanLembar !== 'semua'}><label className="block font-semibold" htmlFor="terima-urutan-lembar">Urutkan jumlah lembar</label><select id="terima-urutan-lembar" value={terimaUrutanLembar} onChange={(e) => setTerimaUrutanLembar(e.target.value as 'terbanyak' | 'tersedikit' | 'semua')} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="semua">Default</option><option value="terbanyak">Terbanyak</option><option value="tersedikit">Tersedikit</option></select></FilterKolom></th>
                       <th className="px-4 py-2.5">Lokasi Asal</th>
                       <th className="whitespace-nowrap px-4 py-2.5 text-center">Status Scan</th>
                       <th className="whitespace-nowrap px-4 py-2.5">Aksi</th>
