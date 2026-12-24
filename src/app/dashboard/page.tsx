@@ -960,6 +960,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   const [verifikasiModal, setVerifikasiModal] = useState<any | null>(null)
   const [verifikasiScannedCode, setVerifikasiScannedCode] = useState<string>('')
   const [verifikasiAlasanTolak, setVerifikasiAlasanTolak] = useState<string>('')
+  const [modeTolakTransfer, setModeTolakTransfer] = useState(false)
   const [isVerifikasiSubmitting, setIsVerifikasiSubmitting] = useState<boolean>(false)
   const [pengembalianModal, setPengembalianModal] = useState<any | null>(null)
   const [isPengembalianSubmitting, setIsPengembalianSubmitting] = useState<boolean>(false)
@@ -4747,6 +4748,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                                 setVerifikasiModal(st)
                                 setVerifikasiScannedCode(st.dokumen?.kode_arsip || '')
                                 setVerifikasiAlasanTolak('')
+                                setModeTolakTransfer(false)
                               }}
                               className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0369A1] transition-all"
                             >
@@ -5715,7 +5717,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </div>
               <button
                 type="button"
-                onClick={() => setVerifikasiModal(null)}
+                onClick={() => { setVerifikasiModal(null); setModeTolakTransfer(false); setVerifikasiAlasanTolak('') }}
                 className="text-[#8A90A2] hover:text-[#1F2333] p-1.5 rounded-lg hover:bg-[#F7F8FC]"
               >
                 <X className="h-5 w-5" />
@@ -5795,7 +5797,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               </p>
             </div>
 
-            {/* Input Alasan jika ingin menolak */}
+            {modeTolakTransfer && (
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#64748B]">
                 Alasan Penolakan (Hanya diisi jika berkas ditolak):
@@ -5809,22 +5811,29 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
               />
             </div>
 
+            )}
             {/* Tombol Aksi */}
             <div className="flex items-center justify-between pt-3 border-t border-[#ECEEF5]">
               <button
                 type="button"
-                onClick={() => handleVerifikasiTransfer('tolak')}
+                onClick={() => {
+                  if (!modeTolakTransfer) {
+                    setModeTolakTransfer(true)
+                    return
+                  }
+                  handleVerifikasiTransfer('tolak')
+                }}
                 disabled={isVerifikasiSubmitting}
                 className="rounded-xl border border-[#FAD2CF] bg-[#FFF5F5] px-4 py-2 text-xs font-bold text-[#DC2626] hover:bg-[#FDECEC] transition-colors disabled:opacity-50"
               >
                 {isVerifikasiSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin inline mr-1" /> : null}
-                <span>Tolak Transfer</span>
+                <span>{modeTolakTransfer ? 'Konfirmasi Penolakan' : 'Tolak Transfer'}</span>
               </button>
 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setVerifikasiModal(null)}
+                  onClick={() => { setVerifikasiModal(null); setModeTolakTransfer(false); setVerifikasiAlasanTolak('') }}
                   className="rounded-xl border border-[#D5D9E2] px-4 py-2 text-xs font-semibold text-[#4B5163] hover:bg-[#F7F8FC]"
                 >
                   Batal
