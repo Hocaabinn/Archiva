@@ -82,6 +82,12 @@ interface LogItem {
   user?: { nama_lengkap?: string; email?: string }
 }
 
+interface FotoBuktiTransfer {
+  id: string
+  fotoUrl: string
+  createdAt: string
+}
+
 export interface DokumenBoksInfo {
   id: string
   boks_id: string
@@ -133,6 +139,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff')
   const [doc, setDoc] = useState<DetailDokumen | null>(null)
   const [lampiranList, setLampiranList] = useState<Lampiran[]>([])
+  const [fotoBuktiTransfer, setFotoBuktiTransfer] = useState<FotoBuktiTransfer[]>([])
   const [dokumenBoksList, setDokumenBoksList] = useState<DokumenBoksInfo[]>([])
   const [logList, setLogList] = useState<LogItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -411,6 +418,16 @@ export default function DetailDokumenPage({ params }: PageProps) {
       }
 
       setDoc(formatted)
+
+      // Foto dari tombol Ambil Foto saat penerimaan disimpan pada serah terima,
+      // terpisah dari lampiran bukti fisik yang diunggah dari halaman ini.
+      const fotoRes = await fetch(`/api/dokumen/${encodeURIComponent(id)}/bukti-transfer`)
+      if (fotoRes.ok) {
+        const fotoJson = await fotoRes.json().catch(() => ({}))
+        setFotoBuktiTransfer(Array.isArray(fotoJson.foto) ? fotoJson.foto : [])
+      } else {
+        setFotoBuktiTransfer([])
+      }
 
       // Inisialisasi form edit ajukan ulang
       setEditJudul(formatted.judul)
@@ -1156,14 +1173,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
               const buktiFisikList = lampiranList.filter((l) => l.nama_file?.startsWith('Bukti_Berkas_Fisik_'))
               const buktiFisikLamp = buktiFisikList[0] || null
               const lampiranLain = lampiranList.filter((l) => !l.nama_file?.startsWith('Bukti_Berkas_Fisik_'))
-              const sisaSlotFoto = Math.max(0, 3 - buktiFisikList.length)
+              const jumlahSemuaFoto = buktiFisikList.length + fotoBuktiTransfer.length
               return (
             <div className={cardClass}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEEF5] px-5 py-4">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-semibold text-[#1F2333]">Bukti Ada Berkas Fisik</h2>
                   <span className="rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold text-[#475569]">
-                    {buktiFisikList.length}/3 Foto
+                    {jumlahSemuaFoto}/3 Foto
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1187,6 +1204,19 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 </div>
               </div>
               <div className="space-y-3 p-5">
+                {fotoBuktiTransfer.map((foto) => (
+                  <div key={`transfer-${foto.id}`} className="flex flex-col gap-3 rounded-xl border border-[#DCE3EE] bg-[#F8FBFE] p-3 sm:flex-row sm:items-center">
+                    <div className="flex h-36 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#DCE3EE] bg-white sm:w-48">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={foto.fotoUrl} alt="Foto bukti berkas saat penerimaan dokumen" className="h-full w-full object-contain" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#1F2333]">Foto saat penerimaan dokumen</p>
+                      <p className="mt-1 text-xs text-[#8A90A2]">Diambil melalui proses Terima Dokumen</p>
+                      <p className="mt-1 text-xs text-[#8A90A2]">{formatTanggal(foto.createdAt, 'long')}</p>
+                    </div>
+                  </div>
+                ))}
                 {!buktiFisikLamp ? (
                   <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
                     <input
@@ -1240,7 +1270,9 @@ export default function DetailDokumenPage({ params }: PageProps) {
                       </div>
                     ) : (
                       <>
-                        <p className="text-sm font-medium text-[#64748B]">Berkas fisik belum ada</p>
+                        <p className="text-sm font-medium text-[#64748B]">
+                          {fotoBuktiTransfer.length > 0 ? 'Tambahkan foto bukti berkas fisik' : 'Berkas fisik belum ada'}
+                        </p>
                         <p className="mt-1 text-xs text-[#94A3B8]">
                           Foto berkas fisik yang sudah ditempatkan di Rak &amp; Boks yang sesuai untuk diajukan ke Atasan.
                         </p>
