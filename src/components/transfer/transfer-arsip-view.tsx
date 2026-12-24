@@ -1616,7 +1616,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       1
                     </span>
                     <p className="leading-relaxed">
-                      Menggunakan kamera QR atau alat pemindai USB untuk memindai stiker fisik agar dokumen dapat diverifikasi.
+                      Menggunakan kamera untuk memindai QR pada stiker dokumen agar dokumen dapat diverifikasi.
                     </p>
                   </div>
                   <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
@@ -1647,10 +1647,10 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     </div>
                     <div className="space-y-0.5">
                       <p className="font-semibold text-[#1F2333]">
-                        Verifikasi Berlaku Hanya via Scan QR Fisik
+                        Verifikasi Hanya melalui Pemindaian QR
                       </p>
                       <p className="text-[11px] text-[#64748B]">
-                        Pindai stiker QR pada berkas fisik menggunakan <strong>Kamera QR</strong> atau <strong>Alat Scanner USB</strong>. Ketik manual &amp; tempel kode dinonaktifkan.
+                        Menggunakan <strong>Kamera QR</strong> untuk memindai stiker pada berkas. Kode tidak dapat diketik atau ditempel secara manual.
                       </p>
                     </div>
                   </div>
@@ -2764,8 +2764,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             <p>
                               {canOperateTerima ? (
                                 <>
-                                  Pindai stiker QR fisik menggunakan <strong>Kamera QR</strong> atau{' '}
-                                  <strong>Alat Scanner USB</strong> di halaman Terima Dokumen untuk membuka form verifikasi fisik berkas ini.
+                                  Menggunakan <strong>Kamera QR</strong> di halaman Terima Dokumen untuk memindai stiker dan membuka formulir verifikasi berkas ini.
                                 </>
                               ) : (
                                 'Berkas ini belum dipindai dan diverifikasi oleh PIC Arsip Inaktif.'
