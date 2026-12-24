@@ -2307,24 +2307,43 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5">
           <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden">
             <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#ECEEF5] bg-[#F8FBFE]">
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-sm font-bold text-[#1E86C8] bg-[#EEF7FD] px-2.5 py-0.5 rounded border border-[#BCE1F9]">
                     {viewedBatch.nomor_ba}
                   </span>
                   {renderBatchStatusBadge(viewedBatch)}
                 </div>
-                <p className="text-xs text-[#6B7185]">
-                  Penyerah: <strong className="text-[#1F2333]">{viewedBatch.penyerah.nama_lengkap}</strong> &bull; Diajukan: {formatTglWaktu(viewedBatch.tanggal_pengajuan)} &bull; {viewedBatch.items.length} berkas ({viewedBatch.total_lembar} lembar)
-                </p>
-                {viewedBatch.disetujui_atasan_oleh && (
-                  <p className="text-xs text-[#137333] font-medium">
-                    Disetujui Atasan: {viewedBatch.disetujui_atasan_oleh}
-                  </p>
-                )}
-                {viewedBatch.catatan && (
-                  <p className="text-xs text-[#4B5163] italic">Catatan: {viewedBatch.catatan}</p>
-                )}
+                <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Penyerah</p>
+                    <p className="mt-0.5 font-semibold text-[#1F2333]">{viewedBatch.penyerah.nama_lengkap}</p>
+                  </div>
+                  <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Waktu pengajuan</p>
+                    <p className="mt-0.5 text-[#4B5163]">{formatTglWaktu(viewedBatch.tanggal_pengajuan)} WIB</p>
+                  </div>
+                  <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Jumlah dokumen</p>
+                    <p className="mt-0.5 text-[#4B5163]">{viewedBatch.items.length} berkas</p>
+                  </div>
+                  <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Jumlah lembar</p>
+                    <p className="mt-0.5 text-[#4B5163]">{viewedBatch.total_lembar} lembar</p>
+                  </div>
+                  {viewedBatch.disetujui_atasan_oleh && (
+                    <div className="rounded-lg border border-[#CEEAD6] bg-[#F0F9F2] px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[#137333]">Disetujui oleh</p>
+                      <p className="mt-0.5 font-semibold text-[#137333]">{viewedBatch.disetujui_atasan_oleh}</p>
+                    </div>
+                  )}
+                  {viewedBatch.catatan && (
+                    <div className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 sm:col-span-2 xl:col-span-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8A90A2]">Catatan</p>
+                      <p className="mt-0.5 text-[#4B5163]">{viewedBatch.catatan}</p>
+                    </div>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
@@ -2344,7 +2363,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     <th className="py-2.5 px-3 whitespace-nowrap">Nomor Payment</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">Doc Voucher</th>
                     <th className="py-2.5 px-4 whitespace-nowrap">Nama Dokumen</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">Kategori &amp; Lembar</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Kategori</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Jumlah Lembar</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">Lokasi Asal</th>
                     <th className="py-2.5 px-4 text-right whitespace-nowrap">Status Berkas</th>
                   </tr>
@@ -2368,10 +2388,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
                           {item.dokumen.kategori_nama}
                         </span>
-                        <p className="text-[11px] text-[#8A90A2] mt-0.5">
-                          {item.dokumen.jumlah_halaman} lembar
-                        </p>
                       </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
                       <td className="py-3 px-3 text-[#6B7185]">{item.dari_lokasi}</td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         {item.tahap === 'menunggu_atasan' && (
