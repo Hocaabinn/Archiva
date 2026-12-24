@@ -40,13 +40,13 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
   useEffect(() => {
     setGagal(false)
     const v = videoRef.current
-    if (v && v.readyState >= 1) {
+    if (v && v.readyState >= 2) {
       setSiap(true)
       v.play().catch(() => {})
     } else {
       setSiap(false)
     }
-  }, [role])
+  }, [role, fotoUrl, imgGagal])
 
   const showCustomFoto = Boolean(fotoUrl) && !imgGagal
 
@@ -67,10 +67,22 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
             {initials && initials !== '?' ? initials : <User className="h-1/2 w-1/2" aria-hidden />}
           </span>
         )}
+        {!showCustomFoto && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/pic/profile/${role}.jpg`}
+            alt="Foto profil bawaan"
+            loading="eager"
+            fetchPriority="high"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
         {showCustomFoto ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={fotoUrl!}
+            loading="eager"
+            fetchPriority="high"
             alt="Foto profil"
             onError={() => setImgGagal(true)}
             className="absolute inset-0 z-10 h-full w-full object-cover"
@@ -86,7 +98,6 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
             playsInline
             preload="auto"
             aria-hidden
-            onLoadedMetadata={() => setSiap(true)}
             onLoadedData={() => setSiap(true)}
             onCanPlay={() => setSiap(true)}
             onPlaying={() => setSiap(true)}
