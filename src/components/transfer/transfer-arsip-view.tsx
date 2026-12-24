@@ -218,6 +218,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
 
   // Modal Proses Transfer (Keranjang Pilih Dokumen Hardcopy)
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false)
+  const [urutanTransfer, setUrutanTransfer] = useState<{ kolom: KolomTransfer; arah: 'asc' | 'desc' } | null>(null)
   const [filterKolomTransfer, setFilterKolomTransfer] = useState<Partial<Record<KolomTransfer, string>>>({})
   const [docSearch, setDocSearch] = useState('')
   const [docTab, setDocTab] = useState<'semua' | 'retensi'>('semua')
@@ -665,8 +666,28 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
           d.kategori_nama.toLowerCase().includes(q)
       )
     }
+    if (urutanTransfer) {
+      const { kolom, arah } = urutanTransfer
+      result.sort((a, b) => {
+        let selisih = 0
+        if (kolom === 'Dokumen' || kolom === 'Tanggal') {
+          const waktuA = Date.parse(a.tanggal_dokumen || '')
+          const waktuB = Date.parse(b.tanggal_dokumen || '')
+          if (!Number.isFinite(waktuA)) return Number.isFinite(waktuB) ? 1 : 0
+          if (!Number.isFinite(waktuB)) return -1
+          selisih = waktuA - waktuB
+        } else if (kolom === 'Lembar') {
+          selisih = a.jumlah_halaman - b.jumlah_halaman
+        } else if (kolom === 'Retensi') {
+          selisih = a.sisa_hari - b.sisa_hari
+        } else {
+          selisih = nilaiKolomTransfer(a, kolom).localeCompare(nilaiKolomTransfer(b, kolom), 'id')
+        }
+        return arah === 'asc' ? selisih : -selisih
+      })
+    }
     return result
-  }, [hardcopyDocs, docTab, docSearch, filterKolomTransfer])
+  }, [hardcopyDocs, docTab, docSearch, filterKolomTransfer, urutanTransfer])
 
   const selectableHardcopyDocs = useMemo(
     () => filteredHardcopyDocs.filter((d) => !d.isPendingTransfer),
@@ -1242,7 +1263,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   setCatatanTransfer('')
                   setDocSearch('')
                   setDocTab('semua')
-                  setDocKategoriFilter('semua')
+                  setFilterKolomTransfer({})
+                  setUrutanTransfer(null)
                 }}
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#3BA4E8] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#2A93D7] transition-all cursor-pointer"
               >
@@ -2109,8 +2131,19 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
                       {kolomTransfer.map((kolom) => (
                         <th key={kolom} className="py-2.5 px-4 whitespace-nowrap">
-                          <FilterKolom label={kolom} aktif={Boolean(filterKolomTransfer[kolom])}>
+                          <FilterKolom label={kolom} aktif={Boolean(filterKolomTransfer[kolom]) || urutanTransfer?.kolom === kolom}>
                             <select
+                              aria-label={`Urutkan ${kolom}`}
+                              value={urutanTransfer?.kolom === kolom ? urutanTransfer.arah : ''}
+                              onChange={(event) => setUrutanTransfer(event.target.value ? { kolom, arah: event.target.value as 'asc' | 'desc' } : null)}
+                              className="w-full rounded border border-[#D5D9E2] bg-white p-2 text-sm normal-case tracking-normal"
+                            >
+                              <option value="">Urutan awal</option>
+                              <option value="asc">{kolom === 'Dokumen' || kolom === 'Tanggal' ? 'Terlama' : kolom === 'Lembar' ? 'Tersedikit' : kolom === 'Retensi' ? 'Sisa hari paling sedikit' : 'A–Z'}</option>
+                              <option value="desc">{kolom === 'Dokumen' || kolom === 'Tanggal' ? 'Terbaru' : kolom === 'Lembar' ? 'Terbanyak' : kolom === 'Retensi' ? 'Sisa hari paling banyak' : 'Z–A'}</option>
+                            </select>
+                            {(kolom === 'Dokumen' || kolom === 'Tanggal') && <p className="normal-case tracking-normal text-[#6B7185]">Berdasarkan tanggal dokumen.</p>}
+                            {(kolom === 'Kategori' || kolom === 'Status') && <select
                               aria-label={`Filter ${kolom}`}
                               value={filterKolomTransfer[kolom] || ''}
                               onChange={(event) => setFilterKolomTransfer((prev) => ({ ...prev, [kolom]: event.target.value }))}
@@ -2120,7 +2153,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                               {Array.from(new Set(hardcopyDocs.map((doc) => nilaiKolomTransfer(doc, kolom)))).sort((a, b) => a.localeCompare(b, 'id', { numeric: true })).map((nilai) => (
                                 <option key={nilai} value={nilai}>{nilai}</option>
                               ))}
-                            </select>
+                            </select>}
                           </FilterKolom>
                         </th>
                       ))}
