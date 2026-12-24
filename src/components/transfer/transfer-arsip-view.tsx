@@ -1396,6 +1396,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         </button>
                       </th>
                       <th className="py-3 px-4 text-center whitespace-nowrap">Jumlah Dokumen</th>
+                      <th className="py-3 px-4 text-center whitespace-nowrap">Jumlah Lembar</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Disetujui Oleh</th>
                       <th className="py-3 px-4 whitespace-nowrap">
                         <button
                           type="button"
@@ -1425,11 +1427,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           >
                             {batch.nomor_ba}
                           </button>
-                          {batch.disetujui_atasan_oleh && (
-                            <p className="text-[11px] text-[#137333] mt-0.5">
-                              Disetujui: {batch.disetujui_atasan_oleh}
-                            </p>
-                          )}
+
                         </td>
                         <td className="py-3.5 px-4 text-[#4B5163] whitespace-nowrap font-mono text-xs">
                           {formatTglWaktu(batch.tanggal_pengajuan).split(',')[0] || '-'}
@@ -1448,8 +1446,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                           <span className="inline-flex items-center rounded-md bg-[#EEF0F4] px-2.5 py-1 font-semibold text-[#1F2333]">
                             {batch.items.length} berkas
                           </span>
-                          <p className="text-[11px] text-[#8A90A2] mt-0.5">{batch.total_lembar} lembar</p>
                         </td>
+                        <td className="py-3.5 px-4 text-center whitespace-nowrap">{batch.total_lembar} lembar</td>
+                        <td className="py-3.5 px-4 text-[#137333] whitespace-nowrap">{batch.disetujui_atasan_oleh || '-'}</td>
                         <td className="py-3.5 px-4">{renderBatchStatusBadge(batch)}</td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
