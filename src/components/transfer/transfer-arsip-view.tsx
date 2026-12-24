@@ -2249,7 +2249,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       {/* ===================================================================== */}
       {viewedBatch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5">
-          <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden">
+          <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-[#ECEEF5] overflow-hidden">
             <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#ECEEF5] bg-[#F8FBFE]">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2296,15 +2296,15 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 <tbody className="divide-y divide-[#ECEEF5]">
                   {viewedBatch.items.map((item, idx) => {
                     const bagianKode = (item.dokumen.kode_arsip || '').split('_')
-                    const kodePerusahaan = bagianKode[1] || '-'
+                    const kodePerusahaan = bagianKode[1] || '2000'
                     const nomorPayment = bagianKode[2] || '-'
                     const docVoucher = bagianKode[3] || item.dokumen.nomor_dokumen || '-'
                     return (
                     <tr key={item.id} className="hover:bg-[#F9FBFE]">
-                      <td className="py-3 px-3 text-center text-[#8A90A2] font-mono">{idx + 1}</td>
-                      <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{kodePerusahaan}</td>
+                      <td className="py-3 px-3 text-center text-[#8A90A2]">{idx + 1}</td>
+                      <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{kodePerusahaan}</td>
                       <td className="py-3 px-3 font-mono font-semibold text-[#1E86C8] whitespace-nowrap">{nomorPayment}</td>
-                      <td className="py-3 px-3 font-mono text-[#1F2333] whitespace-nowrap">{docVoucher}</td>
+                      <td className="py-3 px-3 font-mono text-[#4B5163] whitespace-nowrap">{docVoucher}</td>
                       <td className="py-3 px-4">
                         <p className="font-semibold text-[#1F2333]">{item.dokumen.judul}</p>
                       </td>
