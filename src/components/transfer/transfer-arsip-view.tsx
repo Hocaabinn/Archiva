@@ -1851,7 +1851,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 <table className="w-full min-w-[720px] text-left text-xs">
                   <thead className="bg-[#F8FAFC] text-[#64748B]"><tr>
                     <th className="px-4 py-3">No.</th><th className="px-4 py-3">Nomor Berita Acara</th><th className="px-4 py-3">Penyerah</th>
-                    <th className="px-4 py-3"><div className="flex items-center gap-2"><span>Tanggal</span><FilterKolom label="Urutkan tanggal" aktif={urutanBeritaAcara === 'terlama'}><label className="block font-semibold" htmlFor="urutan-ba-terima">Urutan tanggal</label><select id="urutan-ba-terima" value={urutanBeritaAcara} onChange={(e) => setUrutanBeritaAcara(e.target.value as 'terbaru' | 'terlama')} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="terbaru">Terbaru</option><option value="terlama">Terlama</option></select></FilterKolom></div></th>
+                    <th className="px-4 py-3"><FilterKolom label="Tanggal" aktif={urutanBeritaAcara === 'terlama'}><label className="block font-semibold" htmlFor="urutan-ba-terima">Urutan tanggal</label><select id="urutan-ba-terima" value={urutanBeritaAcara} onChange={(e) => setUrutanBeritaAcara(e.target.value as 'terbaru' | 'terlama')} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="terbaru">Terbaru</option><option value="terlama">Terlama</option></select></FilterKolom></th>
                     <th className="px-4 py-3">Penerimaan</th><th className="px-4 py-3">Aksi</th>
                   </tr></thead>
                   <tbody className="divide-y divide-[#ECEEF5]">
@@ -1863,8 +1863,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <td className="px-4 py-3 text-[#64748B]">{formatTglSlash(batch.tanggal_pengajuan)}</td>
                         <td className="px-4 py-3 text-[#334155]">{batch.diterima_count}/{batch.items.length} diterima</td>
                         <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => setViewBatchNo(batch.nomor_ba)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3 py-2 font-semibold text-[#334155] hover:bg-[#EEF7FD]"><Eye className="h-4 w-4 text-[#1E86C8]" /> Lihat</button>
-                          {batch.bukti_pdf_path ? <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}&download=1`} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0784C9] px-3 py-2 font-semibold text-white hover:bg-[#036DA8]"><Download className="h-4 w-4" /> Unduh PDF</a> : <span className="inline-flex items-center rounded-lg bg-[#F1F5F9] px-3 py-2 text-[#94A3B8]">PDF belum tersedia</span>}
+                          <button type="button" onClick={() => setViewBatchNo(batch.nomor_ba)} className="inline-flex items-center gap-1 rounded-md border border-[#CBD7E3] bg-white px-2 py-1 text-[11px] font-semibold text-[#334155] hover:bg-[#EEF7FD]"><Eye className="h-3.5 w-3.5 text-[#1E86C8]" /> Lihat</button>
+                          {batch.bukti_pdf_path ? <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}&download=1`} className="inline-flex items-center gap-1 rounded-md bg-[#0784C9] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#036DA8]"><Download className="h-3.5 w-3.5" /> Unduh PDF</a> : <span className="inline-flex items-center rounded-lg bg-[#F1F5F9] px-3 py-2 text-[#94A3B8]">PDF belum tersedia</span>}
                         </div></td>
                       </tr>
                     ))}
