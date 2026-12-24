@@ -40,8 +40,9 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
   useEffect(() => {
     setGagal(false)
     const v = videoRef.current
-    if (v && v.readyState >= 2) {
+    if (v && v.readyState >= 1) {
       setSiap(true)
+      v.play().catch(() => {})
     } else {
       setSiap(false)
     }
@@ -58,13 +59,21 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
       {/* cahaya lembut berdenyut di belakang */}
       <span className="role-avatar-glow absolute -inset-1 rounded-full" aria-hidden />
       <div className="relative h-full w-full overflow-hidden rounded-full bg-white ring-2 ring-[var(--ring)] ring-offset-2 ring-offset-white shadow-sm transition-transform duration-300 ease-out group-hover:scale-110">
+        {!showCustomFoto && (!siap || gagal) && (
+          <span
+            className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-white"
+            style={{ background: warna }}
+          >
+            {initials && initials !== '?' ? initials : <User className="h-1/2 w-1/2" aria-hidden />}
+          </span>
+        )}
         {showCustomFoto ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={fotoUrl!}
             alt="Foto profil"
             onError={() => setImgGagal(true)}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 z-10 h-full w-full object-cover"
           />
         ) : !gagal && (
           <video
@@ -77,19 +86,13 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
             playsInline
             preload="auto"
             aria-hidden
+            onLoadedMetadata={() => setSiap(true)}
             onLoadedData={() => setSiap(true)}
             onCanPlay={() => setSiap(true)}
+            onPlaying={() => setSiap(true)}
             onError={() => setGagal(true)}
-            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${siap ? 'opacity-100' : 'opacity-0'}`}
+            className={`absolute inset-0 z-10 h-full w-full object-cover transition-opacity duration-300 ${siap ? 'opacity-100' : 'opacity-0'}`}
           />
-        )}
-        {!showCustomFoto && (!siap || gagal) && (
-          <span
-            className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-white"
-            style={{ background: warna }}
-          >
-            {initials && initials !== '?' ? initials : <User className="h-1/2 w-1/2" aria-hidden />}
-          </span>
         )}
       </div>
       {/* titik status daring */}
