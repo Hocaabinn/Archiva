@@ -1814,15 +1814,26 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                     </div>
 
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
+                      <table className="min-w-[1670px] w-full table-fixed text-left text-xs">
+                        <colgroup>
+                          <col className="w-12" />
+                          <col className="w-[150px]" />
+                          <col className="w-[150px]" />
+                          <col className="w-[260px]" />
+                          <col className="w-[140px]" />
+                          <col className="w-[100px]" />
+                          <col className="w-[320px]" />
+                          <col className="w-[210px]" />
+                          <col className="w-[300px]" />
+                        </colgroup>
                         <thead className="bg-[#FCFDFF] border-b border-[#ECEEF5] text-[#64748B] font-semibold">
                           <tr>
-                            <th className="py-2.5 px-3 text-center w-12">NO</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap">No.</th>
                             <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
-                      <th className="py-2.5 px-4">Dokumen</th>
+                            <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
+                            <th className="py-2.5 px-4">Dokumen</th>
                             <th className="py-2.5 px-4 whitespace-nowrap">Kategori</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Lembar</th>
+                            <th className="py-2.5 px-4 whitespace-nowrap">Lembar</th>
                             <th className="py-2.5 px-4">Lokasi Asal</th>
                             <th className="py-2.5 px-4 text-center whitespace-nowrap">Status Scan</th>
                             <th className="py-2.5 px-4 text-left whitespace-nowrap">Aksi</th>
@@ -1831,7 +1842,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <tbody className="divide-y divide-[#F1F2F7]">
                           {filteredBatchItems.length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="py-8 text-center text-xs text-[#64748B]">
+                              <td colSpan={9} className="py-8 text-center text-xs text-[#64748B]">
                                 Tidak ada berkas yang sesuai dengan filter saat ini.
                               </td>
                             </tr>
@@ -1839,6 +1850,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             filteredBatchItems.map((item, idx) => {
                               const scanRecord = verifiedScans[item.dokumen.kode_arsip.toUpperCase()]
                               const isScanned = Boolean(scanRecord)
+                              const bagianKode = item.dokumen.kode_arsip.split('_')
+                              const nomorPayment = bagianKode[2] || item.dokumen.nomor_ppl || '-'
+                              const docVoucher = bagianKode[3] || item.dokumen.nomor_dokumen || '-'
                               return (
                                 <tr
                                   key={item.id}
@@ -1854,21 +1868,19 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                                   <td className="py-3 px-3 text-center font-mono text-[#64748B] font-semibold">
                                     {idx + 1}
                                   </td>
+                                  <td className="py-3 px-4 whitespace-nowrap font-mono text-[#1E86C8]">{nomorPayment}</td>
+                                  <td className="py-3 px-4 whitespace-nowrap font-mono text-[#4B5163]">{docVoucher}</td>
                                   <td className="py-3 px-4">
-                                    <KodeArsip kode={item.dokumen.kode_arsip} className="text-xs" />
-                                    <p className="font-semibold text-[#1F2333] mt-0.5 line-clamp-1">
-                                      {item.dokumen.judul}
-                                    </p>
+                                    <p className="font-semibold text-[#1F2333] line-clamp-2">{item.dokumen.judul}</p>
+                                    <p className="mt-0.5 text-[10px] text-[#8A90A2]">{bagianKode[0]} • {bagianKode[1]}</p>
                                   </td>
-                                  <td className="py-3 px-4 whitespace-nowrap">
+                                  <td className="py-3 px-4">
                                     <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
                                       {item.dokumen.kategori_nama}
                                     </span>
-                                    <span className="ml-2 text-[#6B7185]">
-                                      {item.dokumen.jumlah_halaman} lbr
-                                    </span>
                                   </td>
-                                  <td className="py-3 px-4 text-[#6B7185]">{item.dari_lokasi}</td>
+                                  <td className="py-3 px-4 whitespace-nowrap text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
+                                  <td className="py-3 px-4 text-[#6B7185] break-words">{item.dari_lokasi}</td>
                                   <td className="py-3 px-4 text-center whitespace-nowrap">
                                     {item.tahap === 'diterima' ? (
                                       <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
