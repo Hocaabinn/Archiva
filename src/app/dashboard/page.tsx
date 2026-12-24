@@ -4686,12 +4686,16 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <p className="text-xs text-[#6B7185]">Semua berkas yang dialihkan dari unit pengolah telah diverifikasi masuk ke Record Center.</p>
                 </div>
               ) : (
-                <table className="w-full text-left text-xs min-w-[700px]">
+                <table className="w-full text-left text-xs min-w-[1100px]">
                   <thead>
                     <tr className="border-b border-[#ECEEF5] bg-[#F7F8FC] text-[#4B5163]">
                       <th className="py-2.5 px-3 font-semibold w-12 text-center">No</th>
                       <th className="py-2.5 px-3 font-semibold">Nomor BAST</th>
                       <th className="py-2.5 px-3 font-semibold">Unit Asal</th>
+                      <th className="py-2.5 px-3 font-semibold">Nama Dokumen</th>
+                      <th className="py-2.5 px-3 font-semibold">Tahun</th>
+                      <th className="py-2.5 px-3 font-semibold">No. Payment</th>
+                      <th className="py-2.5 px-3 font-semibold">Doc Voucher</th>
                       <th className="py-2.5 px-3 font-semibold">PIC Pengirim</th>
                       <th className="py-2.5 px-3 font-semibold">Tanggal Serah</th>
                       <th className="py-2.5 px-3 font-semibold text-center">Jumlah Berkas</th>
@@ -4715,12 +4719,16 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                           </td>
                           <td className="py-3 px-3 font-medium text-[#1F2333]">
                             <div>{unitAsal}</div>
-                            {st.dokumen?.kode_arsip && (
-                              <div className="font-mono text-[11px] text-[#64748B] mt-0.5">
-                                {st.dokumen.kode_arsip}
-                              </div>
-                            )}
+
                           </td>
+                          <td className="py-3 px-3 font-semibold text-[#1F2333]">
+                            {st.dokumen?.id ? (
+                              <Link href={`/dokumen/${st.dokumen.id}`} className="hover:text-[#0284C7] hover:underline">{st.dokumen.judul || 'Lihat Dokumen'}</Link>
+                            ) : '-'}
+                          </td>
+                          <td className="py-3 px-3 font-mono">{st.dokumen?.kode_arsip?.split('_').length === 4 ? st.dokumen.kode_arsip.split('_')[0] : '-'}</td>
+                          <td className="py-3 px-3 font-mono">{st.dokumen?.nomor_ppl || (st.dokumen?.kode_arsip?.split('_').length === 4 ? st.dokumen.kode_arsip.split('_')[2] : '-')}</td>
+                          <td className="py-3 px-3 font-mono">{st.dokumen?.nomor_dokumen || (st.dokumen?.kode_arsip?.split('_').length === 4 ? st.dokumen.kode_arsip.split('_')[3] : '-')}</td>
                           <td className="py-3 px-3 text-[#4B5163] whitespace-nowrap">
                             {pengirimNama}
                           </td>
@@ -4729,7 +4737,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                           </td>
                           <td className="py-3 px-3 text-center whitespace-nowrap">
                             <span className="inline-block rounded bg-[#E6F4EA] border border-[#CEEAD6] px-2 py-0.5 font-bold text-[#137333]">
-                              {st.dokumen?.jumlah_halaman ? `${st.dokumen.jumlah_halaman} lbr` : '1 berkas'}
+                              {st.dokumen?.jumlah_halaman ? `${st.dokumen.jumlah_halaman} lembar` : '1 berkas'}
                             </span>
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap">
