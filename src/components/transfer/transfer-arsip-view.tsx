@@ -221,7 +221,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   const [filterKolomTransfer, setFilterKolomTransfer] = useState<Partial<Record<KolomTransfer, string>>>({})
   const [docSearch, setDocSearch] = useState('')
   const [docTab, setDocTab] = useState<'semua' | 'retensi'>('semua')
-  const [docKategoriFilter, setDocKategoriFilter] = useState('semua')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [catatanTransfer, setCatatanTransfer] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -648,15 +647,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     [allBatches, viewBatchNo]
   )
 
-  // Kategori unik untuk filter di Modal Proses Transfer
-  const uniqueDocKategori = useMemo(() => {
-    const s = new Set<string>()
-    hardcopyDocs.forEach((d) => {
-      if (d.kategori_nama) s.add(d.kategori_nama)
-    })
-    return Array.from(s).sort()
-  }, [hardcopyDocs])
-
   // Dokumen Hardcopy yang bisa dipilih di Modal Proses Transfer
   const filteredHardcopyDocs = useMemo(() => {
     let result = hardcopyDocs.filter((doc) => kolomTransfer.every((kolom) =>
@@ -664,9 +654,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     ))
     if (docTab === 'retensi') {
       result = result.filter((d) => d.sisa_hari <= 90)
-    }
-    if (docKategoriFilter !== 'semua') {
-      result = result.filter((d) => d.kategori_nama === docKategoriFilter)
     }
     if (docSearch.trim()) {
       const q = docSearch.trim().toLowerCase()
@@ -679,7 +666,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
       )
     }
     return result
-  }, [hardcopyDocs, docTab, docKategoriFilter, docSearch, filterKolomTransfer])
+  }, [hardcopyDocs, docTab, docSearch, filterKolomTransfer])
 
   const selectableHardcopyDocs = useMemo(
     () => filteredHardcopyDocs.filter((d) => !d.isPendingTransfer),
@@ -1956,7 +1943,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   Proses Transfer Dokumen
                 </h2>
                 <p className="text-xs text-[#6B7185] mt-0.5">
-                  Pilih arsip Aktif yang memiliki <strong>dokumen fisik (Hardcopy)</strong> untuk dimasukkan ke Berita Acara (BST/BA) transfer ke Gudang Inaktif.
+                  Memilih dokumen fisik (Hardcopy) berstatus Aktif untuk diajukan pemindahannya ke Gudang Inaktif melalui Berita Acara Serah Terima (BST/BA).
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -2069,18 +2056,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   </button>
                 </div>
 
-                <select
-                  value={docKategoriFilter}
-                  onChange={(e) => setDocKategoriFilter(e.target.value)}
-                  className="h-8 rounded-lg border border-[#D5D9E2] bg-white px-2.5 text-xs text-[#1F2333] cursor-pointer"
-                >
-                  <option value="semua">Semua Kategori</option>
-                  {uniqueDocKategori.map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
+
 
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A90A2]" />
@@ -2110,7 +2086,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                   <button type="button" className="text-sm text-[#1E86C8] underline" onClick={() => {
                     setFilterKolomTransfer({})
                     setDocSearch('')
-                    setDocKategoriFilter('semua')
                     setDocTab('semua')
                   }}>Hapus semua filter</button>
                   <p className="text-xs text-[#8A90A2] max-w-md mx-auto">
