@@ -63,6 +63,7 @@ export async function GET(request: NextRequest) {
         dokumen:dokumen_id (
           id, kode_arsip, nomor_dokumen, nomor_ppl, judul, status, jumlah_halaman,
           tanggal_dokumen, tanggal_kadaluarsa, lokasi_saat_ini,
+          boks:boks_id(nomor_boks),
           kategori_dokumen:kategori_id ( nama )
         ),
         penyerah:dari_user_id ( id, nama_lengkap, email, jabatan )
@@ -117,6 +118,7 @@ export async function GET(request: NextRequest) {
             tanggal_kadaluarsa: st.dokumen.tanggal_kadaluarsa || null,
             lokasi_saat_ini: st.dokumen.lokasi_saat_ini || '-',
             kategori_nama: st.dokumen.kategori_dokumen?.nama || 'Umum',
+            boks_nomor: st.dokumen.boks?.nomor_boks || null,
           },
         }
       })
