@@ -1257,7 +1257,7 @@ function parseKodeArsip(kode?: string | null) {
             ].map((s) => (
               <div
                 key={s.label}
-                className="relative overflow-hidden rounded-2xl border border-[#ECEEF5] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all hover:shadow-sm sm:p-5"
+                className="relative overflow-hidden rounded-2xl border border-[#ECEEF5] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:transform-none sm:p-5"
               >
                 <span className={`absolute bottom-0 left-0 top-0 w-1 ${s.bar}`} />
                 <p className="truncate text-xs font-medium text-[#64748B] sm:text-sm">{s.label}</p>
