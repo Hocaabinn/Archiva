@@ -1455,15 +1455,15 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">{batch.total_lembar} lembar</td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           {batch.disetujui_atasan_oleh ? (
-                            <span className="inline-flex items-center gap-2 text-[#137333]">
+                            <div className="inline-flex items-center gap-2 text-[#137333]">
                               <RoleAvatar
                                 role="atasan_aktif"
                                 initials={batch.disetujui_atasan_oleh.split(/\s+/).map((bagian) => bagian[0]).join('').slice(0, 2).toUpperCase()}
-                                size={28}
+                                size={22}
                                 fotoUrl={batch.disetujui_atasan_avatar_url}
                               />
                               {batch.disetujui_atasan_oleh}
-                            </span>
+                            </div>
                           ) : '-'}
                         </td>
                         <td className="py-3.5 px-4">{renderBatchStatusBadge(batch)}</td>
@@ -2355,7 +2355,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                         <RoleAvatar
                           role="atasan_aktif"
                           initials={viewedBatch.disetujui_atasan_oleh.split(/\s+/).map((bagian) => bagian[0]).join('').slice(0, 2).toUpperCase()}
-                          size={32}
+                          size={24}
                           fotoUrl={viewedBatch.disetujui_atasan_avatar_url}
                         />
                         <p className="font-semibold text-[#137333]">{viewedBatch.disetujui_atasan_oleh}</p>

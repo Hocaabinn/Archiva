@@ -52,7 +52,7 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
 
   return (
     <div
-      className="role-avatar group relative shrink-0"
+      className="role-avatar group relative isolate shrink-0"
       style={{ width: size, height: size, ['--ring' as string]: warna }}
       suppressHydrationWarning
     >
@@ -107,7 +107,7 @@ export function RoleAvatar({ role, initials, size = 40, fotoUrl }: RoleAvatarPro
         )}
       </div>
       {/* titik status daring */}
-      <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#34A853]" aria-hidden />
+      <span className="absolute bottom-0 right-0 z-20 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#34A853] shadow-sm" aria-hidden />
       <style>{`
         .role-avatar-glow {
           background: var(--ring);
