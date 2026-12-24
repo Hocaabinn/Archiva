@@ -360,8 +360,7 @@ export default function UploadDokumenPage() {
 
     try {
       const stream = await openCameraStream([
-        getOptimalCameraConstraints(),
-        getFallbackCameraConstraints(),
+        ...(initialMode === 'foto' ? [getFallbackCameraConstraints()] : [getOptimalCameraConstraints(), getFallbackCameraConstraints()]),
       ])
       streamRef.current = stream
       const caps = await applyCameraEnhancements(stream)
@@ -1728,7 +1727,7 @@ export default function UploadDokumenPage() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[11px] font-semibold text-[#0369A1] hover:bg-[#E0F2FE] transition-colors cursor-pointer w-fit"
                 >
                   <Camera className="w-3.5 h-3.5 text-[#0284C7]" />
-                  <span>{capturedPhotos.length > 0 ? 'Tambah Halaman Scan' : 'Buka Kamera Scan Dokumen'}</span>
+                  <span>{capturedPhotos.length > 0 ? 'Tambah Halaman Scan' : 'Buka Kamera'}</span>
                 </button>
               </div>
 
@@ -1835,7 +1834,7 @@ export default function UploadDokumenPage() {
                           Pilih Berkas PDF atau seret file ke area ini
                         </p>
                         <p className="text-[11px] text-[#64748B] mt-1 max-w-md">
-                          Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Buka Kamera Scan Dokumen di kanan atas
+                          Format file utama: 1 berkas PDF (Maks. 30 MB) — atau gunakan tombol Buka Kamera di kanan atas
                         </p>
                         <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-4 py-1.5 text-xs font-semibold text-[#1F2333] shadow-2xs hover:bg-[#F8FAFC]">
                           {selectedFile ? 'Ganti Berkas PDF' : 'Pilih Berkas PDF'}

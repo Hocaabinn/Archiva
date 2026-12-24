@@ -631,8 +631,8 @@ export function CamScannerView({
         setLockProgress(tracked.progress)
         setQuadArea(tracked.areaRatio)
         // Beri napas proporsional ke main thread agar pratinjau kamera & tombol tetap mulus 60fps
-        const baseDelay = tracked.isLocked ? 340 : 260
-        nextDelay = Math.max(baseDelay, Math.min(650, Math.round(inferMs * 1.45)))
+        const baseDelay = tracked.isLocked ? 700 : 550
+        nextDelay = Math.max(baseDelay, Math.min(1100, Math.round(inferMs * 2)))
 
         // Auto-capture seperti CamScanner: dokumen cukup besar + terkunci stabil
         if (
