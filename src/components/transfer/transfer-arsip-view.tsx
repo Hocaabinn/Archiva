@@ -1778,7 +1778,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
                       <th className="py-2.5 px-4">Dokumen</th>
-                            <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
+                            <th className="py-2.5 px-4 whitespace-nowrap">Kategori</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Lembar</th>
                             <th className="py-2.5 px-4">Lokasi Asal</th>
                             <th className="py-2.5 px-4 text-center whitespace-nowrap">Status Scan</th>
                             <th className="py-2.5 px-4 text-left whitespace-nowrap">Aksi</th>
@@ -2109,7 +2110,8 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Dokumen</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Kategori &amp; Lembar</th>
-                      <th className="py-2.5 px-4 whitespace-nowrap">Tanggal &amp; Retensi</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Tanggal</th>
+                      <th className="py-2.5 px-4 whitespace-nowrap">Retensi</th>
                       <th className="py-2.5 px-4 whitespace-nowrap">Status</th>
                     </tr>
                   </thead>
@@ -2163,7 +2165,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                             <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
                               {doc.kategori_nama}
                             </span>
-                            <span className="ml-2 text-[11px] text-[#8A90A2]">
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className="text-[11px] text-[#8A90A2]">
                               {doc.jumlah_halaman} lbr
                             </span>
                           </td>
@@ -2172,7 +2176,9 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                               <Calendar className="h-3 w-3 text-[#8A90A2]" />
                               <span>{formatTglSlash(doc.tanggal_dokumen)}</span>
                             </div>
-                            <p className="text-[11px] text-[#8A90A2] mt-0.5">
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <p className="text-[11px] text-[#8A90A2]">
                               {doc.sisa_hari <= 0
                                 ? 'Lewat Retensi'
                                 : doc.sisa_hari < 9999
