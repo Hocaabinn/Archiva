@@ -45,6 +45,13 @@ export interface BeritaAcaraTransferData {
  * Mendukung banyak berkas (multi-halaman) serta memuat ringkasan tahun, kode perusahaan,
  * total jumlah box, kategori, lokasi asal & lokasi tujuan, serta kolom persetujuan Atasan.
  */
+function teksAmanPdf(text?: string | null): string {
+  return (text || '-')
+    .replace(/[→➜➝➞]/g, '->')
+    .replace(/[–—]/g, '-')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '?')
+}
+
 export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferData): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create()
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica)
@@ -93,13 +100,13 @@ export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferDa
   const ringkasKategori = Array.from(kategoriSet).sort().join(', ') || 'Umum'
   const totalBox = boksSet.size > 0 ? `${boksSet.size} Box (${Array.from(boksSet).slice(0, 4).join(', ')}${boksSet.size > 4 ? ', ...' : ''})` : '-'
   const lokasiAsalLabel =
-    data.lokasiAsalRingkas ||
+    teksAmanPdf(data.lokasiAsalRingkas) !== '-' ? teksAmanPdf(data.lokasiAsalRingkas) :
     (lokasiAsalSet.size === 1
-      ? Array.from(lokasiAsalSet)[0]
+      ? teksAmanPdf(Array.from(lokasiAsalSet)[0])
       : lokasiAsalSet.size > 1
-        ? `${Array.from(lokasiAsalSet)[0]} (+${lokasiAsalSet.size - 1} rak lainnya)`
+        ? `${teksAmanPdf(Array.from(lokasiAsalSet)[0])} (+${lokasiAsalSet.size - 1} rak lainnya)`
         : 'Ruang Arsip Aktif')
-  const lokasiTujuanLabel = data.lokasiTujuan || 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01'
+  const lokasiTujuanLabel = teksAmanPdf(data.lokasiTujuan || 'Gudang Inaktif > Ruang Arsip Inaktif > Rak Inaktif 01')
 
   const drawFooter = (p: PDFPage, pageNum: number, totalPages: number) => {
     p.drawText(
