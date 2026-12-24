@@ -581,6 +581,8 @@ export function CamScannerView({
     let active = true
     let timerId: number | null = null
     const tracker = trackerRef.current
+    const liveCanvas = document.createElement('canvas')
+    const liveContext = liveCanvas.getContext('2d', { alpha: false })
     tracker.reset()
     stableAutoRef.current = 0
 
@@ -614,11 +616,19 @@ export function CamScannerView({
           return
         }
         const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        // Deteksi pada salinan kecil; frame asli kamera tetap resolusi penuh untuk foto.
+        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+        const sampleWidth = Math.max(1, Math.round(video.videoWidth * scale))
+        const sampleHeight = Math.max(1, Math.round(video.videoHeight * scale))
+        if (liveCanvas.width !== sampleWidth) liveCanvas.width = sampleWidth
+        if (liveCanvas.height !== sampleHeight) liveCanvas.height = sampleHeight
+        liveContext?.drawImage(video, 0, 0, liveCanvas.width, liveCanvas.height)
+        const source = liveContext ? liveCanvas : video
         const res = docAiReady
-          ? await detectDocumentWithAI(video, {
+          ? await detectDocumentWithAI(source, {
               cropZoom: zoomStateRef.current.digitalZoom,
             })
-          : detectDocumentQuad(video, {
+          : detectDocumentQuad(source, {
               lowLight: torchOnRef.current,
               zoomed: zoomStateRef.current.zoomLevel > 1.05,
               cropZoom: zoomStateRef.current.digitalZoom,
@@ -782,6 +792,8 @@ export function CamScannerView({
     setIsAdjustingCorners(false)
     setEnhanceMode('sharpen')
     trackerRef.current.reset()
+    setDetectedQuad(null)
+    setIsLocked(false)
     stableAutoRef.current = 0
     setAutoProgress(0)
     setLockProgress(0)
