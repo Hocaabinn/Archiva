@@ -94,7 +94,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(buffer, {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="Berita_Acara_Penyerahan.pdf"`,
+        'Content-Disposition': `${searchParams.get('download') === '1' ? 'attachment' : 'inline'}; filename="Berita_Acara_Penyerahan.pdf"`,
       },
     })
   } catch (err: unknown) {

@@ -239,6 +239,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
   // Terima Dokumen (PIC Inaktif) — Scan, Filter & Konfirmasi
   const [verifiedScans, setVerifiedScans] = useState<Record<string, ScanVerificationRecord>>({})
   const [terimaSearch, setTerimaSearch] = useState('')
+  const [urutanBeritaAcara, setUrutanBeritaAcara] = useState<'terbaru' | 'terlama'>('terbaru')
   const [terimaKategoriFilter, setTerimaKategoriFilter] = useState('semua')
   const [terimaScanFilter, setTerimaScanFilter] = useState<'semua' | 'belum_scan' | 'ter_scan' | 'selesai'>('semua')
   const [isCameraActive, setIsCameraActive] = useState(false)
@@ -1728,26 +1729,6 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 </div>
               </div>
 
-              <div className="border-b border-[#ECEEF5] px-5 py-4">
-                <h2 className="mb-3 text-sm font-semibold text-[#1F2333]">Berita Acara</h2>
-                <div className="overflow-x-auto rounded-lg border border-[#ECEEF5]">
-                  <table className="w-full min-w-[620px] text-left text-xs">
-                    <thead className="bg-[#F8FAFC] text-[#64748B]"><tr><th className="px-4 py-2.5">Nomor Berita Acara</th><th className="px-4 py-2.5">Penyerah</th><th className="px-4 py-2.5">Tanggal</th><th className="px-4 py-2.5">Penerimaan</th><th className="px-4 py-2.5">PDF</th></tr></thead>
-                    <tbody className="divide-y divide-[#ECEEF5]">
-                      {pendingReceiveBatches.map((batch) => (
-                        <tr key={batch.nomor_ba}>
-                          <td className="px-4 py-3 font-mono font-semibold text-[#1E86C8]">{batch.nomor_ba}</td>
-                          <td className="px-4 py-3 text-[#334155]">{batch.penyerah.nama_lengkap}</td>
-                          <td className="px-4 py-3 text-[#64748B]">{formatTglSlash(batch.tanggal_pengajuan)}</td>
-                          <td className="px-4 py-3 text-[#334155]">{batch.diterima_count}/{batch.items.length} diterima</td>
-                          <td className="px-4 py-3">{batch.bukti_pdf_path ? <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`} target="_blank" rel="noreferrer" className="font-semibold text-[#0284C7] hover:underline">Unduh PDF</a> : '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
               <div className="flex flex-wrap items-center gap-2.5 border-b border-[#ECEEF5] bg-[#FCFDFF] px-5 py-3">
                 <div className="relative min-w-[200px] flex-1">
                   <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
@@ -1859,6 +1840,38 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                 </table>
               </div>
             </div>
+          )}
+          {pendingReceiveBatches.length > 0 && (
+            <section className="mt-5 overflow-hidden rounded-xl border border-[#ECEEF5] bg-white shadow-xs">
+              <div className="border-b border-[#ECEEF5] px-5 py-4">
+                <h2 className="text-base font-semibold text-[#1F2333]">Berita Acara</h2>
+                <p className="mt-1 text-xs text-[#64748B]">Daftar berita acara penerimaan dokumen</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-left text-xs">
+                  <thead className="bg-[#F8FAFC] text-[#64748B]"><tr>
+                    <th className="px-4 py-3">No.</th><th className="px-4 py-3">Nomor Berita Acara</th><th className="px-4 py-3">Penyerah</th>
+                    <th className="px-4 py-3"><div className="flex items-center gap-2"><span>Tanggal</span><FilterKolom label="Urutkan tanggal" aktif={urutanBeritaAcara === 'terlama'}><label className="block font-semibold" htmlFor="urutan-ba-terima">Urutan tanggal</label><select id="urutan-ba-terima" value={urutanBeritaAcara} onChange={(e) => setUrutanBeritaAcara(e.target.value as 'terbaru' | 'terlama')} className="mt-2 w-full rounded border border-[#DCE3EE] bg-white px-2 py-1.5 text-[#334155]"><option value="terbaru">Terbaru</option><option value="terlama">Terlama</option></select></FilterKolom></div></th>
+                    <th className="px-4 py-3">Penerimaan</th><th className="px-4 py-3">Aksi</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-[#ECEEF5]">
+                    {[...pendingReceiveBatches].sort((a, b) => urutanBeritaAcara === 'terbaru' ? b.tanggal_pengajuan.localeCompare(a.tanggal_pengajuan) : a.tanggal_pengajuan.localeCompare(b.tanggal_pengajuan)).map((batch, index) => (
+                      <tr key={batch.nomor_ba} className="hover:bg-[#F8FAFC]">
+                        <td className="px-4 py-3 text-[#64748B]">{index + 1}</td>
+                        <td className="px-4 py-3 font-mono font-semibold text-[#1E86C8]">{batch.nomor_ba}</td>
+                        <td className="px-4 py-3 text-[#334155]">{batch.penyerah.nama_lengkap}</td>
+                        <td className="px-4 py-3 text-[#64748B]">{formatTglSlash(batch.tanggal_pengajuan)}</td>
+                        <td className="px-4 py-3 text-[#334155]">{batch.diterima_count}/{batch.items.length} diterima</td>
+                        <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => setViewBatchNo(batch.nomor_ba)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3 py-2 font-semibold text-[#334155] hover:bg-[#EEF7FD]"><Eye className="h-4 w-4 text-[#1E86C8]" /> Lihat</button>
+                          {batch.bukti_pdf_path ? <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}&download=1`} className="inline-flex items-center gap-1.5 rounded-lg bg-[#0784C9] px-3 py-2 font-semibold text-white hover:bg-[#036DA8]"><Download className="h-4 w-4" /> Unduh PDF</a> : <span className="inline-flex items-center rounded-lg bg-[#F1F5F9] px-3 py-2 text-[#94A3B8]">PDF belum tersedia</span>}
+                        </div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           )}
         </div>
       )}
