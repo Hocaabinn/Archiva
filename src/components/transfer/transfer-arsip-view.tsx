@@ -642,6 +642,43 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
     [allBatches]
   )
 
+  const receiveTableRows = useMemo(() => {
+    const q = terimaSearch.trim().toLowerCase()
+    return pendingReceiveBatches.flatMap((batch) =>
+      batch.items
+        .filter((item) => {
+          const isScanned = Boolean(verifiedScans[item.dokumen.kode_arsip.toUpperCase()])
+          if (terimaKategoriFilter !== 'semua' && item.dokumen.kategori_nama !== terimaKategoriFilter) return false
+          if (terimaScanFilter === 'belum_scan' && (item.tahap !== 'siap_verifikasi_inaktif' || isScanned)) return false
+          if (terimaScanFilter === 'ter_scan' && (item.tahap !== 'siap_verifikasi_inaktif' || !isScanned)) return false
+          if (terimaScanFilter === 'selesai' && item.tahap !== 'diterima' && item.tahap !== 'ditolak') return false
+          if (q && ![
+            batch.nomor_ba,
+            item.dokumen.kode_arsip,
+            item.dokumen.judul,
+            item.dokumen.kategori_nama,
+            item.dari_lokasi,
+          ].some((value) => value.toLowerCase().includes(q))) return false
+          return true
+        })
+        .map((item) => ({ batch, item }))
+    )
+  }, [pendingReceiveBatches, terimaKategoriFilter, terimaScanFilter, terimaSearch, verifiedScans])
+
+  const receiveKategoriList = useMemo(
+    () => Array.from(new Set(pendingReceiveBatches.flatMap((batch) => batch.items.map((item) => item.dokumen.kategori_nama).filter(Boolean)))).sort(),
+    [pendingReceiveBatches]
+  )
+
+  const totalReceivePending = pendingReceiveBatches.reduce(
+    (total, batch) => total + batch.items.filter((item) => item.tahap === 'siap_verifikasi_inaktif').length,
+    0
+  )
+  const totalReceiveScanned = pendingReceiveBatches.reduce(
+    (total, batch) => total + batch.items.filter((item) => item.tahap === 'siap_verifikasi_inaktif' && Boolean(verifiedScans[item.dokumen.kode_arsip.toUpperCase()])).length,
+    0
+  )
+
   const pendingAtasanCount = useMemo(
     () => allBatches.filter((b) => b.status === 'menunggu_persetujuan').length,
     [allBatches]
@@ -1579,7 +1616,7 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
                       1
                     </span>
                     <p className="leading-relaxed">
-                      Klik <strong>Pindai Kamera QR</strong> atau arahkan <strong>Alat Scanner QR</strong> ke stiker fisik dokumen untuk verifikasi.
+                      Menggunakan kamera QR atau alat pemindai USB untuk memindai stiker fisik agar dokumen dapat diverifikasi.
                     </p>
                   </div>
                   <div className="flex items-start gap-2 rounded-lg bg-white/90 border border-[#E0F2FE] px-3 py-2">
@@ -1681,299 +1718,125 @@ function TransferArsipContent({ mode = 'ba' }: { mode?: 'ba' | 'terima' }) {
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              {pendingReceiveBatches.map((batch) => {
-                const pendingItems = batch.items.filter((it) => it.tahap === 'siap_verifikasi_inaktif')
-                const scannedCount = pendingItems.filter((it) =>
-                  Boolean(verifiedScans[it.dokumen.kode_arsip.toUpperCase()])
-                ).length
-                const batchKategoriList = Array.from(
-                  new Set(batch.items.map((it) => it.dokumen.kategori_nama).filter(Boolean))
-                ).sort()
+            <div className="overflow-hidden rounded-xl border border-[#ECEEF5] bg-white shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEF5] bg-[#F8FAFC] px-5 py-3.5">
+                <div>
+                  <p className="text-sm font-semibold text-[#1F2333]">Antrean penerimaan dokumen</p>
+                  <p className="mt-0.5 text-xs text-[#6B7185]">
+                    {pendingReceiveBatches.length} Berita Acara · {totalReceivePending} berkas menunggu penerimaan · Ter-scan {totalReceiveScanned}/{totalReceivePending}
+                  </p>
+                </div>
+              </div>
 
-                const filteredBatchItems = batch.items.filter((it) => {
-                  const isScanned = Boolean(verifiedScans[it.dokumen.kode_arsip.toUpperCase()])
-                  if (terimaKategoriFilter !== 'semua' && it.dokumen.kategori_nama !== terimaKategoriFilter) {
-                    return false
-                  }
-                  if (terimaScanFilter === 'belum_scan' && (it.tahap !== 'siap_verifikasi_inaktif' || isScanned)) {
-                    return false
-                  }
-                  if (terimaScanFilter === 'ter_scan' && (it.tahap !== 'siap_verifikasi_inaktif' || !isScanned)) {
-                    return false
-                  }
-                  if (terimaScanFilter === 'selesai' && it.tahap !== 'diterima' && it.tahap !== 'ditolak') {
-                    return false
-                  }
-                  if (terimaSearch.trim()) {
-                    const q = terimaSearch.trim().toLowerCase()
-                    const cocok =
-                      it.dokumen.kode_arsip.toLowerCase().includes(q) ||
-                      it.dokumen.judul.toLowerCase().includes(q) ||
-                      it.dokumen.kategori_nama.toLowerCase().includes(q) ||
-                      it.dari_lokasi.toLowerCase().includes(q)
-                    if (!cocok) return false
-                  }
-                  return true
-                })
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-[#ECEEF5] bg-[#FCFDFF] px-5 py-3">
+                <div className="relative min-w-[200px] flex-1">
+                  <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                  <input
+                    type="text"
+                    value={terimaSearch}
+                    onChange={(e) => setTerimaSearch(e.target.value)}
+                    placeholder="Cari nomor BST/BA, arsip, judul, atau lokasi..."
+                    className="h-8 w-full rounded-lg border border-[#DCE3EE] bg-white pl-8 pr-3 text-xs text-[#1F2333] focus:border-[#3BA4E8] focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={terimaKategoriFilter}
+                  onChange={(e) => setTerimaKategoriFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-[#DCE3EE] bg-white px-2.5 text-xs text-[#334155] focus:border-[#3BA4E8] focus:outline-none"
+                >
+                  <option value="semua">Semua Kategori</option>
+                  {receiveKategoriList.map((kat) => <option key={kat} value={kat}>{kat}</option>)}
+                </select>
+                <select
+                  value={terimaScanFilter}
+                  onChange={(e) => setTerimaScanFilter(e.target.value as 'semua' | 'belum_scan' | 'ter_scan' | 'selesai')}
+                  className="h-8 rounded-lg border border-[#DCE3EE] bg-white px-2.5 text-xs text-[#334155] focus:border-[#3BA4E8] focus:outline-none"
+                >
+                  <option value="semua">Semua Status Scan</option>
+                  <option value="belum_scan">Belum di-scan</option>
+                  <option value="ter_scan">Ter-scan (Siap Terima)</option>
+                  <option value="selesai">Sudah Diterima / Ditolak</option>
+                </select>
+                {(terimaSearch || terimaKategoriFilter !== 'semua' || terimaScanFilter !== 'semua') && (
+                  <button
+                    type="button"
+                    onClick={() => { setTerimaSearch(''); setTerimaKategoriFilter('semua'); setTerimaScanFilter('semua') }}
+                    className="h-8 rounded-lg border border-[#DCE3EE] bg-white px-2.5 text-xs font-medium text-[#64748B] hover:text-[#1F2333]"
+                  >Reset</button>
+                )}
+              </div>
 
-                return (
-                  <div
-                    key={batch.nomor_ba}
-                    className="bg-white rounded-xl border border-[#ECEEF5] shadow-xs overflow-hidden"
-                  >
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#F8FAFC] border-b border-[#ECEEF5] px-5 py-3.5">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-[#1E86C8] bg-[#EEF7FD] px-2.5 py-0.5 rounded border border-[#BCE1F9]">
-                            {batch.nomor_ba}
-                          </span>
-                          <span className="text-xs font-semibold text-[#1F2333]">
-                            {pendingItems.length} berkas menunggu Anda terima
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF5FD] border border-[#BCE1F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E86C8] whitespace-nowrap">
-                            <Scan className="h-3 w-3 shrink-0" /> Ter-scan: {scannedCount} / {pendingItems.length}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#6B7185] flex flex-wrap items-center gap-x-3">
-                          <span className="inline-flex items-center gap-1">
-                            <User className="h-3 w-3" /> Penyerah:{' '}
-                            <strong className="text-[#1F2333]">{batch.penyerah.nama_lengkap}</strong>
-                          </span>
-                          <span>Tgl: {formatTglSlash(batch.tanggal_pengajuan)}</span>
-                          {batch.disetujui_atasan_oleh && (
-                            <span className="text-[#137333] font-medium">
-                              Disetujui Atasan Arsip Aktif
-                            </span>
-                          )}
-                        </p>
-                      </div>
-
-                      {batch.bukti_pdf_path && (
-                        <a
-                          href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#F0F9FF] shrink-0 whitespace-nowrap"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Unduh Berita Acara (PDF)
-                        </a>
-                      )}
-                    </div>
-
-                    {/* Toolbar Filter Tabel Berkas Terima */}
-                    <div className="flex flex-wrap items-center gap-2.5 px-5 py-3 bg-[#FCFDFF] border-b border-[#ECEEF5]">
-                      <div className="relative flex-1 min-w-[200px]">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#94A3B8]" />
-                        <input
-                          type="text"
-                          value={terimaSearch}
-                          onChange={(e) => setTerimaSearch(e.target.value)}
-                          placeholder="Filter kode arsip, judul, atau lokasi asal..."
-                          className="w-full h-8 pl-8 pr-3 rounded-lg border border-[#DCE3EE] bg-white text-xs text-[#1F2333] focus:outline-none focus:border-[#3BA4E8]"
-                        />
-                      </div>
-                      <select
-                        value={terimaKategoriFilter}
-                        onChange={(e) => setTerimaKategoriFilter(e.target.value)}
-                        className="h-8 rounded-lg border border-[#DCE3EE] bg-white px-2.5 text-xs text-[#334155] focus:outline-none focus:border-[#3BA4E8]"
-                      >
-                        <option value="semua">Semua Kategori</option>
-                        {batchKategoriList.map((kat) => (
-                          <option key={kat} value={kat}>
-                            {kat}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={terimaScanFilter}
-                        onChange={(e) =>
-                          setTerimaScanFilter(e.target.value as 'semua' | 'belum_scan' | 'ter_scan' | 'selesai')
-                        }
-                        className="h-8 rounded-lg border border-[#DCE3EE] bg-white px-2.5 text-xs text-[#334155] focus:outline-none focus:border-[#3BA4E8]"
-                      >
-                        <option value="semua">Semua Status Scan</option>
-                        <option value="belum_scan">Belum di-scan</option>
-                        <option value="ter_scan">Ter-scan (Siap Terima)</option>
-                        <option value="selesai">Sudah Diterima / Ditolak</option>
-                      </select>
-                      {(terimaSearch || terimaKategoriFilter !== 'semua' || terimaScanFilter !== 'semua') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTerimaSearch('')
-                            setTerimaKategoriFilter('semua')
-                            setTerimaScanFilter('semua')
-                          }}
-                          className="h-8 px-2.5 rounded-lg border border-[#DCE3EE] bg-white text-xs font-medium text-[#64748B] hover:text-[#1F2333] cursor-pointer"
-                        >
-                          Reset
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="min-w-[1670px] w-full table-fixed text-left text-xs">
-                        <colgroup>
-                          <col className="w-12" />
-                          <col className="w-[150px]" />
-                          <col className="w-[150px]" />
-                          <col className="w-[260px]" />
-                          <col className="w-[140px]" />
-                          <col className="w-[100px]" />
-                          <col className="w-[320px]" />
-                          <col className="w-[210px]" />
-                          <col className="w-[300px]" />
-                        </colgroup>
-                        <thead className="bg-[#FCFDFF] border-b border-[#ECEEF5] text-[#64748B] font-semibold">
-                          <tr>
-                            <th className="py-2.5 px-3 text-center whitespace-nowrap">No.</th>
-                            <th className="py-2.5 px-4 whitespace-nowrap">Nomor Payment</th>
-                            <th className="py-2.5 px-4 whitespace-nowrap">Doc Voucher</th>
-                            <th className="py-2.5 px-4">Dokumen</th>
-                            <th className="py-2.5 px-4 whitespace-nowrap">Kategori</th>
-                            <th className="py-2.5 px-4 whitespace-nowrap">Lembar</th>
-                            <th className="py-2.5 px-4">Lokasi Asal</th>
-                            <th className="py-2.5 px-4 text-center whitespace-nowrap">Status Scan</th>
-                            <th className="py-2.5 px-4 text-left whitespace-nowrap">Aksi</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#F1F2F7]">
-                          {filteredBatchItems.length === 0 ? (
-                            <tr>
-                              <td colSpan={9} className="py-8 text-center text-xs text-[#64748B]">
-                                Tidak ada berkas yang sesuai dengan filter saat ini.
-                              </td>
-                            </tr>
-                          ) : (
-                            filteredBatchItems.map((item, idx) => {
-                              const scanRecord = verifiedScans[item.dokumen.kode_arsip.toUpperCase()]
-                              const isScanned = Boolean(scanRecord)
-                              const bagianKode = item.dokumen.kode_arsip.split('_')
-                              const nomorPayment = bagianKode[2] || item.dokumen.nomor_ppl || '-'
-                              const docVoucher = bagianKode[3] || item.dokumen.nomor_dokumen || '-'
-                              return (
-                                <tr
-                                  key={item.id}
-                                  className={`transition-colors ${item.tahap === 'diterima'
-                                      ? 'bg-[#F8FAFC] opacity-75'
-                                      : isScanned
-                                        ? scanRecord.tanpaFoto
-                                          ? 'bg-[#FFFBEB]'
-                                          : 'bg-[#F0FDF4]'
-                                        : 'hover:bg-[#F9FBFE]'
-                                    }`}
-                                >
-                                  <td className="py-3 px-3 text-center font-mono text-[#64748B] font-semibold">
-                                    {idx + 1}
-                                  </td>
-                                  <td className="py-3 px-4 whitespace-nowrap font-mono text-[#1E86C8]">{nomorPayment}</td>
-                                  <td className="py-3 px-4 whitespace-nowrap font-mono text-[#4B5163]">{docVoucher}</td>
-                                  <td className="py-3 px-4">
-                                    <p className="font-semibold text-[#1F2333] line-clamp-2">{item.dokumen.judul}</p>
-                                    <p className="mt-0.5 text-[10px] text-[#8A90A2]">{bagianKode[0]} • {bagianKode[1]}</p>
-                                  </td>
-                                  <td className="py-3 px-4">
-                                    <span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">
-                                      {item.dokumen.kategori_nama}
-                                    </span>
-                                  </td>
-                                  <td className="py-3 px-4 whitespace-nowrap text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
-                                  <td className="py-3 px-4 text-[#6B7185] break-words">{item.dari_lokasi}</td>
-                                  <td className="py-3 px-4 text-center whitespace-nowrap">
-                                    {item.tahap === 'diterima' ? (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
-                                        <CheckCircle2 className="h-3 w-3 shrink-0" /> Sudah Diterima
-                                      </span>
-                                    ) : item.tahap === 'ditolak' ? (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FDECEC] px-2.5 py-0.5 font-semibold text-[#D64545] whitespace-nowrap">
-                                        <XCircle className="h-3 w-3 shrink-0" /> Ditolak
-                                      </span>
-                                    ) : isScanned ? (
-                                      scanRecord.tanpaFoto ? (
-                                        <div className="inline-flex flex-col items-center gap-0.5">
-                                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#FCD34D] px-2.5 py-0.5 font-semibold text-[#B45309] whitespace-nowrap">
-                                            <AlertTriangle className="h-3 w-3 shrink-0" /> Ter-scan • Tanpa Foto
-                                          </span>
-                                          {scanRecord.alasanTanpaFoto && (
-                                            <span
-                                              className="max-w-[170px] truncate text-[10px] text-[#92400E]"
-                                              title={scanRecord.alasanTanpaFoto}
-                                            >
-                                              {scanRecord.alasanTanpaFoto}
-                                            </span>
-                                          )}
-                                        </div>
-                                      ) : (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] border border-[#A7F3D0] px-2.5 py-0.5 font-semibold text-[#137333] whitespace-nowrap">
-                                          <CheckCircle2 className="h-3 w-3 shrink-0" /> Ter-scan • Ada Foto
-                                        </span>
-                                      )
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-medium text-[#64748B] whitespace-nowrap">
-                                        <Lock className="h-3 w-3 shrink-0" /> Belum di-scan
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-4 text-left whitespace-nowrap">
-                                    <div className="inline-flex items-center justify-start gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => openPreviewModal(item, 'detail', false)}
-                                        title="Lihat detail, QR, & verifikasi fisik"
-                                        className="inline-flex items-center gap-1 rounded-md border border-[#DCE3EE] bg-white px-2.5 py-1 font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#1E86C8] cursor-pointer whitespace-nowrap"
-                                      >
-                                        <Eye className="h-3.5 w-3.5 text-[#3BA4E8] shrink-0" />
-                                        <span>Lihat</span>
-                                      </button>
-                                      {item.tahap === 'siap_verifikasi_inaktif' && canOperateTerima && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setRejectItem(item)
-                                              setAlasanTolak('')
-                                            }}
-                                            className="inline-flex items-center gap-1 rounded-md border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-1 font-semibold text-[#D64545] hover:bg-[#FDECEC] cursor-pointer whitespace-nowrap"
-                                          >
-                                            <XCircle className="h-3.5 w-3.5 shrink-0" /> Tolak
-                                          </button>
-                                          <button
-                                            type="button"
-                                            disabled={!isScanned}
-                                            onClick={() => setAcceptItem(item)}
-                                            title={
-                                              isScanned
-                                                ? 'Konfirmasi penerimaan fisik'
-                                                : 'Scan kode arsip berkas ini terlebih dahulu'
-                                            }
-                                            className={`inline-flex min-w-[118px] items-center justify-center gap-1 rounded-md px-3 py-1 font-semibold transition-colors whitespace-nowrap ${isScanned
-                                                ? 'bg-[#2F9E5B] text-white hover:bg-[#238148] cursor-pointer'
-                                                : 'bg-[#E2E8F0] text-[#94A3B8] cursor-not-allowed'
-                                              }`}
-                                          >
-                                            {isScanned ? (
-                                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                            ) : (
-                                              <Lock className="h-3 w-3 shrink-0" />
-                                            )}
-                                            {isScanned ? 'Terima Fisik' : 'Wajib Scan Dulu'}
-                                          </button>
-                                        </>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              )
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )
-              })}
+              <div className="overflow-x-auto">
+                <table className="min-w-[1808px] w-full table-fixed text-left text-xs">
+                  <colgroup>
+                    <col className="w-12" /><col className="w-[160px]" /><col className="w-[145px]" />
+                    <col className="w-[145px]" /><col className="w-[240px]" /><col className="w-[130px]" />
+                    <col className="w-[100px]" /><col className="w-[310px]" /><col className="w-[220px]" /><col className="w-[310px]" />
+                  </colgroup>
+                  <thead className="border-b border-[#ECEEF5] bg-[#FCFDFF] font-semibold text-[#64748B]">
+                    <tr>
+                      <th className="whitespace-nowrap px-3 py-2.5 text-center">No.</th>
+                      <th className="whitespace-nowrap px-4 py-2.5">Berita Acara</th>
+                      <th className="whitespace-nowrap px-4 py-2.5">Nomor Payment</th>
+                      <th className="whitespace-nowrap px-4 py-2.5">Doc Voucher</th>
+                      <th className="px-4 py-2.5">Dokumen</th>
+                      <th className="whitespace-nowrap px-4 py-2.5">Kategori</th>
+                      <th className="whitespace-nowrap px-4 py-2.5">Lembar</th>
+                      <th className="px-4 py-2.5">Lokasi Asal</th>
+                      <th className="whitespace-nowrap px-4 py-2.5 text-center">Status Scan</th>
+                      <th className="whitespace-nowrap px-4 py-2.5">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F2F7]">
+                    {receiveTableRows.length === 0 ? (
+                      <tr><td colSpan={10} className="py-8 text-center text-xs text-[#64748B]">Tidak ada berkas yang sesuai dengan filter saat ini.</td></tr>
+                    ) : receiveTableRows.map(({ batch, item }, idx) => {
+                      const scanRecord = verifiedScans[item.dokumen.kode_arsip.toUpperCase()]
+                      const isScanned = Boolean(scanRecord)
+                      const bagianKode = item.dokumen.kode_arsip.split('_')
+                      const nomorPayment = bagianKode[2] || item.dokumen.nomor_ppl || '-'
+                      const docVoucher = bagianKode[3] || item.dokumen.nomor_dokumen || '-'
+                      return (
+                        <tr key={item.id} className={item.tahap === 'diterima' ? 'bg-[#F8FAFC] opacity-75' : isScanned ? (scanRecord.tanpaFoto ? 'bg-[#FFFBEB]' : 'bg-[#F0FDF4]') : 'hover:bg-[#F9FBFE]'}>
+                          <td className="px-3 py-3 text-center font-mono font-semibold text-[#64748B]">{idx + 1}</td>
+                          <td className="px-4 py-3">
+                            <span className="rounded border border-[#BCE1F9] bg-[#EEF7FD] px-2 py-0.5 font-mono font-bold text-[#1E86C8]">{batch.nomor_ba}</span>
+                            <p className="mt-1 text-[10px] text-[#64748B]">{batch.penyerah.nama_lengkap} · {formatTglSlash(batch.tanggal_pengajuan)}</p>
+                            {batch.bukti_pdf_path && <a href={`/api/transfer-arsip/ba-pdf?path=${encodeURIComponent(batch.bukti_pdf_path)}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex text-[10px] font-semibold text-[#0284C7] hover:underline">Unduh PDF BA</a>}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-[#1E86C8]">{nomorPayment}</td>
+                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[#4B5163]">{docVoucher}</td>
+                          <td className="px-4 py-3"><p className="line-clamp-2 font-semibold text-[#1F2333]">{item.dokumen.judul}</p><p className="mt-0.5 text-[10px] text-[#8A90A2]">{bagianKode[0]} · {bagianKode[1]}</p></td>
+                          <td className="px-4 py-3"><span className="inline-block rounded bg-[#EEF0F4] px-2 py-0.5 font-medium text-[#4B5163]">{item.dokumen.kategori_nama}</span></td>
+                          <td className="whitespace-nowrap px-4 py-3 text-[#4B5163]">{item.dokumen.jumlah_halaman} lembar</td>
+                          <td className="px-4 py-3 text-[#6B7185]">{item.dari_lokasi}</td>
+                          <td className="px-4 py-3 text-center">
+                            {item.tahap === 'diterima' ? <span className="whitespace-nowrap rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333]">Sudah Diterima</span>
+                              : item.tahap === 'ditolak' ? <span className="whitespace-nowrap rounded-full bg-[#FDECEC] px-2.5 py-0.5 font-semibold text-[#D64545]">Ditolak</span>
+                                : isScanned ? <span className="whitespace-nowrap rounded-full bg-[#E6F4EA] px-2.5 py-0.5 font-semibold text-[#137333]">Ter-scan{scanRecord.tanpaFoto ? ' · Tanpa Foto' : ' · Ada Foto'}</span>
+                                  : <span className="whitespace-nowrap rounded-full bg-[#F1F5F9] px-2.5 py-0.5 font-medium text-[#64748B]">Belum di-scan</span>}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button type="button" onClick={() => openPreviewModal(item, 'detail', false)} className="inline-flex items-center gap-1 rounded-md border border-[#DCE3EE] bg-white px-2.5 py-1 font-semibold text-[#334155] hover:bg-[#F8FAFC] hover:text-[#1E86C8]">
+                                <Eye className="h-3.5 w-3.5 text-[#3BA4E8]" /> Lihat
+                              </button>
+                              {item.tahap === 'siap_verifikasi_inaktif' && canOperateTerima && <>
+                                <button type="button" onClick={() => { setRejectItem(item); setAlasanTolak('') }} className="inline-flex items-center gap-1 rounded-md border border-[#FAD2CF] bg-[#FFF5F5] px-2.5 py-1 font-semibold text-[#D64545] hover:bg-[#FDECEC]">
+                                  <XCircle className="h-3.5 w-3.5" /> Tolak
+                                </button>
+                                <button type="button" disabled={!isScanned} onClick={() => setAcceptItem(item)} title={isScanned ? 'Konfirmasi penerimaan fisik' : 'Scan kode arsip berkas ini terlebih dahulu'} className={isScanned ? 'inline-flex min-w-[118px] items-center justify-center gap-1 rounded-md bg-[#2F9E5B] px-3 py-1 font-semibold text-white hover:bg-[#238148]' : 'inline-flex min-w-[118px] items-center justify-center gap-1 rounded-md bg-[#E2E8F0] px-3 py-1 font-semibold text-[#94A3B8]'}>
+                                  {isScanned ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Lock className="h-3 w-3" />}{isScanned ? 'Terima Fisik' : 'Wajib Scan Dulu'}
+                                </button>
+                              </>}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
