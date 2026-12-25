@@ -211,17 +211,19 @@ function DaftarDokumenContent() {
       return query
     }
 
-    // Berhalaman sampai habis agar daftar tidak terpotong batas PostgREST.
+    // Ambil dokumen (dibatasi 500 terbaru), lokasi, dan log persetujuan_hapus secara paralel.
+    const [docRes, lokasiRes, logsRes] = await Promise.all([
+      buatQuery().limit(500),
+      fetch('/api/lokasi').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      supabase
+        .from('log_aktivitas')
+        .select('id, dokumen_id, keterangan, created_at')
+        .eq('aksi', 'persetujuan_hapus')
+        .not('dokumen_id', 'is', null),
+    ])
+    if (docRes.error) throw docRes.error
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data: any[] = []
-    const lokasiPromise = fetch('/api/lokasi').then((r) => (r.ok ? r.json() : null)).catch(() => null)
-    for (let dari = 0; ; dari += 1000) {
-      const { data: halaman, error } = await buatQuery().range(dari, dari + 999)
-      if (error) throw error
-      data.push(...(halaman || []))
-      if (!halaman || halaman.length < 1000) break
-    }
-    const lokasiRes = await lokasiPromise
+    const data: any[] = docRes.data || []
     const lokasiMap = new Map<string, LokasiNode>()
     const rawLok: LokasiNode[] = lokasiRes?.allRaw || lokasiRes?.raw || []
     rawLok.forEach((l) => {
@@ -230,14 +232,9 @@ function DaftarDokumenContent() {
     const rows = data.map((row) => mapDocRow(row, lokasiMap))
     setDocuments(rows)
 
-
     // Load persetujuan_hapus logs untuk audit & hak hapus Superadmin
     try {
-      const { data: logs } = await supabase
-        .from('log_aktivitas')
-        .select('id, dokumen_id, keterangan, created_at')
-        .eq('aksi', 'persetujuan_hapus')
-        .not('dokumen_id', 'is', null)
+      const logs = logsRes.data
 
       if (logs && logs.length > 0) {
         const map: Record<string, { id: string; keterangan: string; created_at: string }> = {}
