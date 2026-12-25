@@ -1447,6 +1447,11 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           Foto berkas fisik yang sudah ditempatkan di Rak &amp; Boks yang sesuai untuk diajukan ke Atasan.
                         </p>
                         <p className="mt-1 text-xs text-[#64748B]">Ukuran foto maksimal 5 MB.</p>
+                        {!doc.boks_id && currentUserRole === 'atasan_inaktif' && (
+                          <p className="mt-1 text-xs text-[#64748B]">
+                            PIC Arsip Inaktif dapat mengatur lokasi dan boks dokumen ini.
+                          </p>
+                        )}
                         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                           {!doc.boks_id && currentUserRole !== 'atasan_inaktif' && (
                             <Link
@@ -1457,29 +1462,16 @@ export default function DetailDokumenPage({ params }: PageProps) {
                               <span>Atur Lokasi Rak &amp; Boks</span>
                             </Link>
                           )}
-                          {!doc.boks_id && currentUserRole === 'atasan_inaktif' && <p className="text-xs text-[#64748B]">PIC Arsip Inaktif dapat mengatur lokasi dan boks dokumen ini.</p>}
                           {currentUserRole && currentUserRole !== 'staff' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => buktiFisikInputRef.current?.click()}
-                                disabled={uploadingBuktiFisik || memprosesFoto4K}
-                                className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50"
-                              >
-                                <Upload className="h-4 w-4" />
-                                <span>Unggah Foto</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={bukaKameraBukti}
-                                disabled={uploadingBuktiFisik || memprosesFoto4K}
-                                aria-label="Buka kamera"
-                                title="Ambil foto dari kamera"
-                                className="inline-flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1E86C8] hover:bg-[#EEF7FD] disabled:opacity-50"
-                              >
-                                <Camera className="h-4 w-4" />
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => buktiFisikInputRef.current?.click()}
+                              disabled={uploadingBuktiFisik || memprosesFoto4K}
+                              className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50"
+                            >
+                              <Upload className="h-4 w-4" />
+                              <span>Unggah Foto</span>
+                            </button>
                           )}
                         </div>
                       </>
