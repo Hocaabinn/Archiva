@@ -91,6 +91,10 @@ export async function POST(
       catatan = typeof body.catatan === 'string' ? body.catatan.trim() : ''
     }
 
+    if (berkasBaru && berkasBaru.type.startsWith('image/') && berkasBaru.size > 5 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Ukuran foto maksimal 5 MB.' }, { status: 400 })
+    }
+
     const admin = createAdminClient()
 
     const kolomDokumen =

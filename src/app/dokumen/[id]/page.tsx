@@ -194,6 +194,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const streamBuktiRef = useRef<MediaStream | null>(null)
 
   const prosesFotoBukti = async (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      setToast({ type: 'error', text: 'Ukuran foto maksimal 5 MB. Pilih foto yang lebih kecil.' })
+      return
+    }
     setMemprosesFoto4K(true)
     setKeteranganFoto4K('')
     const sourceUrl = URL.createObjectURL(file)
@@ -220,6 +224,10 @@ export default function DetailDokumenPage({ params }: PageProps) {
         setKeteranganFoto4K('Foto diperbesar hingga sisi terpanjang 3840 piksel. Detail tetap mengikuti foto asli.')
       } else {
         setKeteranganFoto4K('Foto asli sudah memiliki sisi terpanjang minimal 3840 piksel.')
+      }
+      if (hasil.size > 5 * 1024 * 1024) {
+        setToast({ type: 'error', text: 'Ukuran foto setelah diproses melebihi 5 MB. Pilih foto yang lebih kecil.' })
+        return
       }
       if (pendingBuktiFisikPreview) URL.revokeObjectURL(pendingBuktiFisikPreview)
       setPendingBuktiFisikFile(hasil)
@@ -978,7 +986,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
             Kembali ke Daftar Dokumen
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             {doc.status === 'aktif' && (
               <>
                 <Link
@@ -993,7 +1001,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
             {doc.status === 'inaktif' && (
               <Link
                 href={`/peminjaman?dokumen_id=${doc.id}`}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2A92D6] sm:flex-none"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-center text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2A92D6] sm:w-auto"
               >
                 <BookOpenCheck className="h-4 w-4" />
                 Ajukan Peminjaman
@@ -1007,7 +1015,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
               <button
                 type="button"
                 onClick={() => setModalType('hapus_permanen')}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#D64545] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#B91C1C] sm:flex-none cursor-pointer"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#D64545] px-4 py-2 text-center text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#B91C1C] sm:w-auto cursor-pointer"
                 title="Hapus permanen berkas dan dokumen"
               >
                 <Trash2 className="h-4 w-4" />
@@ -1415,6 +1423,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         <p className="mt-1 text-xs text-[#94A3B8]">
                           Foto berkas fisik yang sudah ditempatkan di Rak &amp; Boks yang sesuai untuk diajukan ke Atasan.
                         </p>
+                        {doc.boks_id && <p className="mt-1 text-xs text-[#64748B]">Ukuran foto maksimal 5 MB.</p>}
                         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                           {!doc.boks_id && (
                             <Link
