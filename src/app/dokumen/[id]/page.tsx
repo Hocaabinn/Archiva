@@ -187,6 +187,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [keteranganFoto4K, setKeteranganFoto4K] = useState('')
   const [pendingBuktiFisikFile, setPendingBuktiFisikFile] = useState<File | null>(null)
   const [pendingBuktiFisikPreview, setPendingBuktiFisikPreview] = useState<string | null>(null)
+  const [lihatFotoSebelumKirim, setLihatFotoSebelumKirim] = useState(false)
   const buktiFisikInputRef = useRef<HTMLInputElement | null>(null)
   const [kameraBuktiAktif, setKameraBuktiAktif] = useState(false)
   const videoBuktiRef = useRef<HTMLVideoElement | null>(null)
@@ -1316,6 +1317,9 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  {doc.boks_id && (currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && (
+                    <button type="button" onClick={bukaKameraBukti} disabled={uploadingBuktiFisik || memprosesFoto4K} aria-label="Ambil foto bukti fisik" title="Ambil foto bukti fisik" className="inline-flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1E86C8] hover:bg-[#EEF7FD] disabled:opacity-50"><Camera className="h-4 w-4" /></button>
+                  )}
                   {doc.status === 'menunggu_persetujuan' && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]">
                       <Clock className="h-3 w-3" />
@@ -1363,19 +1367,20 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
                     {pendingBuktiFisikFile && pendingBuktiFisikPreview ? (
                       <div className="space-y-3">
-                        <div className="mx-auto max-w-xs overflow-hidden rounded-lg border border-[#DCE3EE] bg-white p-1.5">
+                        <button type="button" onClick={() => setLihatFotoSebelumKirim(true)} aria-label="Lihat foto bukti" className="mx-auto block max-w-xs overflow-hidden rounded-lg border border-[#DCE3EE] bg-white p-1.5">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={pendingBuktiFisikPreview}
                             alt="Preview bukti berkas fisik"
                             className="max-h-48 w-full rounded object-contain"
                           />
-                        </div>
+                        </button>
                         <p className="text-xs font-medium text-[#1F2333] truncate">
                           {pendingBuktiFisikFile.name} ({(pendingBuktiFisikFile.size / 1024 / 1024).toFixed(2)} MB)
                         </p>
                         {keteranganFoto4K && <p className="text-xs text-[#64748B]">{keteranganFoto4K}</p>}
                         <div className="flex flex-wrap items-center justify-center gap-2">
+                          <button type="button" onClick={() => { URL.revokeObjectURL(pendingBuktiFisikPreview); setPendingBuktiFisikPreview(null); setPendingBuktiFisikFile(null); setKeteranganFoto4K('') }} disabled={uploadingBuktiFisik} aria-label="Hapus foto yang belum dikirim" title="Hapus foto" className="inline-flex items-center justify-center rounded-lg border border-[#FECACA] bg-white p-2 text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-50"><X className="h-4 w-4" /></button>
                           <button
                             type="button"
                             onClick={bukaKameraBukti}
@@ -1396,7 +1401,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                             ) : (
                               <Send className="h-3.5 w-3.5" />
                             )}
-                            <span>{uploadingBuktiFisik ? 'Mengirim...' : 'Kirim ke Atasan'}</span>
+                            <span>{uploadingBuktiFisik ? 'Mengirim...' : doc.status === 'inaktif' ? 'Kirim ke Atasan Inaktif' : 'Kirim ke Atasan'}</span>
                           </button>
                         </div>
                       </div>
@@ -1634,6 +1639,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
       </div>
 
       {/* ================= MODAL PRATINJAU BERKAS (PDF / GAMBAR / BERKAS LAIN) ================= */}
+      {lihatFotoSebelumKirim && pendingBuktiFisikPreview && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4" onClick={() => setLihatFotoSebelumKirim(false)}>
+          <div className="w-full max-w-4xl overflow-hidden rounded-xl bg-white" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[#ECEEF5] px-4 py-3"><h3 className="text-sm font-semibold text-[#1F2333]">Pratinjau foto bukti</h3><button type="button" onClick={() => setLihatFotoSebelumKirim(false)} aria-label="Tutup pratinjau" className="rounded p-1 text-[#64748B] hover:bg-[#F1F5F9]"><X className="h-5 w-5" /></button></div>
+            <div className="flex max-h-[75vh] justify-center overflow-auto bg-[#F1F5F9] p-3"><img src={pendingBuktiFisikPreview} alt="Foto bukti fisik" className="max-h-[70vh] max-w-full object-contain" /></div>
+          </div>
+        </div>
+      )}
       {previewFile && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-6 animate-in fade-in duration-150"
