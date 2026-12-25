@@ -141,7 +141,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [lampiranList, setLampiranList] = useState<Lampiran[]>([])
   const [fotoBuktiTransfer, setFotoBuktiTransfer] = useState<FotoBuktiTransfer[]>([])
   const [dokumenBoksList, setDokumenBoksList] = useState<DokumenBoksInfo[]>([])
-  const [saranPenyimpanan, setSaranPenyimpanan] = useState<{ lokasi: string; boks: string; sisa: number } | null>(null)
+  const [saranPenyimpanan, setSaranPenyimpanan] = useState<{ lokasi: string; boks: string; sisa: number; rakId: string; baru: boolean } | null>(null)
   const [saranDimuat, setSaranDimuat] = useState(false)
   const [logList, setLogList] = useState<LogItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -451,23 +451,44 @@ export default function DetailDokumenPage({ params }: PageProps) {
         ])
         if (!lokRes.ok || !boksRes.ok) throw new Error('Rekomendasi tidak tersedia')
         const [lokData, boksData] = await Promise.all([lokRes.json(), boksRes.json()])
-        const lokasi: { id: string; nama: string; tingkat: string; parent_id: string | null; status: string }[] = lokData.raw || []
+        const lokasi: { id: string; nama: string; tingkat: string; parent_id: string | null; status: string; kapasitas_boks?: number }[] = lokData.raw || []
         const byId = new Map(lokasi.map((item) => [item.id, item]))
         const inputLokasi = (doc!.lokasi_saat_ini || '').split(/\s*(?:>|→)\s*/).map((part) => part.trim().toLowerCase()).filter(Boolean)
         const candidates = (boksData.data || []).flatMap((boks: { rak_id: string; nomor_boks: string; status: string; jumlah_lembar_terisi: number; sisa_lembar: number }) => {
           const rak = byId.get(boks.rak_id)
           const ruangan = rak?.parent_id ? byId.get(rak.parent_id) : undefined
           const gedung = ruangan?.parent_id ? byId.get(ruangan.parent_id) : undefined
-          if (!rak || !ruangan || !gedung || rak.status !== 'Aktif' || ruangan.status !== 'Aktif' || gedung.status !== 'Aktif' || boks.status !== 'Aktif' || boks.jumlah_lembar_terisi !== 0 || boks.sisa_lembar < (doc!.jumlah_halaman || 1)) return []
+          if (!rak || !ruangan || !gedung || rak.status !== 'Aktif' || ruangan.status !== 'Aktif' || gedung.status !== 'Aktif' || boks.status !== 'Aktif' || boks.sisa_lembar < (doc!.jumlah_halaman || 1)) return []
           const parts = [gedung.nama, ruangan.nama, rak.nama]
           const lokasiText = parts.join(' > ')
           if (!/inaktif|record/i.test(lokasiText)) return []
           const cocok = inputLokasi.length === 3 && parts.every((part, i) => part.trim().toLowerCase() === inputLokasi[i])
-          return [{ lokasi: lokasiText, boks: boks.nomor_boks, sisa: boks.sisa_lembar, cocok }]
+          return [{ lokasi: lokasiText, boks: boks.nomor_boks, sisa: boks.sisa_lembar, cocok, rakId: rak.id, baru: false, kosong: boks.jumlah_lembar_terisi === 0 }]
         })
         // Jika lokasi sudah tercatat, rekomendasikan boks di rak tersebut saja.
-        const lokasiDikenal = lokasi.some((rak) => rak.tingkat === 'Rak' && inputLokasi.length === 3 && rak.nama.trim().toLowerCase() === inputLokasi[2])
-        const pilihan = lokasiDikenal ? candidates.find((item: { cocok: boolean }) => item.cocok) : candidates[0]
+        const rakTersedia = lokasi.flatMap((rak) => {
+          if (rak.tingkat !== 'Rak' || rak.status !== 'Aktif') return []
+          const ruangan = rak.parent_id ? byId.get(rak.parent_id) : undefined
+          const gedung = ruangan?.parent_id ? byId.get(ruangan.parent_id) : undefined
+          if (!ruangan || !gedung || ruangan.status !== 'Aktif' || gedung.status !== 'Aktif') return []
+          const parts = [gedung.nama, ruangan.nama, rak.nama]
+          if (!/inaktif|record/i.test(parts.join(' '))) return []
+          return [{ rak, lokasi: parts.join(' > '), cocok: inputLokasi.length === 3 && parts.every((part, i) => part.trim().toLowerCase() === inputLokasi[i]) }]
+        })
+        const lokasiDikenal = rakTersedia.some((item) => item.cocok)
+        const eligible = candidates.filter((item: { cocok: boolean }) => !lokasiDikenal || item.cocok)
+        eligible.sort((a: { kosong: boolean }, b: { kosong: boolean }) => Number(b.kosong) - Number(a.kosong))
+        let pilihan = eligible[0] || null
+        if (!pilihan) {
+          const rakBaru = rakTersedia.find((item) => (!lokasiDikenal || item.cocok) && (boksData.data || []).filter((b: { rak_id: string }) => b.rak_id === item.rak.id).length < (item.rak.kapasitas_boks || 5))
+          if (rakBaru) {
+            const res = await fetch(`/api/boks?rak_id=${encodeURIComponent(rakBaru.rak.id)}&jumlah_halaman=${doc!.jumlah_halaman || 1}`, { signal: controller.signal })
+            if (res.ok) {
+              const data = await res.json()
+              if (data.rekomendasi?.mode === 'boks_baru') pilihan = { lokasi: rakBaru.lokasi, boks: data.rekomendasi.nomor_boks_baru, sisa: data.rekomendasi.kapasitas_maks_lembar, rakId: rakBaru.rak.id, baru: true }
+            }
+          }
+        }
         if (!controller.signal.aborted) setSaranPenyimpanan(pilihan || null)
       } catch {
         if (!controller.signal.aborted) setSaranPenyimpanan(null)
@@ -1354,8 +1375,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
                     <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi</span>
                     {saranPenyimpanan ? (
-                      <p className="mt-2">{saranPenyimpanan.lokasi} &gt; Boks {saranPenyimpanan.boks} <span className="text-[#64748B]">(kosong, kapasitas {saranPenyimpanan.sisa} lembar)</span></p>
-                    ) : <p className="mt-2">{saranDimuat ? 'Belum ada boks kosong yang sesuai. Pilih lokasi dan boks di Penyimpanan Dokumen.' : 'Memuat rekomendasi lokasi dan boks…'}</p>}
+                      <p className="mt-2">{saranPenyimpanan.lokasi} &gt; {saranPenyimpanan.baru ? 'Boks baru' : 'Boks'} {saranPenyimpanan.boks} <span className="text-[#64748B]">({saranPenyimpanan.baru ? 'kapasitas' : 'tersedia'} {saranPenyimpanan.sisa} lembar)</span></p>
+                    ) : <p className="mt-2">{saranDimuat ? 'Tidak ada boks atau rak yang cukup tersedia untuk dokumen ini.' : 'Memuat rekomendasi lokasi dan boks…'}</p>}
                   </div>
                 )}
                 {fotoBuktiTransfer.map((foto) => (
@@ -1425,15 +1446,16 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         </p>
                         {doc.boks_id && <p className="mt-1 text-xs text-[#64748B]">Ukuran foto maksimal 5 MB.</p>}
                         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                          {!doc.boks_id && (
+                          {!doc.boks_id && currentUserRole !== 'atasan_inaktif' && (
                             <Link
-                              href="/serah-terima"
+                              href={`/serah-terima?kode=${encodeURIComponent(doc.kode_arsip)}${saranPenyimpanan ? `&rak_id=${encodeURIComponent(saranPenyimpanan.rakId)}` : ''}`}
                               className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6]"
                             >
                               <MapPin className="h-4 w-4" />
-                              <span>Atur Lokasi Rak &amp; Boks →</span>
+                              <span>Atur Lokasi Rak &amp; Boks</span>
                             </Link>
                           )}
+                          {!doc.boks_id && currentUserRole === 'atasan_inaktif' && <p className="text-xs text-[#64748B]">PIC Arsip Inaktif dapat mengatur lokasi dan boks dokumen ini.</p>}
                           {doc.boks_id && <button type="button" onClick={() => buktiFisikInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9]"><Upload className="h-4 w-4" /> Unggah Foto</button>}
                         </div>
                       </>
