@@ -141,6 +141,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [lampiranList, setLampiranList] = useState<Lampiran[]>([])
   const [fotoBuktiTransfer, setFotoBuktiTransfer] = useState<FotoBuktiTransfer[]>([])
   const [dokumenBoksList, setDokumenBoksList] = useState<DokumenBoksInfo[]>([])
+  const [saranPenyimpanan, setSaranPenyimpanan] = useState<{ lokasi: string; boks: string; sisa: number } | null>(null)
+  const [saranDimuat, setSaranDimuat] = useState(false)
   const [logList, setLogList] = useState<LogItem[]>([])
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -342,6 +344,47 @@ export default function DetailDokumenPage({ params }: PageProps) {
     setTimeout(() => setToast(null), 4000)
   }
 
+  useEffect(() => {
+    if (!doc || doc.status !== 'inaktif' || doc.boks_id || dokumenBoksList.length) return
+    const controller = new AbortController()
+    setSaranDimuat(false)
+    setSaranPenyimpanan(null)
+    async function muatSaran() {
+      try {
+        const [lokRes, boksRes] = await Promise.all([
+          fetch('/api/lokasi?status=Aktif', { signal: controller.signal }),
+          fetch(`/api/boks?jumlah_halaman=${doc!.jumlah_halaman || 1}`, { signal: controller.signal }),
+        ])
+        if (!lokRes.ok || !boksRes.ok) throw new Error('Rekomendasi tidak tersedia')
+        const [lokData, boksData] = await Promise.all([lokRes.json(), boksRes.json()])
+        const lokasi: { id: string; nama: string; tingkat: string; parent_id: string | null; status: string }[] = lokData.raw || []
+        const byId = new Map(lokasi.map((item) => [item.id, item]))
+        const inputLokasi = (doc!.lokasi_saat_ini || '').split(/\s*(?:>|→)\s*/).map((part) => part.trim().toLowerCase()).filter(Boolean)
+        const candidates = (boksData.data || []).flatMap((boks: { rak_id: string; nomor_boks: string; status: string; jumlah_lembar_terisi: number; sisa_lembar: number }) => {
+          const rak = byId.get(boks.rak_id)
+          const ruangan = rak?.parent_id ? byId.get(rak.parent_id) : undefined
+          const gedung = ruangan?.parent_id ? byId.get(ruangan.parent_id) : undefined
+          if (!rak || !ruangan || !gedung || rak.status !== 'Aktif' || ruangan.status !== 'Aktif' || gedung.status !== 'Aktif' || boks.status !== 'Aktif' || boks.jumlah_lembar_terisi !== 0 || boks.sisa_lembar < (doc!.jumlah_halaman || 1)) return []
+          const parts = [gedung.nama, ruangan.nama, rak.nama]
+          const lokasiText = parts.join(' > ')
+          if (!/inaktif|record/i.test(lokasiText)) return []
+          const cocok = inputLokasi.length === 3 && parts.every((part, i) => part.trim().toLowerCase() === inputLokasi[i])
+          return [{ lokasi: lokasiText, boks: boks.nomor_boks, sisa: boks.sisa_lembar, cocok }]
+        })
+        // Jika lokasi sudah tercatat, rekomendasikan boks di rak tersebut saja.
+        const lokasiDikenal = lokasi.some((rak) => rak.tingkat === 'Rak' && inputLokasi.length === 3 && rak.nama.trim().toLowerCase() === inputLokasi[2])
+        const pilihan = lokasiDikenal ? candidates.find((item: { cocok: boolean }) => item.cocok) : candidates[0]
+        if (!controller.signal.aborted) setSaranPenyimpanan(pilihan || null)
+      } catch {
+        if (!controller.signal.aborted) setSaranPenyimpanan(null)
+      } finally {
+        if (!controller.signal.aborted) setSaranDimuat(true)
+      }
+    }
+    void muatSaran()
+    return () => controller.abort()
+  }, [doc, dokumenBoksList])
+
   // Load Data Dokumen
   const loadDocumentData = useCallback(async () => {
     try {
@@ -403,7 +446,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
         pemilik_nama: (d.pemilik as any)?.nama_lengkap || (d.pemilik as any)?.email || 'PIC Arsip Aktif',
         pemegang_saat_ini: d.pemegang_saat_ini,
         pemegang_nama: (d.pemegang as any)?.nama_lengkap || (d.pemegang as any)?.email || 'Pemegang',
-        lokasi_saat_ini: d.lokasi_saat_ini || 'Ruang Arsip Aktif',
+        lokasi_saat_ini: d.lokasi_saat_ini || 'Lokasi belum dipilih',
         tanggal_dokumen: d.tanggal_dokumen,
         tanggal_masuk: d.tanggal_masuk,
         tanggal_disetujui: d.tanggal_disetujui,
@@ -823,7 +866,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
             ))}
           </div>
         ) : (
-          '-'
+          'Boks belum dipilih'
         ),
     },
     { icon: ShieldCheck, label: 'Unit Organisasi', value: doc.unit_nama || 'Keuangan' },
@@ -1206,6 +1249,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 </div>
               </div>
               <div className="space-y-3 p-5">
+                {doc.status === 'inaktif' && !doc.boks_id && dokumenBoksList.length === 0 && (
+                  <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
+                    <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi</span>
+                    {saranPenyimpanan ? (
+                      <p className="mt-2">{saranPenyimpanan.lokasi} &gt; Boks {saranPenyimpanan.boks} <span className="text-[#64748B]">(kosong, kapasitas {saranPenyimpanan.sisa} lembar)</span></p>
+                    ) : <p className="mt-2">{saranDimuat ? 'Belum ada boks kosong yang sesuai. Pilih lokasi dan boks di Penyimpanan Dokumen.' : 'Memuat rekomendasi lokasi dan boks…'}</p>}
+                  </div>
+                )}
                 {fotoBuktiTransfer.map((foto) => (
                   <div key={`transfer-${foto.id}`} className="flex flex-col gap-3 rounded-xl border border-[#DCE3EE] bg-[#F8FBFE] p-3 sm:flex-row sm:items-center">
                     <div className="flex h-36 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#DCE3EE] bg-white sm:w-48">
@@ -1294,7 +1345,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                             </button>
                           ) : (
                             <Link
-                              href="/penyimpanan-dokumen"
+                              href="/serah-terima"
                               className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6]"
                             >
                               <MapPin className="h-4 w-4" />
