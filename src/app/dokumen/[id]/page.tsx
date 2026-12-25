@@ -1348,7 +1348,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  {(currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && (
+                  {currentUserRole && currentUserRole !== 'staff' && (
                     <button type="button" onClick={bukaKameraBukti} disabled={uploadingBuktiFisik || memprosesFoto4K} aria-label="Ambil foto bukti fisik" title="Ambil foto bukti fisik" className="inline-flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1E86C8] hover:bg-[#EEF7FD] disabled:opacity-50"><Camera className="h-4 w-4" /></button>
                   )}
                   {doc.status === 'menunggu_persetujuan' && (
@@ -1458,7 +1458,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                             </Link>
                           )}
                           {!doc.boks_id && currentUserRole === 'atasan_inaktif' && <p className="text-xs text-[#64748B]">PIC Arsip Inaktif dapat mengatur lokasi dan boks dokumen ini.</p>}
-                          {(currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && (
+                          {currentUserRole && currentUserRole !== 'staff' && (
                             <>
                               <button
                                 type="button"
