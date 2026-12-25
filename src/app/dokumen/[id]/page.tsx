@@ -1367,7 +1367,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
                     {pendingBuktiFisikFile && pendingBuktiFisikPreview ? (
                       <div className="space-y-3">
-                        <button type="button" onClick={() => setLihatFotoSebelumKirim(true)} aria-label="Lihat foto bukti" className="mx-auto block max-w-xs overflow-hidden rounded-lg border border-[#DCE3EE] bg-white p-1.5">
+                        <div className="relative mx-auto w-fit max-w-xs">
+                        <button type="button" onClick={() => setLihatFotoSebelumKirim(true)} aria-label="Lihat foto bukti" className="block overflow-hidden rounded-lg border border-[#DCE3EE] bg-white p-1.5">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={pendingBuktiFisikPreview}
@@ -1375,12 +1376,13 @@ export default function DetailDokumenPage({ params }: PageProps) {
                             className="max-h-48 w-full rounded object-contain"
                           />
                         </button>
+                        <button type="button" onClick={() => { URL.revokeObjectURL(pendingBuktiFisikPreview); setPendingBuktiFisikPreview(null); setPendingBuktiFisikFile(null); setKeteranganFoto4K('') }} disabled={uploadingBuktiFisik} aria-label="Hapus foto yang belum dikirim" title="Hapus foto" className="absolute right-2 top-2 inline-flex items-center justify-center rounded-full border border-white bg-[#1F2937]/80 p-1.5 text-white shadow hover:bg-[#DC2626] disabled:opacity-50"><X className="h-4 w-4" /></button>
+                        </div>
                         <p className="text-xs font-medium text-[#1F2333] truncate">
                           {pendingBuktiFisikFile.name} ({(pendingBuktiFisikFile.size / 1024 / 1024).toFixed(2)} MB)
                         </p>
                         {keteranganFoto4K && <p className="text-xs text-[#64748B]">{keteranganFoto4K}</p>}
                         <div className="flex flex-wrap items-center justify-center gap-2">
-                          <button type="button" onClick={() => { URL.revokeObjectURL(pendingBuktiFisikPreview); setPendingBuktiFisikPreview(null); setPendingBuktiFisikFile(null); setKeteranganFoto4K('') }} disabled={uploadingBuktiFisik} aria-label="Hapus foto yang belum dikirim" title="Hapus foto" className="inline-flex items-center justify-center rounded-lg border border-[#FECACA] bg-white p-2 text-[#DC2626] hover:bg-[#FEF2F2] disabled:opacity-50"><X className="h-4 w-4" /></button>
                           <button
                             type="button"
                             onClick={bukaKameraBukti}
@@ -1414,17 +1416,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           Foto berkas fisik yang sudah ditempatkan di Rak &amp; Boks yang sesuai untuk diajukan ke Atasan.
                         </p>
                         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                          {doc.boks_id ? (
-                            <button
-                              type="button"
-                              onClick={bukaKameraBukti}
-                              disabled={uploadingBuktiFisik}
-                              className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50"
-                            >
-                              <Camera className="h-4 w-4" />
-                              <span>Foto Bukti Fisik &amp; Rak/Boks</span>
-                            </button>
-                          ) : (
+                          {!doc.boks_id && (
                             <Link
                               href="/serah-terima"
                               className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6]"
