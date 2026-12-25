@@ -30,3 +30,4 @@ services:
       GO_BACKEND_URL: "http://backend-go:8080"
     ports:
       - "3000:3000"
+
