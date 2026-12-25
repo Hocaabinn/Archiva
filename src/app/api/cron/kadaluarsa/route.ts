@@ -7,6 +7,7 @@ import {
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
 import { alokasiBoks, lepaskanReservasiKedaluwarsa } from '@/lib/server-boks'
+import { panggilGoBackend } from '@/lib/go-backend'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,6 +62,22 @@ async function runKadaluarsaCron(request: NextRequest) {
           { status: 401 }
         )
       }
+    }
+
+    // Opsional: delegasikan ke worker `backend-go` jika `GO_BACKEND_URL` aktif & terjangkau.
+    const goRes = await panggilGoBackend('/api/v1/cron/kadaluarsa', {
+      method: 'POST',
+      headers: {
+        ...(cronSecret ? { Authorization: `Bearer ${cronSecret}` } : {}),
+        ...(authHeader && !cronSecret ? { Authorization: authHeader } : {}),
+      },
+      timeoutMs: 8000,
+    })
+    if (goRes && goRes.ok) {
+      const goData = await goRes.json().catch(() => ({}))
+      return NextResponse.json(goData, {
+        headers: { 'x-archiva-worker': 'backend-go' },
+      })
     }
 
     const today = new Date()
