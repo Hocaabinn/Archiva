@@ -1346,7 +1346,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  {doc.boks_id && (currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && (
+                  {(currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && (
                     <button type="button" onClick={bukaKameraBukti} disabled={uploadingBuktiFisik || memprosesFoto4K} aria-label="Ambil foto bukti fisik" title="Ambil foto bukti fisik" className="inline-flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1E86C8] hover:bg-[#EEF7FD] disabled:opacity-50"><Camera className="h-4 w-4" /></button>
                   )}
                   {doc.status === 'menunggu_persetujuan' && (
@@ -1444,7 +1444,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         <p className="mt-1 text-xs text-[#94A3B8]">
                           Foto berkas fisik yang sudah ditempatkan di Rak &amp; Boks yang sesuai untuk diajukan ke Atasan.
                         </p>
-                        {doc.boks_id && <p className="mt-1 text-xs text-[#64748B]">Ukuran foto maksimal 5 MB.</p>}
+                        <p className="mt-1 text-xs text-[#64748B]">Ukuran foto maksimal 5 MB.</p>
                         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                           {!doc.boks_id && currentUserRole !== 'atasan_inaktif' && (
                             <Link
@@ -1456,7 +1456,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                             </Link>
                           )}
                           {!doc.boks_id && currentUserRole === 'atasan_inaktif' && <p className="text-xs text-[#64748B]">PIC Arsip Inaktif dapat mengatur lokasi dan boks dokumen ini.</p>}
-                          {doc.boks_id && <button type="button" onClick={() => buktiFisikInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9]"><Upload className="h-4 w-4" /> Unggah Foto</button>}
+                          {(currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && <button type="button" onClick={() => buktiFisikInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9]"><Upload className="h-4 w-4" /> Unggah Foto</button>}
                         </div>
                       </>
                     )}
