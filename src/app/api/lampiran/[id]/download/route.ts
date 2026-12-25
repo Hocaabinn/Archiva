@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { cekAksesBacaDokumen } from '@/lib/server-dokumen'
 
 export async function GET(
   request: NextRequest,
@@ -30,7 +31,7 @@ export async function GET(
     // 2. Ambil Profil dan Role Pengguna
     const { data: profile, error: profError } = await supabase
       .from('profiles')
-      .select('role')
+      .select('role, unit_id')
       .eq('id', user.id)
       .single()
 
@@ -57,9 +58,16 @@ export async function GET(
 
     const { data: doc } = await adminClient
       .from('dokumen')
-      .select('id, bucket, pemilik_id, pemegang_saat_ini, kode_arsip')
+      .select('id, bucket, status, unit_id, pemilik_id, pemegang_saat_ini, kode_arsip')
       .eq('id', lampiran.dokumen_id)
       .single()
+
+    if (!doc || !cekAksesBacaDokumen(profile, user.id, doc)) {
+      return NextResponse.json(
+        { error: 'Akses Ditolak: Anda tidak memiliki izin untuk mengunduh lampiran ini.' },
+        { status: 403 }
+      )
+    }
 
     // 6. Buat Signed URL Berumur Pendek (60 detik)
     // preview=true: tampilkan isi berkas di browser (tanpa Content-Disposition: attachment).

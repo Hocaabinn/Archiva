@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { cekAksesBacaDokumen } from '@/lib/server-dokumen'
 
 export async function GET(
   _req: NextRequest,
@@ -22,15 +23,29 @@ export async function GET(
       return NextResponse.json({ error: 'Tidak terautentikasi.' }, { status: 401 })
     }
 
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, unit_id')
+      .eq('id', user.id)
+      .single()
+
+    if (!profile) {
+      return NextResponse.json({ error: 'Profil pengguna tidak ditemukan.' }, { status: 403 })
+    }
+
     const admin = createAdminClient()
     const { data: doc, error: docErr } = await admin
       .from('dokumen')
-      .select('id, bucket')
+      .select('id, bucket, status, unit_id, pemilik_id')
       .eq('id', id)
       .single()
 
     if (docErr || !doc) {
       return NextResponse.json({ error: 'Dokumen tidak ditemukan.' }, { status: 404 })
+    }
+
+    if (!cekAksesBacaDokumen(profile, user.id, doc)) {
+      return NextResponse.json({ error: 'Akses Ditolak: Anda tidak berhak melihat bukti fisik dokumen ini.' }, { status: 403 })
     }
 
     const { data: lamps, error: lampErr } = await admin

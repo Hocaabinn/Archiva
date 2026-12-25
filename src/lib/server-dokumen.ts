@@ -5,6 +5,29 @@ import { kirimEmailNotifikasi } from '@/lib/server-email'
 export { validateKodeArsipSIG, extractSigTokens } from '@/lib/kode-arsip'
 
 /**
+ * Validasi otorisasi baca/unduh dokumen berdasarkan peran dan unit (anti-IDOR).
+ */
+export function cekAksesBacaDokumen(
+  profile: { role?: string | null; unit_id?: string | null },
+  userId: string,
+  doc: { status?: string | null; unit_id?: string | null; pemilik_id?: string | null }
+): boolean {
+  const role = profile.role || 'staff'
+  if (role === 'superadmin') return true
+  if (role === 'pic_inaktif' || role === 'atasan_inaktif') {
+    return doc.status === 'inaktif'
+  }
+  if (role === 'pic_aktif' || role === 'atasan_aktif') {
+    if (doc.status === 'inaktif') return true
+    if (doc.pemilik_id && doc.pemilik_id === userId) return true
+    if (profile.unit_id && doc.unit_id && profile.unit_id === doc.unit_id) return true
+    return false
+  }
+  // Staff hanya boleh membaca/mengunduh dokumen resmi (aktif / inaktif)
+  return doc.status === 'aktif' || doc.status === 'inaktif'
+}
+
+/**
  * Menerbitkan nomor Doc Voucher otomatis sistem (10 digit, diawali '19').
  * Mencari nomor voucher tertinggi yang ada di database, lalu menambahkan 1.
  * Format standar SIG: 1900000001 s.d. 1999999999.

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { cekAksesBacaDokumen } from '@/lib/server-dokumen'
 
 export async function GET(
   request: NextRequest,
@@ -30,7 +31,7 @@ export async function GET(
     // 2. Ambil Profil dan Role Pengguna
     const { data: profile, error: profError } = await supabase
       .from('profiles')
-      .select('role, nama, email')
+      .select('role, unit_id, nama, email')
       .eq('id', user.id)
       .single()
 
@@ -47,7 +48,7 @@ export async function GET(
     const adminClient = createAdminClient()
     const { data: doc, error: docError } = await adminClient
       .from('dokumen')
-      .select('id, kode_arsip, judul, file_path, bucket, pemilik_id, pemegang_saat_ini')
+      .select('id, kode_arsip, judul, file_path, bucket, status, unit_id, pemilik_id, pemegang_saat_ini')
       .eq('id', id)
       .single()
 
@@ -55,6 +56,14 @@ export async function GET(
       return NextResponse.json(
         { error: 'Dokumen arsip tidak ditemukan.' },
         { status: 404 }
+      )
+    }
+
+    // 5. Cek Otorisasi Unit & Status (Anti-IDOR)
+    if (!cekAksesBacaDokumen(profile, user.id, doc)) {
+      return NextResponse.json(
+        { error: 'Akses Ditolak: Anda tidak memiliki izin untuk mengunduh dokumen ini.' },
+        { status: 403 }
       )
     }
 
