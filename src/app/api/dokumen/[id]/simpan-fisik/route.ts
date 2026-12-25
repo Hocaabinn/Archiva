@@ -140,9 +140,9 @@ export async function POST(
     }
 
     const isInaktifDoc = doc.status === 'inaktif'
-    if (isInaktifDoc && !['pic_inaktif', 'superadmin'].includes(profile.role)) {
+    if (isInaktifDoc && !['pic_inaktif', 'atasan_inaktif', 'superadmin'].includes(profile.role)) {
       return NextResponse.json(
-        { error: 'Hanya PIC Arsip Inaktif yang dapat mengatur lokasi penyimpanan arsip Inaktif.' },
+        { error: 'Hanya PIC/Atasan Arsip Inaktif yang dapat mengatur lokasi penyimpanan arsip Inaktif.' },
         { status: 403 }
       )
     }

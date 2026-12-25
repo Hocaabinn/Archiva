@@ -1429,31 +1429,21 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         </p>
                       )}
                     </div>
-                    {saranPenyimpanan && (
+                    {saranPenyimpanan && currentUserRole && currentUserRole !== 'staff' && (
                       <div className="shrink-0">
-                        {currentUserRole === 'pic_aktif' || currentUserRole === 'pic_inaktif' || currentUserRole === 'superadmin' ? (
-                          <button
-                            type="button"
-                            onClick={handleTerapkanRekomendasi}
-                            disabled={menerapkanRekomendasi}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0369A1] disabled:opacity-50"
-                          >
-                            {menerapkanRekomendasi ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <MapPin className="h-3.5 w-3.5" />
-                            )}
-                            <span>{menerapkanRekomendasi ? 'Menyimpan...' : 'Terapkan ke Boks Ini'}</span>
-                          </button>
-                        ) : (
-                          <Link
-                            href={`/serah-terima?kode=${encodeURIComponent(doc.kode_arsip)}&rak_id=${encodeURIComponent(saranPenyimpanan.rakId)}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#3BA4E8] bg-white px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors"
-                          >
+                        <button
+                          type="button"
+                          onClick={handleTerapkanRekomendasi}
+                          disabled={menerapkanRekomendasi}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0369A1] disabled:opacity-50"
+                        >
+                          {menerapkanRekomendasi ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
                             <MapPin className="h-3.5 w-3.5" />
-                            <span>Buka Penyimpanan →</span>
-                          </Link>
-                        )}
+                          )}
+                          <span>{menerapkanRekomendasi ? 'Menyimpan...' : 'Terapkan ke Boks Ini'}</span>
+                        </button>
                       </div>
                     )}
                   </div>
