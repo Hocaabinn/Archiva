@@ -1249,6 +1249,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 </div>
               </div>
               <div className="space-y-3 p-5">
+                <input ref={buktiFisikInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSelectBuktiFisik} />
                 {doc.status === 'inaktif' && !doc.boks_id && dokumenBoksList.length === 0 && (
                   <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
                     <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi</span>
@@ -1270,16 +1271,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     </div>
                   </div>
                 ))}
-                {!buktiFisikLamp ? (
+                {!buktiFisikLamp || pendingBuktiFisikFile ? (
                   <div className="rounded-xl border border-dashed border-[#DCE3EE] bg-[#F8FAFC] px-4 py-6 text-center">
-                    <input
-                      ref={buktiFisikInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={handleSelectBuktiFisik}
-                    />
                     {pendingBuktiFisikFile && pendingBuktiFisikPreview ? (
                       <div className="space-y-3">
                         <div className="mx-auto max-w-xs overflow-hidden rounded-lg border border-[#DCE3EE] bg-white p-1.5">
@@ -1296,10 +1289,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              setCameraTarget('bukti_fisik')
-                              startCamera()
-                            }}
+                            onClick={() => buktiFisikInputRef.current?.click()}
                             disabled={uploadingBuktiFisik}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] hover:bg-[#F1F5F9] disabled:opacity-50"
                           >
@@ -1333,10 +1323,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           {doc.boks_id ? (
                             <button
                               type="button"
-                              onClick={() => {
-                              setCameraTarget('bukti_fisik')
-                              startCamera()
-                            }}
+                              onClick={() => buktiFisikInputRef.current?.click()}
                               disabled={uploadingBuktiFisik}
                               className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50"
                             >
@@ -1395,10 +1382,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setCameraTarget('bukti_fisik')
-                        startCamera()
-                      }}
+                      onClick={() => buktiFisikInputRef.current?.click()}
                       disabled={uploadingBuktiFisik}
                       title="Buka Kamera HD untuk Foto Bukti Fisik"
                       className="flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1F2333] shadow-xs transition-colors hover:bg-[#EEF7FD] hover:text-[#1E86C8] hover:border-[#3BA4E8] disabled:opacity-50"
