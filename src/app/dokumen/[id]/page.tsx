@@ -183,6 +183,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const [uploadingBuktiFisik, setUploadingBuktiFisik] = useState(false)
+  const [menerapkanRekomendasi, setMenerapkanRekomendasi] = useState(false)
   const [memprosesFoto4K, setMemprosesFoto4K] = useState(false)
   const [keteranganFoto4K, setKeteranganFoto4K] = useState('')
   const [pendingBuktiFisikFile, setPendingBuktiFisikFile] = useState<File | null>(null)
@@ -335,6 +336,42 @@ export default function DetailDokumenPage({ params }: PageProps) {
       })
     } finally {
       setUploadingBuktiFisik(false)
+    }
+  }
+
+  const handleTerapkanRekomendasi = async () => {
+    if (!doc || !saranPenyimpanan) return
+    setMenerapkanRekomendasi(true)
+    try {
+      const res = await fetch(`/api/dokumen/${doc.id}/simpan-fisik`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rak_id: saranPenyimpanan.rakId,
+          lokasi_label: saranPenyimpanan.lokasi,
+          mode_boks: saranPenyimpanan.baru ? 'boks_baru' : 'boks_lama',
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setToast({
+          type: 'error',
+          text: json.error || 'Gagal menerapkan rekomendasi Rak & Boks.',
+        })
+        return
+      }
+      setToast({
+        type: 'success',
+        text: `Dokumen berhasil dialokasikan ke ${saranPenyimpanan.lokasi} > Boks ${saranPenyimpanan.boks}.`,
+      })
+      window.location.reload()
+    } catch {
+      setToast({
+        type: 'error',
+        text: 'Terjadi kesalahan jaringan saat menerapkan rekomendasi.',
+      })
+    } finally {
+      setMenerapkanRekomendasi(false)
     }
   }
 
@@ -1374,11 +1411,51 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 {memprosesFoto4K && <p role="status" className="text-xs text-[#64748B]">Memproses foto…</p>}
                 <input ref={buktiFisikInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectBuktiFisik} />
                 {!doc.boks_id && dokumenBoksList.length === 0 && (
-                  <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
-                    <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi Otomatis</span>
-                    {saranPenyimpanan ? (
-                      <p className="mt-2">{saranPenyimpanan.lokasi} &gt; {saranPenyimpanan.baru ? 'Boks baru' : 'Boks'} {saranPenyimpanan.boks} <span className="text-[#64748B]">({saranPenyimpanan.baru ? 'kapasitas' : 'tersedia'} {saranPenyimpanan.sisa} lembar)</span></p>
-                    ) : <p className="mt-2">{saranDimuat ? 'Tidak ada boks atau rak yang cukup tersedia untuk dokumen ini.' : 'Memuat rekomendasi lokasi dan boks…'}</p>}
+                  <div className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">
+                        Rekomendasi Otomatis
+                      </span>
+                      {saranPenyimpanan ? (
+                        <p className="mt-1.5 font-medium text-[#0F172A]">
+                          {saranPenyimpanan.lokasi} &gt; {saranPenyimpanan.baru ? 'Boks baru' : 'Boks'} {saranPenyimpanan.boks}{' '}
+                          <span className="font-normal text-[#64748B]">
+                            ({saranPenyimpanan.baru ? 'kapasitas' : 'tersedia'} {saranPenyimpanan.sisa} lembar)
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="mt-1.5">
+                          {saranDimuat ? 'Tidak ada boks atau rak yang cukup tersedia untuk dokumen ini.' : 'Memuat rekomendasi lokasi dan boks…'}
+                        </p>
+                      )}
+                    </div>
+                    {saranPenyimpanan && (
+                      <div className="shrink-0">
+                        {currentUserRole === 'pic_aktif' || currentUserRole === 'pic_inaktif' || currentUserRole === 'superadmin' ? (
+                          <button
+                            type="button"
+                            onClick={handleTerapkanRekomendasi}
+                            disabled={menerapkanRekomendasi}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0369A1] disabled:opacity-50"
+                          >
+                            {menerapkanRekomendasi ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <MapPin className="h-3.5 w-3.5" />
+                            )}
+                            <span>{menerapkanRekomendasi ? 'Menyimpan...' : 'Terapkan ke Boks Ini'}</span>
+                          </button>
+                        ) : (
+                          <Link
+                            href={`/serah-terima?kode=${encodeURIComponent(doc.kode_arsip)}&rak_id=${encodeURIComponent(saranPenyimpanan.rakId)}`}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#3BA4E8] bg-white px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-[#E0F2FE] transition-colors"
+                          >
+                            <MapPin className="h-3.5 w-3.5" />
+                            <span>Buka Penyimpanan →</span>
+                          </Link>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 {fotoBuktiTransfer.map((foto) => (
