@@ -41,6 +41,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   reactStrictMode: true,
   // Default 10 MB memotong unggahan. Berkas utama 25 MB + lampiran 25 MB + isian form.
   experimental: { proxyClientMaxBodySize: "55mb" },

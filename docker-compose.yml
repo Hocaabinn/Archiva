@@ -1,0 +1,32 @@
+services:
+  backend-go:
+    build:
+      context: ./backend-go
+      dockerfile: Dockerfile
+    container_name: archiva-backend-go
+    restart: unless-stopped
+    env_file:
+      - .env.local
+    environment:
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    container_name: archiva-web
+    restart: unless-stopped
+    depends_on:
+      - backend-go
+    env_file:
+      - .env.local
+    environment:
+      PORT: "3000"
+      GO_BACKEND_URL: "http://backend-go:8080"
+    ports:
+      - "3000:3000"
