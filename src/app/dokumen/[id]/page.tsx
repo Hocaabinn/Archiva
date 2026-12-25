@@ -183,19 +183,52 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const [uploadingBuktiFisik, setUploadingBuktiFisik] = useState(false)
+  const [memprosesFoto4K, setMemprosesFoto4K] = useState(false)
+  const [keteranganFoto4K, setKeteranganFoto4K] = useState('')
   const [pendingBuktiFisikFile, setPendingBuktiFisikFile] = useState<File | null>(null)
   const [pendingBuktiFisikPreview, setPendingBuktiFisikPreview] = useState<string | null>(null)
   const buktiFisikInputRef = useRef<HTMLInputElement | null>(null)
 
-  const handleSelectBuktiFisik = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectBuktiFisik = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (pendingBuktiFisikPreview) {
-      URL.revokeObjectURL(pendingBuktiFisikPreview)
+    setMemprosesFoto4K(true)
+    setKeteranganFoto4K('')
+    const sourceUrl = URL.createObjectURL(file)
+    try {
+      const image = new Image()
+      image.src = sourceUrl
+      await image.decode()
+      const sisiTerpanjang = Math.max(image.naturalWidth, image.naturalHeight)
+      if (!sisiTerpanjang) throw new Error('Ukuran foto tidak dapat dibaca')
+      let hasil = file
+      if (sisiTerpanjang < 3840) {
+        const scale = 3840 / sisiTerpanjang
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(image.naturalWidth * scale)
+        canvas.height = Math.round(image.naturalHeight * scale)
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Pemrosesan foto tidak tersedia')
+        context.imageSmoothingEnabled = true
+        context.imageSmoothingQuality = 'high'
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+        if (!blob) throw new Error('Gagal membuat foto 4K')
+        hasil = new File([blob], `bukti_fisik_4k_${Date.now()}.jpg`, { type: 'image/jpeg' })
+        setKeteranganFoto4K('Foto diperbesar hingga sisi terpanjang 3840 piksel. Detail tetap mengikuti foto asli.')
+      } else {
+        setKeteranganFoto4K('Foto asli sudah memiliki sisi terpanjang minimal 3840 piksel.')
+      }
+      if (pendingBuktiFisikPreview) URL.revokeObjectURL(pendingBuktiFisikPreview)
+      setPendingBuktiFisikFile(hasil)
+      setPendingBuktiFisikPreview(URL.createObjectURL(hasil))
+    } catch {
+      setToast({ type: 'error', text: 'Foto tidak dapat diproses. Coba ambil ulang atau gunakan format JPG/PNG.' })
+    } finally {
+      URL.revokeObjectURL(sourceUrl)
+      setMemprosesFoto4K(false)
     }
-    setPendingBuktiFisikFile(file)
-    setPendingBuktiFisikPreview(URL.createObjectURL(file))
   }
 
   const handleKirimBuktiFisik = async () => {
@@ -1249,6 +1282,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 </div>
               </div>
               <div className="space-y-3 p-5">
+                {memprosesFoto4K && <p role="status" className="text-xs text-[#64748B]">Memproses foto…</p>}
                 <input ref={buktiFisikInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSelectBuktiFisik} />
                 {doc.status === 'inaktif' && !doc.boks_id && dokumenBoksList.length === 0 && (
                   <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
@@ -1286,11 +1320,12 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         <p className="text-xs font-medium text-[#1F2333] truncate">
                           {pendingBuktiFisikFile.name} ({(pendingBuktiFisikFile.size / 1024 / 1024).toFixed(2)} MB)
                         </p>
+                        {keteranganFoto4K && <p className="text-xs text-[#64748B]">{keteranganFoto4K}</p>}
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           <button
                             type="button"
                             onClick={() => buktiFisikInputRef.current?.click()}
-                            disabled={uploadingBuktiFisik}
+                            disabled={uploadingBuktiFisik || memprosesFoto4K}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] hover:bg-[#F1F5F9] disabled:opacity-50"
                           >
                             <Camera className="h-3.5 w-3.5" />
@@ -1299,7 +1334,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           <button
                             type="button"
                             onClick={handleKirimBuktiFisik}
-                            disabled={uploadingBuktiFisik}
+                            disabled={uploadingBuktiFisik || memprosesFoto4K}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#047857] disabled:opacity-50"
                           >
                             {uploadingBuktiFisik ? (
