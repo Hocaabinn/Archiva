@@ -564,6 +564,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
     type: 'pdf' | 'image' | 'other'
     ukuran?: number | null
     downloadUrl: string
+    waktuBukti?: string
   } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [showRiwayat, setShowRiwayat] = useState(false)
@@ -616,6 +617,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
         type: isPdf ? 'pdf' : isImage ? 'image' : 'other',
         ukuran: lamp.file_size,
         downloadUrl: `/api/lampiran/${lamp.id}/download`,
+        waktuBukti: lamp.nama_file.startsWith('Bukti_Berkas_Fisik_') ? lamp.created_at : undefined,
       })
     } catch (err: unknown) {
       setToast({
@@ -1558,6 +1560,13 @@ export default function DetailDokumenPage({ params }: PageProps) {
                 </button>
               </div>
             </div>
+
+            {previewFile.waktuBukti && (
+              <div className="border-b border-[#ECEEF5] bg-white px-5 py-3 text-xs text-[#64748B]">
+                <p className="font-medium text-[#334155]">Foto ini ditambahkan melalui fitur Bukti Ada Berkas Fisik di detail dokumen.</p>
+                <p className="mt-1">Disimpan pada {new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(previewFile.waktuBukti))} WIB</p>
+              </div>
+            )}
 
             {/* Konten File */}
             <div className="flex-1 overflow-auto bg-[#0F172A]/5 p-2 sm:p-4 flex items-center justify-center min-h-[440px] max-h-[calc(92vh-120px)]">
