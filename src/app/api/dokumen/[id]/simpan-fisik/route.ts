@@ -8,7 +8,7 @@ import {
   BoksPilihanError,
   type BoksRecord,
 } from '@/lib/server-boks'
-import { catatLogAktivitas } from '@/lib/server-dokumen'
+import { catatLogAktivitas, kirimNotifikasiKePeran } from '@/lib/server-dokumen'
 import { inferensiJenisDokumen, isKolomJenisBelumAda } from '@/lib/jenis-dokumen'
 
 export const dynamic = 'force-dynamic'
@@ -94,7 +94,7 @@ export async function POST(
     const admin = createAdminClient()
 
     const kolomDokumen =
-      'id, kode_arsip, judul, status, pemilik_id, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh, file_path'
+      'id, kode_arsip, judul, status, pemilik_id, unit_id, jumlah_halaman, lokasi_saat_ini, boks_id, tanggal_kadaluarsa, disetujui_oleh, file_path, bucket'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let docResult: any = await admin
       .from('dokumen')
@@ -262,7 +262,7 @@ export async function POST(
       const cleanName = berkasBaru.name.replace(/[^a-zA-Z0-9._-]/g, '_')
       const filePath = `${doc.pemilik_id || user.id}/${Date.now()}_${cleanName}`
       const { error: uploadErr } = await admin.storage
-        .from('arsip-aktif')
+        .from(doc.bucket || (isInaktifDoc ? 'arsip-inaktif' : 'arsip-aktif'))
         .upload(filePath, Buffer.from(await berkasBaru.arrayBuffer()), {
           contentType: berkasBaru.type || 'image/jpeg',
           upsert: false,
@@ -379,6 +379,15 @@ export async function POST(
           ? `Penyimpanan fisik (Hardcopy) dikonfirmasi oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status kini Dokumen Aktif & Ada Hardcopy.`
           : `Relokasi fisik (Hardcopy) oleh ${picNama} ke ${targetLokasiLabel}${allocatedNomorBoks ? ` (Box ${allocatedNomorBoks})` : ''}${catatan ? `. Catatan: ${catatan}` : ''}. Status tetap Dokumen Aktif & Ada Hardcopy.`,
     })
+
+    if (berkasBaru && isInaktifDoc) {
+      await kirimNotifikasiKePeran({
+        roles: ['atasan_inaktif'],
+        judul: 'Foto bukti fisik tersedia',
+        isi: `Foto bukti fisik dokumen "${doc.judul}" (${doc.kode_arsip}) telah ditambahkan.`,
+        dokumenId: doc.id,
+      })
+    }
 
     return NextResponse.json({
       success: true,

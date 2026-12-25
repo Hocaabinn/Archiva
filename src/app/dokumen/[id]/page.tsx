@@ -188,11 +188,11 @@ export default function DetailDokumenPage({ params }: PageProps) {
   const [pendingBuktiFisikFile, setPendingBuktiFisikFile] = useState<File | null>(null)
   const [pendingBuktiFisikPreview, setPendingBuktiFisikPreview] = useState<string | null>(null)
   const buktiFisikInputRef = useRef<HTMLInputElement | null>(null)
+  const [kameraBuktiAktif, setKameraBuktiAktif] = useState(false)
+  const videoBuktiRef = useRef<HTMLVideoElement | null>(null)
+  const streamBuktiRef = useRef<MediaStream | null>(null)
 
-  const handleSelectBuktiFisik = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
+  const prosesFotoBukti = async (file: File) => {
     setMemprosesFoto4K(true)
     setKeteranganFoto4K('')
     const sourceUrl = URL.createObjectURL(file)
@@ -229,6 +229,58 @@ export default function DetailDokumenPage({ params }: PageProps) {
       URL.revokeObjectURL(sourceUrl)
       setMemprosesFoto4K(false)
     }
+  }
+
+  const handleSelectBuktiFisik = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (file) void prosesFotoBukti(file)
+  }
+
+  const tutupKameraBukti = useCallback(() => {
+    streamBuktiRef.current?.getTracks().forEach((track) => track.stop())
+    streamBuktiRef.current = null
+    setKameraBuktiAktif(false)
+  }, [])
+
+  const bukaKameraBukti = async () => {
+    try {
+      const stream = await openCameraStream([
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false },
+        { video: true, audio: false },
+      ])
+      streamBuktiRef.current = stream
+      setKameraBuktiAktif(true)
+    } catch (error) {
+      setToast({ type: 'error', text: error instanceof Error ? error.message : 'Kamera tidak dapat dibuka.' })
+    }
+  }
+
+  useEffect(() => {
+    if (kameraBuktiAktif && videoBuktiRef.current && streamBuktiRef.current) {
+      videoBuktiRef.current.srcObject = streamBuktiRef.current
+      void videoBuktiRef.current.play().catch(() => {})
+    }
+    return () => { if (kameraBuktiAktif) streamBuktiRef.current?.getTracks().forEach((track) => track.stop()) }
+  }, [kameraBuktiAktif])
+
+  const ambilFotoBukti = () => {
+    const video = videoBuktiRef.current
+    if (!video?.videoWidth || !video.videoHeight) {
+      setToast({ type: 'error', text: 'Kamera belum siap. Coba lagi.' })
+      return
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.drawImage(video, 0, 0)
+    canvas.toBlob((blob) => {
+      if (!blob) { setToast({ type: 'error', text: 'Foto tidak dapat diambil.' }); return }
+      tutupKameraBukti()
+      void prosesFotoBukti(new File([blob], `bukti_fisik_${Date.now()}.jpg`, { type: 'image/jpeg' }))
+    }, 'image/jpeg', 0.95)
   }
 
   const handleKirimBuktiFisik = async () => {
@@ -497,10 +549,12 @@ export default function DetailDokumenPage({ params }: PageProps) {
 
       // Foto dari tombol Ambil Foto saat penerimaan disimpan pada serah terima,
       // terpisah dari lampiran bukti fisik yang diunggah dari halaman ini.
+      let buktiLampiran: Lampiran[] = []
       const fotoRes = await fetch(`/api/dokumen/${encodeURIComponent(id)}/bukti-transfer`)
       if (fotoRes.ok) {
         const fotoJson = await fotoRes.json().catch(() => ({}))
         setFotoBuktiTransfer(Array.isArray(fotoJson.foto) ? fotoJson.foto : [])
+        buktiLampiran = Array.isArray(fotoJson.buktiLampiran) ? fotoJson.buktiLampiran : []
       } else {
         setFotoBuktiTransfer([])
       }
@@ -582,7 +636,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
         .eq('dokumen_id', id)
         .order('created_at', { ascending: true })
 
-      setLampiranList(lamps || [])
+      setLampiranList([...new Map([...(lamps || []), ...buktiLampiran].map((lamp: Lampiran) => [lamp.id, lamp])).values()])
 
       // Query Log Aktivitas untuk dokumen ini
       const { data: logs } = await supabase
@@ -1283,7 +1337,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
               </div>
               <div className="space-y-3 p-5">
                 {memprosesFoto4K && <p role="status" className="text-xs text-[#64748B]">Memproses foto…</p>}
-                <input ref={buktiFisikInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSelectBuktiFisik} />
+                <input ref={buktiFisikInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectBuktiFisik} />
                 {doc.status === 'inaktif' && !doc.boks_id && dokumenBoksList.length === 0 && (
                   <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
                     <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi</span>
@@ -1324,7 +1378,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           <button
                             type="button"
-                            onClick={() => buktiFisikInputRef.current?.click()}
+                            onClick={bukaKameraBukti}
                             disabled={uploadingBuktiFisik || memprosesFoto4K}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD7E3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F2333] hover:bg-[#F1F5F9] disabled:opacity-50"
                           >
@@ -1358,7 +1412,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                           {doc.boks_id ? (
                             <button
                               type="button"
-                              onClick={() => buktiFisikInputRef.current?.click()}
+                              onClick={bukaKameraBukti}
                               disabled={uploadingBuktiFisik}
                               className="inline-flex items-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2A92D6] disabled:opacity-50"
                             >
@@ -1374,6 +1428,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
                               <span>Atur Lokasi Rak &amp; Boks →</span>
                             </Link>
                           )}
+                          {doc.boks_id && <button type="button" onClick={() => buktiFisikInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9]"><Upload className="h-4 w-4" /> Unggah Foto</button>}
                         </div>
                       </>
                     )}
@@ -1417,13 +1472,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => buktiFisikInputRef.current?.click()}
+                      onClick={bukaKameraBukti}
                       disabled={uploadingBuktiFisik}
                       title="Buka Kamera HD untuk Foto Bukti Fisik"
                       className="flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1F2333] shadow-xs transition-colors hover:bg-[#EEF7FD] hover:text-[#1E86C8] hover:border-[#3BA4E8] disabled:opacity-50"
                     >
                       <Camera className="h-4 w-4" />
                     </button>
+                    <button type="button" onClick={() => buktiFisikInputRef.current?.click()} disabled={uploadingBuktiFisik} title="Unggah foto bukti fisik" aria-label="Unggah foto bukti fisik" className="flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1F2333] hover:bg-[#EEF7FD] disabled:opacity-50"><Upload className="h-4 w-4" /></button>
                     <button
                       type="button"
                       onClick={() => handleHapusSemuaBuktiFisik([buktiFisikLamp.id])}
@@ -2044,6 +2100,14 @@ export default function DetailDokumenPage({ params }: PageProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {kameraBuktiAktif && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[120] flex flex-col bg-black text-white">
+          <div className="flex items-center justify-between px-4 py-3"><span className="flex items-center gap-2 font-semibold"><Camera className="h-5 w-5" /> Kamera Foto Bukti</span><button type="button" onClick={tutupKameraBukti} className="rounded-lg border border-white/30 px-3 py-2 text-sm">Tutup</button></div>
+          <video ref={videoBuktiRef} autoPlay playsInline muted className="min-h-0 w-full flex-1 object-contain" />
+          <div className="flex justify-center p-5"><button type="button" onClick={ambilFotoBukti} className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-semibold text-[#1F2333]"><Camera className="h-5 w-5" /> Ambil Foto</button></div>
+        </div>, document.body
       )}
 
       {/* ================= OVERLAY KAMERA SCANNER ================= */}

@@ -64,7 +64,17 @@ export async function GET(
     // 6. Buat Signed URL Berumur Pendek (60 detik)
     // preview=true: tampilkan isi berkas di browser (tanpa Content-Disposition: attachment).
     const isPreview = request.nextUrl.searchParams.get('preview') === 'true'
-    const targetBucket = doc?.bucket || 'arsip-aktif'
+    let targetBucket = doc?.bucket || 'arsip-aktif'
+    // Foto bukti lama dokumen inaktif pernah disimpan di bucket aktif.
+    if (targetBucket === 'arsip-inaktif' && lampiran.nama_file?.startsWith('Bukti_Berkas_Fisik_')) {
+      const slash = lampiran.file_path.lastIndexOf('/')
+      const folder = slash < 0 ? '' : lampiran.file_path.slice(0, slash)
+      const nama = lampiran.file_path.slice(slash + 1)
+      const { data: objects, error: listError } = await adminClient.storage.from(targetBucket).list(folder, { search: nama, limit: 100 })
+      if (!listError && !objects?.some((object) => object.name === nama)) {
+        targetBucket = 'arsip-aktif'
+      }
+    }
     const { data: signedData, error: signError } = await adminClient.storage
       .from(targetBucket)
       .createSignedUrl(

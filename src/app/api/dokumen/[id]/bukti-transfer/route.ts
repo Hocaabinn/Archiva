@@ -29,6 +29,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     const admin = createAdminClient()
+    const { data: buktiLampiran, error: lampiranError } = await admin
+      .from('lampiran')
+      .select('*')
+      .eq('dokumen_id', id)
+      .like('nama_file', 'Bukti_Berkas_Fisik_%')
+      .order('created_at', { ascending: true })
+    if (lampiranError) throw lampiranError
     const { data: serahTerima, error } = await admin
       .from('serah_terima')
       .select('id, keterangan, created_at')
@@ -61,7 +68,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       }
     }))
 
-    return NextResponse.json({ foto: foto.filter(Boolean) })
+    return NextResponse.json({ foto: foto.filter(Boolean), buktiLampiran: buktiLampiran || [] })
   } catch (error) {
     console.error('GET /api/dokumen/[id]/bukti-transfer:', error)
     return NextResponse.json({ error: 'Gagal memuat foto bukti penerimaan.' }, { status: 500 })
