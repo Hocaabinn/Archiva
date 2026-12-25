@@ -439,7 +439,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
   }
 
   useEffect(() => {
-    if (!doc || doc.status !== 'inaktif' || doc.boks_id || dokumenBoksList.length) return
+    if (!doc || doc.boks_id || dokumenBoksList.length) return
+    const isInaktif = doc.status === 'inaktif'
     const controller = new AbortController()
     setSaranDimuat(false)
     setSaranPenyimpanan(null)
@@ -461,7 +462,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
           if (!rak || !ruangan || !gedung || rak.status !== 'Aktif' || ruangan.status !== 'Aktif' || gedung.status !== 'Aktif' || boks.status !== 'Aktif' || boks.sisa_lembar < (doc!.jumlah_halaman || 1)) return []
           const parts = [gedung.nama, ruangan.nama, rak.nama]
           const lokasiText = parts.join(' > ')
-          if (!/inaktif|record/i.test(lokasiText)) return []
+          if (isInaktif ? !/inaktif|record/i.test(lokasiText) : /inaktif|record/i.test(lokasiText)) return []
           const cocok = inputLokasi.length === 3 && parts.every((part, i) => part.trim().toLowerCase() === inputLokasi[i])
           return [{ lokasi: lokasiText, boks: boks.nomor_boks, sisa: boks.sisa_lembar, cocok, rakId: rak.id, baru: false, kosong: boks.jumlah_lembar_terisi === 0 }]
         })
@@ -472,7 +473,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
           const gedung = ruangan?.parent_id ? byId.get(ruangan.parent_id) : undefined
           if (!ruangan || !gedung || ruangan.status !== 'Aktif' || gedung.status !== 'Aktif') return []
           const parts = [gedung.nama, ruangan.nama, rak.nama]
-          if (!/inaktif|record/i.test(parts.join(' '))) return []
+          const lokasiText = parts.join(' ')
+          if (isInaktif ? !/inaktif|record/i.test(lokasiText) : /inaktif|record/i.test(lokasiText)) return []
           return [{ rak, lokasi: parts.join(' > '), cocok: inputLokasi.length === 3 && parts.every((part, i) => part.trim().toLowerCase() === inputLokasi[i]) }]
         })
         const lokasiDikenal = rakTersedia.some((item) => item.cocok)
@@ -1371,9 +1373,9 @@ export default function DetailDokumenPage({ params }: PageProps) {
               <div className="space-y-3 p-5">
                 {memprosesFoto4K && <p role="status" className="text-xs text-[#64748B]">Memproses foto…</p>}
                 <input ref={buktiFisikInputRef} type="file" accept="image/*" className="hidden" onChange={handleSelectBuktiFisik} />
-                {doc.status === 'inaktif' && !doc.boks_id && dokumenBoksList.length === 0 && (
+                {!doc.boks_id && dokumenBoksList.length === 0 && (
                   <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-3 text-xs text-[#334155]">
-                    <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi</span>
+                    <span className="rounded-full bg-[#DBEAFE] px-2 py-0.5 font-semibold text-[#0369A1]">Rekomendasi Otomatis</span>
                     {saranPenyimpanan ? (
                       <p className="mt-2">{saranPenyimpanan.lokasi} &gt; {saranPenyimpanan.baru ? 'Boks baru' : 'Boks'} {saranPenyimpanan.boks} <span className="text-[#64748B]">({saranPenyimpanan.baru ? 'kapasitas' : 'tersedia'} {saranPenyimpanan.sisa} lembar)</span></p>
                     ) : <p className="mt-2">{saranDimuat ? 'Tidak ada boks atau rak yang cukup tersedia untuk dokumen ini.' : 'Memuat rekomendasi lokasi dan boks…'}</p>}
@@ -1456,7 +1458,29 @@ export default function DetailDokumenPage({ params }: PageProps) {
                             </Link>
                           )}
                           {!doc.boks_id && currentUserRole === 'atasan_inaktif' && <p className="text-xs text-[#64748B]">PIC Arsip Inaktif dapat mengatur lokasi dan boks dokumen ini.</p>}
-                          {(currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && <button type="button" onClick={() => buktiFisikInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9]"><Upload className="h-4 w-4" /> Unggah Foto</button>}
+                          {(currentUserRole === 'pic_inaktif' || currentUserRole === 'pic_aktif' || currentUserRole === 'superadmin') && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => buktiFisikInputRef.current?.click()}
+                                disabled={uploadingBuktiFisik || memprosesFoto4K}
+                                className="inline-flex items-center gap-2 rounded-lg border border-[#CBD7E3] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50"
+                              >
+                                <Upload className="h-4 w-4" />
+                                <span>Unggah Foto</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={bukaKameraBukti}
+                                disabled={uploadingBuktiFisik || memprosesFoto4K}
+                                aria-label="Buka kamera"
+                                title="Ambil foto dari kamera"
+                                className="inline-flex items-center justify-center rounded-lg border border-[#CBD7E3] bg-white p-2 text-[#1E86C8] hover:bg-[#EEF7FD] disabled:opacity-50"
+                              >
+                                <Camera className="h-4 w-4" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </>
                     )}
