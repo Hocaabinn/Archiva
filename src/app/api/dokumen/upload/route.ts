@@ -410,10 +410,10 @@ export async function POST(request: NextRequest) {
       unit_id: unitId,
       boks_id: null, // diisi setelah reservasi boks atomik (langkah 9.1)
       jumlah_halaman: jumlahHalaman,
-      status: isHardcopy ? 'menunggu_persetujuan' : 'aktif',
+      status: 'aktif',
       disetujui_oleh: null,
-      tanggal_disetujui: isHardcopy ? null : nowISO,
-      tanggal_kadaluarsa: isHardcopy ? null : expDateISO,
+      tanggal_disetujui: nowISO,
+      tanggal_kadaluarsa: expDateISO,
       bucket: 'arsip-aktif',
       file_path: filePath,
       file_tipe: 'application/pdf',
@@ -490,7 +490,7 @@ export async function POST(request: NextRequest) {
       } catch (boksErr) {
         const msg = boksErr instanceof Error ? boksErr.message : 'Alokasi boks gagal.'
         console.error('Gagal reservasi boks saat upload:', boksErr)
-        peringatanBoks = `Dokumen tersimpan sebagai Draft, tetapi reservasi boks gagal: ${msg} Pilih rak/boks lagi saat konfirmasi penyimpanan fisik di menu Penyimpanan Dokumen.`
+        peringatanBoks = `Dokumen tersimpan dengan status Aktif, tetapi reservasi boks gagal: ${msg} Pilih rak/boks lagi saat konfirmasi penyimpanan fisik di menu Penyimpanan Dokumen.`
       }
     }
 
@@ -547,14 +547,14 @@ export async function POST(request: NextRequest) {
         user_id: user.id,
         aksi: 'entri',
         keterangan: isHardcopy
-          ? `Entri dokumen hardcopy (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Draft • Menunggu Hardcopy.${infoTargetBoks}`
+          ? `Entri dokumen hardcopy (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Aktif.${infoTargetBoks}`
           : `Entri Dokumen Digital (${newDoc.kode_arsip} — ${newDoc.judul}) oleh ${pengunggahNama}. Status: Aktif • Dokumen Digital.`,
       }),
       kirimNotifikasiKePeran({
         roles: ['atasan_aktif'],
-        judul: isHardcopy ? 'Dokumen Baru Menunggu Penyimpanan Hardcopy' : 'Dokumen Digital Baru Aktif',
+        judul: isHardcopy ? 'Dokumen Hardcopy Baru Aktif' : 'Dokumen Digital Baru Aktif',
         isi: isHardcopy
-          ? `${pengunggahNama} mengunggah dokumen "${newDoc.judul}" (${newDoc.kode_arsip}) dengan status Draft • Menunggu Hardcopy.${infoTargetBoks}`
+          ? `${pengunggahNama} mengunggah dokumen "${newDoc.judul}" (${newDoc.kode_arsip}) dengan status Aktif.${infoTargetBoks}`
           : `Dokumen Digital "${newDoc.judul}" (${newDoc.kode_arsip}) telah didaftarkan oleh ${pengunggahNama} dengan status Aktif • Dokumen Digital.`,
         dokumenId: newDoc.id,
       }),
@@ -566,8 +566,8 @@ export async function POST(request: NextRequest) {
       success: true,
       message: isHardcopy
         ? allocatedBoks
-          ? `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy (Rencana: ${lokasiFisikFinal} • ${daftarNomorBoks}). Silakan konfirmasi penyimpanan fisiknya saat berkas dimasukkan ke boks.`
-          : `Dokumen ${newDoc.kode_arsip} masuk ke Daftar Dokumen dengan status Draft • Menunggu Hardcopy. Silakan simpan berkas fisiknya ke Rak/Box melalui menu Penyimpanan Dokumen.`
+          ? `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif (Rencana: ${lokasiFisikFinal} • ${daftarNomorBoks}). Silakan konfirmasi penyimpanan fisiknya saat berkas dimasukkan ke boks.`
+          : `Dokumen ${newDoc.kode_arsip} berhasil diunggah dengan status Aktif. Silakan simpan berkas fisiknya ke Rak/Box melalui menu Penyimpanan Dokumen.`
         : `Dokumen Digital ${newDoc.kode_arsip} berhasil didaftarkan dengan status Aktif • Dokumen Digital.`,
       dokumen: newDoc,
       boks: allocatedBoks,

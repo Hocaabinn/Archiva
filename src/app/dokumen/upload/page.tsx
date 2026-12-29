@@ -1198,12 +1198,12 @@ export default function UploadDokumenPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-xs text-[#0F172A]">Hardcopy (Ada Fisik)</span>
-                    <span className="rounded-full bg-[#FFF4DE] border border-[#FCD34D] px-2 py-0.5 text-[10px] font-bold text-[#B45309]">
-                      Draft &bull; Menunggu Hardcopy
+                    <span className="rounded-full bg-[#E7F6EC] border border-[#BBF7D0] px-2 py-0.5 text-[10px] font-bold text-[#2F9E5B]">
+                      Langsung Aktif
                     </span>
                   </div>
                   <p className="mt-1.5 text-[11px] font-sans text-[#475569] leading-relaxed">
-                    Berkas fisik yang difoto/scan ke PDF (softcopy). Masuk sebagai <strong>Draft &bull; Menunggu Hardcopy</strong> hingga berkas fisiknya disimpan ke Rak/Box di menu Penyimpanan Dokumen.
+                    Berkas fisik yang difoto/scan ke PDF (softcopy). Langsung berstatus <strong>Aktif</strong> saat diunggah; konfirmasi penyimpanan fisik ke Rak/Box dapat dilakukan di menu Penyimpanan Dokumen.
                   </p>
                 </button>
 
@@ -1682,8 +1682,8 @@ export default function UploadDokumenPage() {
                       <strong className="font-mono text-[#0F172A]">{Number(jumlahHalaman) || 1} lembar</strong>.
                     </p>
                   </div>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-[#FFFBEB] text-[#92400E] border border-[#FCD34D] w-fit">
-                    Status awal: Draft &bull; Menunggu Hardcopy
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-[#E7F6EC] text-[#2F9E5B] border border-[#BBF7D0] w-fit">
+                    Status awal: Aktif
                   </span>
                 </div>
 
