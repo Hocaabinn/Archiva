@@ -13,6 +13,53 @@ export interface HasilBacaPdfBrowser {
 }
 
 /**
+ * Meningkatkan kontras & mengubah gambar berwarna (mis. kertas pink/kuning) menjadi grayscale
+ * berkontras tinggi agar Tesseract OCR lebih akurat membaca teks dan angka.
+ */
+function tingkatkanKontrasOcr(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const data = imgData.data
+
+  let minLum = 255
+  let maxLum = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+    if (lum < minLum) minLum = lum
+    if (lum > maxLum) maxLum = lum
+  }
+
+  const range = Math.max(1, maxLum - minLum)
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+    let norm = ((lum - minLum) / range) * 255
+    if (norm > 185) norm = 255
+    else if (norm < 70) norm = Math.max(0, norm * 0.65)
+    const val = Math.max(0, Math.min(255, Math.round(norm)))
+    data[i] = val
+    data[i + 1] = val
+    data[i + 2] = val
+  }
+
+  ctx.putImageData(imgData, 0, 0)
+}
+
+function gabungFallbackNamaFile(
+  meta: ExtractedDocMetadata,
+  namaFile: string
+): ExtractedDocMetadata {
+  const dariNama = parseDocMetadata(namaFile)
+  return {
+    ...meta,
+    tahun: meta.tahun || dariNama.tahun,
+    kodePerusahaan: meta.kodePerusahaan || dariNama.kodePerusahaan,
+    nomorPpl: meta.nomorPpl || dariNama.nomorPpl,
+    docVoucher: meta.docVoucher || dariNama.docVoucher,
+  }
+}
+
+/**
  * Membaca teks asli PDF + OCR otomatis untuk halaman scan langsung di browser user.
  * Menggunakan aset self-hosted di /tesseract/ dan /pdf.worker.min.mjs (0 CDN luar, 0 timeout Vercel).
  */
@@ -57,7 +104,7 @@ export async function bacaPdfDanOcrDiBrowser(
     let meta = parseDocMetadata(teksGabungan)
     const sudahLengkap = (m: ExtractedDocMetadata) => Boolean(m.tahun && m.nomorPpl && m.docVoucher)
     if (sudahLengkap(meta) || halamanScan.length === 0) {
-      return { metadata: { ...meta, jumlahHalaman }, jumlahHalaman }
+      return { metadata: { ...gabungFallbackNamaFile(meta, file.name), jumlahHalaman }, jumlahHalaman }
     }
 
     // 2. Putaran OCR lokal di browser untuk halaman scan (cepat & tanpa batas timeout 10 dtk Vercel)
@@ -71,6 +118,7 @@ export async function bacaPdfDanOcrDiBrowser(
       canvas.width = Math.ceil(viewport.width)
       canvas.height = Math.ceil(viewport.height)
       await page.render({ canvas, viewport }).promise
+      tingkatkanKontrasOcr(canvas)
 
       if (!worker) {
         const { createWorker } = await import('tesseract.js')
@@ -112,7 +160,7 @@ export async function bacaPdfDanOcrDiBrowser(
       meta = parseDocMetadata(teksGabungan)
     }
 
-    return { metadata: { ...meta, jumlahHalaman }, jumlahHalaman }
+    return { metadata: { ...gabungFallbackNamaFile(meta, file.name), jumlahHalaman }, jumlahHalaman }
   } finally {
     await worker?.terminate().catch(() => {})
     await loadingTask.destroy().catch(() => {})

@@ -114,10 +114,10 @@ export function parseDocMetadata(text: string): ExtractedDocMetadata {
   return { tahun, tanggalDokumen, kodePerusahaan, nomorPpl, docVoucher, judul: cariJudul(text) }
 }
 
-/** Angka setelah label "No. Payment", toleran salah baca OCR (O=0, I/l=1, S=5, B=8) dan spasi. */
+/** Angka setelah label "No. Payment", toleran salah baca OCR (O=0, I/l=1, S=5, B=8, m=rn) dan spasi. */
 function paymentBerlabel(text: string): string | undefined {
   const mentah = text.match(
-    /(?:no|nomor|n0)\s*[.,]?\s*payment\s*[:;.=\-]*\s*([0-9OoQDIl|SB](?:[ .]?[0-9OoQDIl|SB]){9})(?![0-9])/i
+    /(?:no|nomor|n0)\s*[.,]?\s*pay(?:m|rn)e?nt\s*[:;.=\-]*\s*([0-9OoQDIl|SB](?:[ .]?[0-9OoQDIl|SB]){9})(?![0-9])/i
   )?.[1]
   if (!mentah || mentah.replace(/\D/g, '').length < 5) return undefined
   const angka = mentah
