@@ -192,11 +192,14 @@ export function DokumenListViews(props: Record<string, any>) {
                             Pemegang Dokumen Saat Ini
                           </th>
                           <th className="bg-[#F7F8FC] px-4 py-2.5">
-                            <FilterKolom label="Lokasi & Box" aktif={selectedLokasi !== 'semua'}>
+                            <FilterKolom label="Lokasi" aktif={selectedLokasi !== 'semua'}>
                               {pilihan(selectedLokasi, setSelectedLokasi, [
                                 ['semua', 'Semua Lokasi'], ...uniqueLokasi.map((l: any): [string, string] => [String(l), String(l)]),
                               ])}
                             </FilterKolom>
+                          </th>
+                          <th className="bg-[#F7F8FC] px-3 py-2.5 text-center whitespace-nowrap">
+                            Box
                           </th>
                           <th className="bg-[#F7F8FC] px-4 py-2.5 whitespace-nowrap">
                             <FilterKolom label="Waktu Upload" aktif={sortBy === 'terlama'}>
@@ -232,7 +235,7 @@ export function DokumenListViews(props: Record<string, any>) {
                       <tbody className="divide-y divide-[#F1F2F7]">
                         {pagedDocs.length === 0 && (
                           <tr>
-                            <td colSpan={canBulkDelete ? 13 : 12} className="px-4 py-16 text-center text-sm text-[#6B7185]">
+                            <td colSpan={canBulkDelete ? 14 : 13} className="px-4 py-16 text-center text-sm text-[#6B7185]">
                               Belum ada dokumen yang cocok. Ubah kata kunci atau filter.
                             </td>
                           </tr>
@@ -312,18 +315,20 @@ export function DokumenListViews(props: Record<string, any>) {
                               <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]">
                                 <span className="font-medium text-[#111827] block">{doc.pemegang_nama || doc.pemilik_nama || 'PIC Unit'}</span>
                               </td>
-                              <td className="px-4 py-2.5 text-xs text-[#4B5163] min-w-[220px]">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-[#475569] flex items-start gap-1 leading-snug" title={doc.lokasi_saat_ini}>
-                                    <MapPin className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#0284C7]" />
-                                    <span className="font-medium">{doc.lokasi_saat_ini}</span>
+                              <td className="px-4 py-2.5 text-xs text-[#4B5163] min-w-[200px]">
+                                <span className="text-[#475569] flex items-start gap-1 leading-snug" title={doc.lokasi_saat_ini}>
+                                  <MapPin className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#0284C7]" />
+                                  <span className="font-medium">{doc.lokasi_saat_ini || '-'}</span>
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-center">
+                                {doc.boks_nomor ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded whitespace-nowrap">
+                                    Box {doc.boks_nomor}
                                   </span>
-                                  {doc.boks_nomor && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 font-mono text-[10px] font-bold bg-[#E8F0FE] text-[#1A73E8] border border-[#BFDBFE] rounded whitespace-nowrap">
-                                      Box {doc.boks_nomor}
-                                    </span>
-                                  )}
-                                </div>
+                                ) : (
+                                  <span className="font-mono text-xs text-[#9AA0B2]">-</span>
+                                )}
                               </td>
                               <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[#4B5163]" title={waktuUpload.lengkap}>
                                 <span className="font-medium text-[#1F2333] block">{waktuUpload.tanggal}</span>
@@ -336,17 +341,18 @@ export function DokumenListViews(props: Record<string, any>) {
                                   <StampBadge status={doc.status} className="!text-[10px] !px-2 !py-0.5" />
                                   {(doc.status === 'aktif' || doc.status === 'inaktif') && (
                                     <span
-                                      className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${doc.isHardcopy
-                                        ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
-                                        : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7]'
-                                        }`}
+                                      className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                                        doc.isHardcopy
+                                          ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                          : 'border-[#FDE68A] bg-[#FFF4DE] text-[#B45309]'
+                                      }`}
                                       title={
                                         doc.isHardcopy
-                                          ? 'Ada Hardcopy: berkas fisik tersedia di rak/boks'
-                                          : 'Aktif • Dokumen Digital: murni digital/tersertifikasi (tidak ada wujud fisik)'
+                                          ? 'Ada Hardcopy: berkas fisik sudah tersedia'
+                                          : 'Belum Ada Hardcopy: berkas fisik belum disimpan'
                                       }
                                     >
-                                      {doc.isHardcopy ? '& Ada Hardcopy' : 'Dokumen Digital'}
+                                      {doc.isHardcopy ? 'Ada Hardcopy' : 'Belum Ada Hardcopy'}
                                     </span>
                                   )}
                                 </div>
@@ -378,12 +384,20 @@ export function DokumenListViews(props: Record<string, any>) {
                                 Milik Anda
                               </span>
                             )}
-                            <span className="flex flex-wrap items-center gap-1">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
                               <StampBadge status={doc.status} />
-                              {(doc.status === 'aktif' || doc.status === 'inaktif') && doc.isHardcopy && (
-                                <span className="text-xs font-semibold text-[#4B5163]">&amp; Ada Hardcopy</span>
+                              {(doc.status === 'aktif' || doc.status === 'inaktif') && (
+                                <span
+                                  className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                                    doc.isHardcopy
+                                      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                      : 'border-[#FDE68A] bg-[#FFF4DE] text-[#B45309]'
+                                  }`}
+                                >
+                                  {doc.isHardcopy ? 'Ada Hardcopy' : 'Belum Ada Hardcopy'}
+                                </span>
                               )}
-                            </span>
+                            </div>
                           </div>
                         </div>
 
