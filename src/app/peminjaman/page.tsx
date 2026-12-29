@@ -2534,19 +2534,19 @@ function parseKodeArsip(kode?: string | null) {
                     {handoverScanVerified ? (
                       <div className="flex items-start gap-2 rounded-lg border border-[#A7F3D0] bg-[#E6F4EA] px-3 py-2 text-xs text-[#137333]">
                         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2F9E5B]" />
-                        <div>
+                        <div className="min-w-0">
                           <p className="font-semibold">
                             {type === 'return_pic'
                               ? 'Scan Ulang Cocok — Berkas Siap Diterima'
                               : 'Fisik Berkas Terverifikasi via Scan'}
                           </p>
-                          <p className="mt-0.5 font-mono text-[11px]">{handoverVerifiedCode}</p>
+                          <p className="mt-0.5 font-mono text-[11px] break-all">{handoverVerifiedCode}</p>
                         </div>
                       </div>
                     ) : handoverScanError ? (
                       <div className="flex items-start gap-2 rounded-lg border border-[#F5C2C2] bg-[#FDECEC] px-3 py-2 text-xs text-[#B91C1C]">
                         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                        <span>{handoverScanError}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{handoverScanError}</span>
                       </div>
                     ) : (
                       <div className="flex items-start gap-2 rounded-lg border border-[#FCD34D] bg-[#FEF3C7] px-3 py-2 text-[11px] text-[#92400E]">

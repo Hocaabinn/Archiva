@@ -16,7 +16,8 @@ export function hitungJumlahKata(teks: string): number {
 
 /**
  * Menormalkan teks hasil scan QR / Barcode ke format Kode Arsip SIG (TAHUN_KODEPERUSAHAAN_NOPAYMENT_DOCVOUCHER).
- * Mendukung QR murni kode arsip, URL detail dokumen, format gabungan "BA|KODE_ARSIP", serta 28 digit tanpa pemisah.
+ * Mendukung QR murni kode arsip, format stiker fisik "KODE_ARSIP|TOKEN", URL detail dokumen,
+ * format gabungan "BA|KODE_ARSIP", serta 28 digit tanpa pemisah.
  */
 export function normalisasiKodeScan(raw: string): string {
   let code = (raw || '').trim().replace(/^["']|["']$/g, '').trim()
@@ -28,7 +29,18 @@ export function normalisasiKodeScan(raw: string): string {
       .map((p) => p.trim())
       .filter(Boolean)
     if (parts.length > 0) {
-      code = parts[parts.length - 1]
+      const kodeLike = parts.find(
+        (p) => /^\d{4}[\s\-_]\d{4}[\s\-_][A-Z0-9]+[\s\-_][A-Z0-9]+$/i.test(p) || /^\d{28}$/.test(p)
+      )
+      if (kodeLike) {
+        code = kodeLike
+      } else if (parts.length === 2 && /^[0-9A-F]{8}$/i.test(parts[1])) {
+        // Format stiker QR fisik: KODE_ARSIP|TOKEN (HMAC 8 karakter hex)
+        code = parts[0]
+      } else {
+        // Format BA lama: NOMOR_BA|KODE_ARSIP
+        code = parts[parts.length - 1]
+      }
     }
   }
 
