@@ -965,6 +965,12 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   // State khusus PIC Arsip Inaktif: Antrean Transfer Masuk & Peminjaman
   const [transferAntrean, setTransferAntrean] = useState<any[]>([])
+  const [bastFilterOpen, setBastFilterOpen] = useState(false)
+  const [bastStatusFilter, setBastStatusFilter] = useState<'semua' | 'diterima' | 'diproses' | 'ditolak'>('semua')
+  const [bastUnitFilter, setBastUnitFilter] = useState<string>('semua')
+  const [bastSearch, setBastSearch] = useState('')
+  const [bastExporting, setBastExporting] = useState(false)
+  const bastFilterRef = useRef<HTMLDivElement>(null)
   const [peminjamanList, setPeminjamanList] = useState<any[]>([])
   const [inaktifOpTab, setInaktifOpTab] = useState<'transfer' | 'peminjaman'>('transfer')
   const [verifikasiModal, setVerifikasiModal] = useState<any | null>(null)
@@ -2138,6 +2144,148 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
     { id: 'inaktif', label: 'Inaktif' },
     { id: 'ditolak', label: 'Ditolak' },
   ]
+
+  useEffect(() => {
+    if (!bastFilterOpen) return
+    const handleClickOutside = (event: MouseEvent) => {
+      if (bastFilterRef.current && !bastFilterRef.current.contains(event.target as Node)) {
+        setBastFilterOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setBastFilterOpen(false)
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [bastFilterOpen])
+
+  const getBastNomor = (st: any) => {
+    if (st.nomor_ba) return String(st.nomor_ba)
+    return st.keterangan?.includes('TRANSFER_INAKTIF')
+      ? st.keterangan.split('|')[1]?.trim() || 'BAST-TRANSFER'
+      : st.keterangan || '-'
+  }
+
+  const getBastUnitAsal = (st: any) =>
+    st.dari_lokasi?.includes('>') ? st.dari_lokasi.split('>')[0]?.trim() || 'Unit Pengolah' : 'Unit Pengolah'
+
+  const bastUnitOptions = useMemo(() => {
+    const units = new Set<string>()
+    for (const st of transferAntrean) {
+      const unit = st.dari_lokasi?.includes('>') ? st.dari_lokasi.split('>')[0]?.trim() : ''
+      if (unit) units.add(unit)
+    }
+    return Array.from(units).sort((a, b) => a.localeCompare(b, 'id'))
+  }, [transferAntrean])
+
+  const filteredTransferAntrean = useMemo(() => {
+    const q = bastSearch.trim().toLowerCase()
+    return transferAntrean.filter((st) => {
+      const statusLower = (st.status_serah || '').toLowerCase()
+      if (bastStatusFilter === 'diterima' && statusLower !== 'diterima') return false
+      if (bastStatusFilter === 'ditolak' && statusLower !== 'ditolak') return false
+      if (bastStatusFilter === 'diproses' && (statusLower === 'diterima' || statusLower === 'ditolak')) return false
+
+      const unitAsal = getBastUnitAsal(st)
+      if (bastUnitFilter !== 'semua' && unitAsal !== bastUnitFilter) return false
+
+      if (q) {
+        const nomorBa = getBastNomor(st).toLowerCase()
+        const judul = String(st.dokumen?.judul || '').toLowerCase()
+        const kode = String(st.dokumen?.kode_arsip || '').toLowerCase()
+        const unitLower = unitAsal.toLowerCase()
+        if (!nomorBa.includes(q) && !judul.includes(q) && !kode.includes(q) && !unitLower.includes(q)) {
+          return false
+        }
+      }
+      return true
+    })
+  }, [transferAntrean, bastStatusFilter, bastUnitFilter, bastSearch])
+
+  const bastActiveFilterCount =
+    (bastStatusFilter !== 'semua' ? 1 : 0) +
+    (bastUnitFilter !== 'semua' ? 1 : 0) +
+    (bastSearch.trim() !== '' ? 1 : 0)
+
+  const resetBastFilters = () => {
+    setBastStatusFilter('semua')
+    setBastUnitFilter('semua')
+    setBastSearch('')
+  }
+
+  const exportBastTransferExcel = async () => {
+    if (filteredTransferAntrean.length === 0 || bastExporting) return
+    setBastExporting(true)
+    try {
+      const { default: writeXlsxFile } = await import('write-excel-file/browser')
+      const kolom: { judul: string; lebar: number; tengah?: boolean }[] = [
+        { judul: 'No.', lebar: 6, tengah: true },
+        { judul: 'Nomor BAST', lebar: 24 },
+        { judul: 'Unit Asal Pengirim', lebar: 26 },
+        { judul: 'Judul Dokumen', lebar: 38 },
+        { judul: 'Kode Arsip', lebar: 28 },
+        { judul: 'Tanggal Masuk', lebar: 18, tengah: true },
+        { judul: 'Total Berkas', lebar: 15, tengah: true },
+        { judul: 'Status', lebar: 16, tengah: true },
+        { judul: 'Penyerah', lebar: 24 },
+        { judul: 'Bukti PDF', lebar: 14, tengah: true },
+      ]
+      const garis = { borderStyle: 'thin' as const, borderColor: '#9CA3AF', wrap: true }
+      const kepala = kolom.map((k) => ({
+        ...garis,
+        type: String,
+        value: k.judul,
+        fontWeight: 'bold' as const,
+        backgroundColor: '#DBEAFE',
+        align: 'center' as const,
+        alignVertical: 'center' as const,
+      }))
+      const baris = filteredTransferAntrean.map((st, i) => {
+        const nomorBa = getBastNomor(st)
+        const unitAsal = getBastUnitAsal(st)
+        const rawTgl = st.tanggal_terima || st.tanggal_serah || st.tanggal_pengajuan || st.created_at
+        const tglMasuk = rawTgl ? formatLogDate(rawTgl) : '-'
+        const totalBerkas = st.dokumen?.jumlah_halaman ? `${st.dokumen.jumlah_halaman} lbr` : '1 berkas'
+        const values = [
+          i + 1,
+          nomorBa,
+          unitAsal,
+          st.dokumen?.judul || '-',
+          st.dokumen?.kode_arsip || '-',
+          tglMasuk,
+          totalBerkas,
+          st.status_serah || 'Diproses',
+          st.penyerah?.nama_lengkap || '-',
+          st.bukti_pdf_path ? 'Tersedia' : 'Belum Ada',
+        ]
+        return values.map((value, c) => {
+          const gaya = {
+            ...garis,
+            align: kolom[c].tengah ? ('center' as const) : ('left' as const),
+            alignVertical: 'top' as const,
+          }
+          return typeof value === 'number'
+            ? { ...gaya, type: Number, value }
+            : { ...gaya, type: String, value }
+        })
+      })
+      const today = new Date().toISOString().slice(0, 10)
+      await writeXlsxFile([kepala, ...baris], {
+        columns: kolom.map((k) => ({ width: k.lebar })),
+        sheet: 'Riwayat BAST Transfer',
+        stickyRowsCount: 1,
+        orientation: 'landscape',
+      }).toFile(`riwayat-bast-transfer-${today}.xlsx`)
+    } catch (err) {
+      console.error('Gagal ekspor Excel BAST Transfer:', err)
+    } finally {
+      setBastExporting(false)
+    }
+  }
 
   const exportUnitExcel = async () => {
     try {
@@ -4534,14 +4682,167 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   Rekapitulasi Berita Acara Serah Terima (BAST) fisik dari unit pengolah yang dialihkan ke Record Center.
                 </p>
               </div>
-              <Link
-                href="/laporan"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5D9E2] bg-[#F8FAFC] px-3.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#EEF7FD] hover:text-[#0284C7] hover:border-[#0284C7] transition-all self-start sm:self-auto"
-              >
-                <span>Lihat Seluruh Rekapitulasi Transfer</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {/* Filter Riwayat BAST */}
+                <div className="relative" ref={bastFilterRef}>
+                  <button
+                    type="button"
+                    onClick={() => setBastFilterOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      bastActiveFilterCount > 0 || bastFilterOpen
+                        ? 'border-[#0284C7] bg-[#EEF7FD] text-[#0284C7]'
+                        : 'border-[#D5D9E2] bg-white text-[#1F2333] hover:bg-[#F7F8FC]'
+                    }`}
+                    title="Filter riwayat penerimaan BAST transfer"
+                  >
+                    <Filter className="h-3.5 w-3.5" />
+                    <span>Filter</span>
+                    {bastActiveFilterCount > 0 && (
+                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0284C7] px-1 text-[10px] font-bold text-white">
+                        {bastActiveFilterCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {bastFilterOpen && (
+                    <div className="absolute right-0 sm:right-0 left-0 sm:left-auto mt-2 w-72 max-w-[calc(100vw-3rem)] rounded-xl border border-[#ECEEF5] bg-white p-3 shadow-lg z-30 space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#ECEEF5] pb-2">
+                        <span className="text-xs font-bold text-[#1F2333] flex items-center gap-1.5">
+                          <Filter className="h-3.5 w-3.5 text-[#0284C7]" />
+                          Filter BAST Transfer
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setBastFilterOpen(false)}
+                          className="rounded-md p-0.5 text-[#8A90A2] hover:bg-[#F1F5F9] hover:text-[#1F2333] cursor-pointer"
+                          aria-label="Tutup filter"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-[#4B5163]">Cari Nomor BAST / Judul</label>
+                        <div className="relative">
+                          <Search className="h-3.5 w-3.5 text-[#94A3B8] absolute left-2.5 top-2" />
+                          <input
+                            type="text"
+                            value={bastSearch}
+                            onChange={(e) => setBastSearch(e.target.value)}
+                            placeholder="Ketik nomor BAST atau judul..."
+                            className="w-full rounded-lg border border-[#D5D9E2] bg-white pl-8 pr-2.5 py-1.5 text-xs text-[#1F2333] placeholder:text-[#94A3B8] focus:border-[#0284C7] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-[#4B5163]">Status</label>
+                        <select
+                          value={bastStatusFilter}
+                          onChange={(e) => setBastStatusFilter(e.target.value as 'semua' | 'diterima' | 'diproses' | 'ditolak')}
+                          className="w-full rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs text-[#1F2333] focus:border-[#0284C7] focus:outline-none cursor-pointer"
+                        >
+                          <option value="semua">Semua Status</option>
+                          <option value="diterima">Diterima</option>
+                          <option value="diproses">Diproses / Menunggu</option>
+                          <option value="ditolak">Ditolak</option>
+                        </select>
+                      </div>
+
+                      {bastUnitOptions.length > 0 && (
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-semibold text-[#4B5163]">Unit Asal Pengirim</label>
+                          <select
+                            value={bastUnitFilter}
+                            onChange={(e) => setBastUnitFilter(e.target.value)}
+                            className="w-full rounded-lg border border-[#D5D9E2] bg-white px-2.5 py-1.5 text-xs text-[#1F2333] focus:border-[#0284C7] focus:outline-none cursor-pointer"
+                          >
+                            <option value="semua">Semua Unit</option>
+                            {bastUnitOptions.map((unit) => (
+                              <option key={unit} value={unit}>
+                                {unit}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-1 border-t border-[#ECEEF5]">
+                        <span className="text-[11px] text-[#6B7185]">
+                          {filteredTransferAntrean.length} dari {transferAntrean.length} data
+                        </span>
+                        {bastActiveFilterCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={resetBastFilters}
+                            className="text-[11px] font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                          >
+                            Reset Filter
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Download Excel Riwayat BAST */}
+                <button
+                  type="button"
+                  onClick={exportBastTransferExcel}
+                  disabled={filteredTransferAntrean.length === 0 || bastExporting}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#BBF7D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#15803D] hover:bg-[#F0FDF4] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  title="Unduh riwayat BAST transfer sebagai Excel (.xlsx)"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>{bastExporting ? 'Mengunduh...' : 'Download Excel'}</span>
+                </button>
+
+                <Link
+                  href="/laporan"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D5D9E2] bg-[#F8FAFC] px-3.5 py-1.5 text-xs font-semibold text-[#1F2333] hover:bg-[#EEF7FD] hover:text-[#0284C7] hover:border-[#0284C7] transition-all"
+                >
+                  <span>Lihat Seluruh Rekapitulasi Transfer</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             </div>
+
+            {bastActiveFilterCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-[#6B7185] font-medium">Filter aktif:</span>
+                {bastStatusFilter !== 'semua' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF7FD] border border-[#BAE6FD] px-2.5 py-0.5 font-semibold text-[#0284C7]">
+                    Status: {bastStatusFilter === 'diproses' ? 'Diproses / Menunggu' : bastStatusFilter === 'diterima' ? 'Diterima' : 'Ditolak'}
+                    <button type="button" onClick={() => setBastStatusFilter('semua')} className="hover:text-[#0369A1] cursor-pointer" aria-label="Hapus filter status">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+                {bastUnitFilter !== 'semua' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF7FD] border border-[#BAE6FD] px-2.5 py-0.5 font-semibold text-[#0284C7]">
+                    Unit: {bastUnitFilter}
+                    <button type="button" onClick={() => setBastUnitFilter('semua')} className="hover:text-[#0369A1] cursor-pointer" aria-label="Hapus filter unit">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+                {bastSearch.trim() !== '' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF7FD] border border-[#BAE6FD] px-2.5 py-0.5 font-semibold text-[#0284C7]">
+                    Cari: &ldquo;{bastSearch.trim()}&rdquo;
+                    <button type="button" onClick={() => setBastSearch('')} className="hover:text-[#0369A1] cursor-pointer" aria-label="Hapus pencarian">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={resetBastFilters}
+                  className="ml-1 font-semibold text-[#64748B] hover:text-[#DC2626] underline cursor-pointer"
+                >
+                  Reset semua
+                </button>
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               {transferAntrean.length === 0 ? (
@@ -4549,6 +4850,19 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   <Package className="h-8 w-8 mx-auto text-[#8A90A2] stroke-[1.5]" />
                   <p className="font-bold text-sm text-[#1F2333]">Belum Ada Riwayat BAST Transfer Masuk</p>
                   <p className="text-xs text-[#6B7185]">Penerimaan berkas transfer dari unit pengolah akan otomatis tercatat di sini.</p>
+                </div>
+              ) : filteredTransferAntrean.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#8A90A2] space-y-2">
+                  <Filter className="h-7 w-7 mx-auto text-[#8A90A2] stroke-[1.5]" />
+                  <p className="font-bold text-sm text-[#1F2333]">Tidak Ada Data BAST yang Sesuai Filter</p>
+                  <p className="text-xs text-[#6B7185]">Coba ubah kata kunci atau reset filter untuk melihat seluruh riwayat transfer.</p>
+                  <button
+                    type="button"
+                    onClick={resetBastFilters}
+                    className="mt-1 inline-flex items-center gap-1 rounded-lg border border-[#D5D9E2] bg-white px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#EEF7FD] transition-colors cursor-pointer"
+                  >
+                    Reset Filter
+                  </button>
                 </div>
               ) : (
                 <table className="w-full text-left text-xs min-w-[700px]">
@@ -4564,18 +4878,20 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECEEF5]">
-                    {transferAntrean.slice(0, 10).map((st, idx) => {
-                      const nomorBa = st.keterangan?.includes('TRANSFER_INAKTIF')
-                        ? st.keterangan.split('|')[1]?.trim() || 'BAST-TRANSFER'
-                        : st.keterangan || '-'
-                      const unitAsal = st.dari_lokasi?.includes('>') ? st.dari_lokasi.split('>')[0]?.trim() : 'Unit Pengolah'
+                    {filteredTransferAntrean.slice(0, 10).map((st, idx) => {
+                      const nomorBa = getBastNomor(st)
+                      const unitAsal = getBastUnitAsal(st)
                       const tglMasuk = st.tanggal_terima
                         ? formatLogDate(st.tanggal_terima)
                         : st.tanggal_serah
                         ? formatLogDate(st.tanggal_serah)
+                        : st.tanggal_pengajuan
+                        ? formatLogDate(st.tanggal_pengajuan)
                         : formatLogDate(st.created_at)
 
-                      const isDiterima = (st.status_serah || '').toLowerCase() === 'diterima'
+                      const statusLower = (st.status_serah || '').toLowerCase()
+                      const isDiterima = statusLower === 'diterima'
+                      const isDitolak = statusLower === 'ditolak'
 
                       return (
                         <tr key={st.id} className="hover:bg-[#F0F9FF]/40 transition-colors">
@@ -4602,6 +4918,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                               className={`inline-block rounded px-2.5 py-0.5 text-[11px] font-bold border ${
                                 isDiterima
                                   ? 'bg-[#E7F6EC] text-[#2F9E5B] border-[#BBF7D0]'
+                                  : isDitolak
+                                  ? 'bg-[#FDECEC] text-[#DC2626] border-[#FECACA]'
                                   : 'bg-[#F0F9FF] text-[#0284C7] border-[#BAE6FD]'
                               }`}
                             >
