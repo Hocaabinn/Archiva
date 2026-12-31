@@ -3,10 +3,10 @@
 import styles from './lokasi.module.css'
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react'
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from 'motion/react'
 import {
   Archive,
-  ChevronDown,
+  ArrowLeft,
   DoorOpen,
   FileText,
   Layers,
@@ -58,6 +58,16 @@ function LocationFacade({ warehouse }: { warehouse: boolean }) {
           </g>
           <path d="m32 18 27-10.26 40 10.4-27 10.26Z" fill="#edf5f7" />
           <path d="m48 16 12-4 17 4-12 4Z" fill="#aec6ce" />
+          <path d="m48 16 17 4v-4l-17-4Z" fill="#9cb1bc" />
+          <path d="m65 20 12-4v-4l-12 4Z" fill="#668191" />
+          <path d="m48 12 12-4 17 4-12 4Z" fill="#e7e7dd" />
+          {[{x: 23, y: 111}, {x: 104, y: 110}].map(({x,y}) => (
+            <g key={x} transform={`translate(${x} ${y})`} stroke="none">
+              <ellipse cy="3" rx="6" ry="2" fill="#bac8ba" />
+              <path d="M0 3v-7" stroke="#715e4b" />
+              <ellipse cy="-8" rx="4" ry="6" fill="#66967d" />
+            </g>
+          ))}
         </g>
       )}
     </svg>
@@ -202,7 +212,9 @@ export function VisualisasiBoks({
   const [layoutMode, setLayoutMode] = useState<BoxLayoutMode>('card')
   const [statusFilter, setStatusFilter] = useState<BoxStatusFilter>('semua')
   const [search, setSearch] = useState('')
-  const [collapsedGedung, setCollapsedGedung] = useState<Record<string, boolean>>({})
+  const [inside, setInside] = useState<string | null>(null)
+  const [entering, setEntering] = useState<string | null>(null)
+  const reduceMotion = useReducedMotion()
   const [selectedBoks, setSelectedBoks] = useState<BoksLaporanGroup | null>(null)
 
   // State update kapasitas / status boks
@@ -511,61 +523,44 @@ export function VisualisasiBoks({
           Tidak ada data boks yang cocok dengan filter lokasi atau pencarian Anda.
         </div>
       ) : (
-        <div className="space-y-4">
-          {tree.map((gedung, gIdx) => {
-            const isCollapsed = Boolean(collapsedGedung[gedung.gedungNama])
-            const totalBoxGedung = gedung.ruanganList.reduce(
-              (acc, r) => acc + r.rakList.reduce((a, rk) => a + rk.boxes.length, 0),
-              0
-            )
-            return (
-              <motion.div
-                key={gedung.gedungNama}
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: gIdx * 0.06, ease: EASE_OUT }}
-                className="overflow-hidden rounded-2xl border border-[#E3E6F0] bg-white shadow-[0_1px_3px_rgba(16,24,40,0.04)]"
-              >
-                {/* Header Gedung */}
-                <button
-                  aria-expanded={!isCollapsed}
-                  type="button"
-                  onClick={() =>
-                    setCollapsedGedung((prev) => ({
-                      ...prev,
-                      [gedung.gedungNama]: !prev[gedung.gedungNama],
-                    }))
-                  }
-                  className="flex w-full items-center justify-between gap-3 border-b border-[#ECEEF5] bg-[#FAFBFD] px-5 py-3.5 text-left transition-colors hover:bg-[#F0F9FF]/60 cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <LocationFacade warehouse={/gudang|warehouse/i.test(gedung.gedungNama)} />
-                    <div>
-                      <h3 className="text-sm font-bold text-[#1F2333]">{gedung.gedungNama}</h3>
-                      <p className="text-[11px] text-[#64748B]">
-                        {gedung.ruanganList.length} Ruangan • {totalBoxGedung} Boks
-                      </p>
-                    </div>
-                  </div>
-                  <motion.span
-                    animate={{ rotate: isCollapsed ? -90 : 0 }}
-                    transition={{ duration: 0.25, ease: EASE_OUT }}
-                    className="text-[#64748B]"
-                  >
-                    <ChevronDown className="h-4 w-4" />
-                  </motion.span>
+        <div className={styles.campus}>
+          {tree.filter(g => !tree.some(item => item.gedungNama === inside) || g.gedungNama === inside).map(gedung => {
+            const name = gedung.gedungNama
+            const warehouse = /gudang|warehouse/i.test(name)
+            const selected = entering === name
+            const totalBoxes = gedung.ruanganList.reduce((sum, room) =>
+              sum + room.rakList.reduce((count, rack) => count + rack.boxes.length, 0), 0)
+            return inside !== name ? (
+              <button key={name} type="button" className={styles.landmark}
+                aria-label={`Masuk ke ${name}`}
+                onClick={() => {
+                  if (reduceMotion) setInside(name)
+                  else setEntering(name)
+                }}>
+                <motion.span className={styles.model}
+                  style={{ transformOrigin: warehouse ? '36% 74%' : '42% 84%' }}
+                  animate={{ scale: selected ? 5 : 1, opacity: selected ? 0 : 1 }}
+                  transition={{ duration: selected ? 0.65 : 0.2, ease: 'easeIn' }}
+                  onAnimationComplete={() => {
+                    if (selected) {
+                      setInside(name)
+                      setEntering(null)
+                    }
+                  }}>
+                  <LocationFacade warehouse={warehouse} />
+                </motion.span>
+                <strong>{name}</strong>
+                <small>{gedung.ruanganList.length} ruangan · {totalBoxes} boks</small>
+              </button>
+            ) : (
+              <motion.section key={name} className="w-full"
+                initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}>
+                <button type="button" autoFocus onClick={() => setInside(null)}
+                  className="inline-flex items-center gap-2 py-2 text-sm font-semibold text-sky-800">
+                  <ArrowLeft size={16} /> Semua bangunan
                 </button>
-
-                <AnimatePresence initial={false}>
-                  {!isCollapsed && (
-                    <motion.div
-                      key="gedung-body"
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.4, ease: EASE_OUT }}
-                      className="overflow-hidden"
-                    >
+                <h3 className="mt-2 text-xl font-bold">{name}</h3>
                       <div className="space-y-5 p-4 sm:p-5">
                         {gedung.ruanganList.map((ruangan) => (
                           <div
@@ -741,10 +736,7 @@ export function VisualisasiBoks({
                           </div>
                         ))}
                       </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
+              </motion.section>
             )
           })}
         </div>

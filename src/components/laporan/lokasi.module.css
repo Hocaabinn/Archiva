@@ -37,3 +37,30 @@
     45%, 55% { transform: translateY(-68px); }
   }
 }
+
+.campus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: center;
+  overflow: hidden;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  background: #eef4f2;
+}
+.landmark {
+  flex: 1 1 18rem;
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  padding: 1rem;
+  cursor: pointer;
+  color: #233e4c;
+}
+.landmark small { color: #506676; }
+.model {
+  display: grid;
+  place-items: end center;
+  width: min(100%, 23rem);
+  height: clamp(15rem, 32vw, 23rem);
+}
+.model .facade { width: 100%; height: auto; max-height: 100%; }
