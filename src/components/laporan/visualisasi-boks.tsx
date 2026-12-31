@@ -26,12 +26,12 @@ function LocationFacade({ warehouse, entering, onEntered }: {
   entering: boolean
   onEntered: () => void
 }) {
-  const exterior = warehouse ? '0 0 128 72' : '0 0 1199 1306'
+  const exterior = warehouse ? '0 0 128 72' : '0 0 1201 1309'
   // Camera frames in model coordinates, centered on each entrance.
   const approach = warehouse ? '14 31 66 37' : '272 775 335 365'
   const threshold = warehouse ? '43 48 8 4.5' : '430 953 16 17.4'
   return (
-    <motion.svg aria-hidden="true" initial={false} data-entering={entering}
+    <motion.svg aria-hidden="true" initial={false} data-entering={entering} data-office={!warehouse}
       animate={{ viewBox: entering ? [exterior, approach, approach, threshold] : exterior }}
       transition={{ duration: entering ? 1.65 : 0, times: [0, 0.42, 0.65, 1], ease: 'easeInOut' }}
       onAnimationComplete={() => { if (entering) onEntered() }} className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
@@ -49,13 +49,13 @@ function LocationFacade({ warehouse, entering, onEntered }: {
         </g>
       ) : (
         <g>
-          <image href="/pic/gedung.jpg" width="1199" height="1306" />
+          <image href="/pic/gedung.png" width="1201" height="1309" />
           {entering && (
             <g transform="matrix(1 .54 0 1 410 923)">
               <rect width="61" height="47" fill="#202422" stroke="none" />
               <svg className={styles.photoDoor} width="61" height="47" overflow="hidden">
                 <g transform="matrix(1 -.54 0 1 -410 -701.6)">
-                  <image href="/pic/gedung.jpg" width="1199" height="1306" />
+                  <image href="/pic/gedung.png" width="1201" height="1309" />
                 </g>
               </svg>
             </g>
