@@ -38,7 +38,7 @@ function BuildingEntrance({ warehouse, entering, onEntered }: {
           warehouse ? '750 425 480 270' : '272 775 335 365',
           warehouse ? '1080 578 32 18' : '430 953 16 17.4']
         : exterior }}
-      transition={{ duration: entering ? 1.8 : 0, times: [0, .4, .72, 1], ease: 'easeInOut' }}
+      transition={{ duration: entering ? 2.8 : 0, times: [0, .48, .76, 1], ease: [0.4, 0, 0.2, 1] }}
       onAnimationComplete={() => { if (entering) onEntered() }}>
       <image href={image} width={width} height={height} />
       {entering && !warehouse && (
@@ -46,7 +46,7 @@ function BuildingEntrance({ warehouse, entering, onEntered }: {
           <rect width="61" height="47" fill="#202422" />
           <motion.g style={{ transformOrigin: '0% 50%', transformBox: 'fill-box' }}
             initial={{ scaleX: 1 }} animate={{ scaleX: .05 }}
-            transition={{ delay: .7, duration: .5 }}>
+            transition={{ delay: 1.25, duration: .85, ease: [0.4, 0, 0.2, 1] }}>
             <svg width="61" height="47" overflow="hidden">
               <g transform="matrix(1 -.54 0 1 -410 -701.6)">
                 <image href={image} width={width} height={height} />
@@ -590,6 +590,15 @@ export function VisualisasiBoks({
                           key={ruangan.ruanganNama}
                           className="space-y-3 rounded-xl border border-[#ECEEF5] bg-[#F8FAFC]/60 p-3.5 sm:p-4"
                         >
+                          <motion.div
+                            initial={{ opacity: 0, y: reduceMotion ? 0 : 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: reduceMotion ? 0 : .65, ease: EASE_OUT }}
+                            className="flex justify-center">
+                            <img src="/pic/ruang-arsip.png" alt="Ilustrasi ruang arsip 3D"
+                              width={1024} height={1024}
+                              className="h-64 w-full object-contain sm:h-80" />
+                          </motion.div>
                           <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A5F]">
                             <DoorOpen className="h-4 w-4 text-[#0284C7]" />
                             <span>{ruangan.ruanganNama}</span>
