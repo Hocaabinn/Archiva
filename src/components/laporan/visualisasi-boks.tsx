@@ -76,7 +76,9 @@ function ArchiveRoom({ racks, roomName, onOpen }: {
   const floors = Array.from(new Set(racks.map(item => locationFloor(item.rakNama) ?? locationFloor(roomName))))
     .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
   const selectedFloor = floors.includes(floor) ? floor : floors[0]
-  const floorRacks = racks.filter(item => (locationFloor(item.rakNama) ?? locationFloor(roomName)) === selectedFloor)
+  const floorRacks = racks
+    .filter(item => (locationFloor(item.rakNama) ?? locationFloor(roomName)) === selectedFloor)
+    .sort((a, b) => a.rakNama.localeCompare(b.rakNama, 'id', { numeric: true, sensitivity: 'base' }))
   const rack = floorRacks.find(item => item.rakNama === activeRack)
   const matchingBoxes = useMemo(() => {
     const query = boxQuery.trim().toLocaleLowerCase('id')
@@ -99,14 +101,18 @@ function ArchiveRoom({ racks, roomName, onOpen }: {
       </div>
       <img src="/pic/ruang-arsip.png" alt="Ruang arsip dengan rak yang dapat dipilih"
         width={1536} height={1024} style={{ display: 'block', width: '100%', height: 'auto' }} />
-      <div style={{ position: 'absolute', left: '44%', top: '35%', width: '28%',
-        display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, maxHeight: '48%', overflowY: 'auto' }}>
+      <div style={{ position: 'absolute', left: '47%', top: '38%', width: '33%',
+        display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 6, maxHeight: '48%', overflowY: 'auto' }}>
         {floorRacks.map(item => (
           <button key={item.rakNama} type="button" onClick={() => { setActiveRack(item.rakNama); setBoxQuery(''); setBoxPage(1) }}
             aria-expanded={activeRack === item.rakNama}
             title={`${item.rakNama} · ${item.boxes.length} Boks`}
-            style={{ maxWidth: '100%', fontSize: 9, padding: '2px 5px', lineHeight: 1.4 }}
-            className="truncate rounded border border-sky-300 bg-white/95 font-medium text-sky-900 shadow-sm">
+            style={{ maxWidth: '100%', fontSize: 10, padding: '3px 7px', lineHeight: 1.4 }}
+            className={`truncate rounded border font-medium shadow-sm cursor-pointer transition-colors ${
+              activeRack === item.rakNama
+                ? 'border-sky-600 bg-sky-600 text-white'
+                : 'border-sky-300 bg-white/95 text-sky-900 hover:bg-sky-50'
+            }`}>
             {item.rakNama}
           </button>
         ))}
@@ -336,13 +342,19 @@ export function VisualisasiBoks({
 
     return Array.from(gedungMap.entries()).map(([gedungNama, ruangMap]) => ({
       gedungNama,
-      ruanganList: Array.from(ruangMap.entries()).map(([ruanganNama, rakMap]) => ({
-        ruanganNama,
-        rakList: Array.from(rakMap.entries()).map(([rakNama, boxes]) => ({
-          rakNama,
-          boxes,
+      ruanganList: Array.from(ruangMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }))
+        .map(([ruanganNama, rakMap]) => ({
+          ruanganNama,
+          rakList: Array.from(rakMap.entries())
+            .sort(([a], [b]) => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' }))
+            .map(([rakNama, boxes]) => ({
+              rakNama,
+              boxes: [...boxes].sort((a, b) =>
+                String(a.nomor_boks).localeCompare(String(b.nomor_boks), 'id', { numeric: true, sensitivity: 'base' })
+              ),
+            })),
         })),
-      })),
     }))
   }, [filteredBoks])
 
