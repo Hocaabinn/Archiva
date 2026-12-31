@@ -21,9 +21,20 @@ import {
 import type { BoksLaporanGroup } from '@/app/api/laporan/route'
 import { UserRole } from '@/types'
 
-function LocationFacade({ warehouse }: { warehouse: boolean }) {
+function LocationFacade({ warehouse, entering, onEntered }: {
+  warehouse: boolean
+  entering: boolean
+  onEntered: () => void
+}) {
+  const exterior = warehouse ? '0 0 128 72' : '0 0 128 132'
+  // Camera frames in model coordinates, centered on each entrance.
+  const approach = warehouse ? '14 31 66 37' : '31 91 43 44'
+  const threshold = warehouse ? '43 48 8 4.5' : '51 111 3 3.1'
   return (
-    <svg aria-hidden="true" viewBox={warehouse ? "0 0 128 72" : "0 0 128 132"} className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+    <motion.svg aria-hidden="true" initial={false} data-entering={entering}
+      animate={{ viewBox: entering ? [exterior, approach, approach, threshold] : exterior }}
+      transition={{ duration: entering ? 1.65 : 0, times: [0, 0.42, 0.65, 1], ease: 'easeInOut' }}
+      onAnimationComplete={() => { if (entering) onEntered() }} className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
       <ellipse cx="64" cy={warehouse ? 62 : 121} rx="59" ry="5" fill="#dde7e8" stroke="none" />
       {warehouse ? (
         <g>
@@ -40,19 +51,24 @@ function LocationFacade({ warehouse }: { warehouse: boolean }) {
         <g strokeWidth="1">
           <path d="m15 113 40-14 56 16-41 14Z" fill="#cddde2" />
           <g transform="matrix(1 .26 0 1 32 18)">
-            <rect width="40" height="96" fill="#d8eaf0" />
+            <rect width="40" height="96" fill="#f4a261" />
             {Array.from({ length: 7 }, (_, floor) => (
               <g key={floor} transform={`translate(0 ${6 + floor * 11})`} stroke="none">
                 {[4, 13, 22, 31].map(x => <rect key={x} x={x} width="6" height="7" fill="#518698" />)}
-                <path d="M0 9h40" stroke="#adc9d2" />
+                <path d="M0 9h40" stroke="#d78650" />
               </g>
             ))}
-            <rect x="15" y="84" width="11" height="12" fill="#375c6d" />
+            <rect y="82" width="40" height="14" fill="#3e4b4d" />
+            <rect x="15" y="84" width="11" height="12" fill="#192b31" />
             <rect className={styles.door} x="15" y="84" width="11" height="12" fill="#9fc6d2" />
           </g>
           <g transform="matrix(1 -.38 0 1 72 28.4)">
-            <rect width="27" height="96" fill="#7197a8" />
+            <rect width="27" height="96" fill="#c77040" />
             <path d="M4 4h5v88H4zm9 0h5v88h-5z" fill="#466c80" stroke="none" />
+            {Array.from({ length: 7 }, (_, floor) => (
+              <path key={floor} d={`M3 ${12 + floor * 11}h16`} stroke="#ece7db" />
+            ))}
+            <rect y="82" width="27" height="14" fill="#303d41" />
             <rect x="21" y="4" width="3" height="88" fill="#395769" stroke="none" />
             <rect className={styles.lift} x="20" y="78" width="5" height="9" rx="1" fill="#f6d19b" />
           </g>
@@ -70,7 +86,7 @@ function LocationFacade({ warehouse }: { warehouse: boolean }) {
           ))}
         </g>
       )}
-    </svg>
+    </motion.svg>
   )
 }
 
@@ -537,18 +553,12 @@ export function VisualisasiBoks({
                   if (reduceMotion) setInside(name)
                   else setEntering(name)
                 }}>
-                <motion.span className={styles.model}
-                  style={{ transformOrigin: warehouse ? '36% 74%' : '42% 84%' }}
-                  animate={{ scale: selected ? 5 : 1, opacity: selected ? 0 : 1 }}
-                  transition={{ duration: selected ? 0.65 : 0.2, ease: 'easeIn' }}
-                  onAnimationComplete={() => {
-                    if (selected) {
-                      setInside(name)
-                      setEntering(null)
-                    }
-                  }}>
-                  <LocationFacade warehouse={warehouse} />
-                </motion.span>
+                <span className={styles.model}>
+                  <LocationFacade warehouse={warehouse} entering={selected} onEntered={() => {
+                    setInside(name)
+                    setEntering(null)
+                  }} />
+                </span>
                 <strong>{name}</strong>
                 <small>{gedung.ruanganList.length} ruangan · {totalBoxes} boks</small>
               </button>

@@ -12,9 +12,9 @@
   transform-origin: top;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .door, .shutter { transition: transform 450ms ease; }
-  [aria-expanded="true"] .door { transform: scaleX(.28) skewY(-12deg); }
-  [aria-expanded="true"] .shutter { transform: scaleY(.32); }
+  .door, .shutter { transition: transform 500ms ease 440ms; }
+  [data-entering="true"] .door { transform: scaleX(.08) skewY(-12deg); }
+  [data-entering="true"] .shutter { transform: scaleY(.32); }
   .room { animation: enterRoom 380ms ease-out both; }
   @keyframes enterRoom {
     from { opacity: 0; transform: translateY(6px); }
