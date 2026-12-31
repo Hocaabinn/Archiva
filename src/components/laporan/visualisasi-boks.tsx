@@ -110,77 +110,14 @@ function AnimatedBoxGraphic({
       : pct > 0
         ? '#3BA4E8'
         : '#CBD5E1'
-  const bgTint = isFull
-    ? '#FEE2E2'
-    : pct >= 80
-      ? '#FEF3C7'
-      : pct > 0
-        ? '#EAF5FD'
-        : '#F1F5F9'
-
-  const clampedPct = Math.max(0, Math.min(100, pct))
-  const maxFillHeight = 20
-  const fillHeight = (clampedPct / 100) * maxFillHeight
-  const fillY = 36 - fillHeight
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 48 48"
-      fill="none"
-      className="shrink-0"
-      aria-hidden="true"
-    >
-      <rect
-        x="8"
-        y="15"
-        width="32"
-        height="24"
-        rx="4"
-        fill={bgTint}
-        stroke={fillColor}
-        strokeWidth="1.75"
-      />
-      <clipPath id={`box-clip-${clampedPct}-${isFull ? 'f' : 'a'}`}>
-        <rect x="9.5" y="16" width="29" height="21.5" rx="2.5" />
-      </clipPath>
-      <g clipPath={`url(#box-clip-${clampedPct}-${isFull ? 'f' : 'a'})`}>
-        <motion.rect
-          x="9.5"
-          width="29"
-          rx="2"
-          fill={fillColor}
-          fillOpacity={0.28}
-          initial={{ y: 36, height: 0 }}
-          animate={{ y: fillY, height: fillHeight }}
-          transition={{ duration: 0.85, ease: EASE_OUT }}
-        />
-        <motion.rect
-          x="9.5"
-          width="29"
-          height="2.5"
-          fill={fillColor}
-          initial={{ y: 36, opacity: 0 }}
-          animate={{ y: Math.max(16, fillY), opacity: clampedPct > 0 ? 1 : 0 }}
-          transition={{ duration: 0.85, ease: EASE_OUT }}
-        />
-      </g>
-      <motion.rect
-        x="6"
-        y="10"
-        width="36"
-        height="6"
-        rx="2.5"
-        fill="#FFFFFF"
-        stroke={fillColor}
-        strokeWidth="1.75"
-        initial={{ y: 8 }}
-        animate={{ y: 10 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-      />
-      <rect x="19" y="24" width="10" height="3.5" rx="1.75" fill={fillColor} fillOpacity={0.85} />
-    </svg>
+    <span aria-hidden="true" style={{ display: 'inline-block', position: 'relative', width: size, height: size, flexShrink: 0 }}>
+      <img src="/pic/boks-arsip.png" alt="" width={size} height={size}
+        style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+      <span style={{ position: 'absolute', right: 2, bottom: 2, width: 8, height: 8,
+        borderRadius: '50%', background: fillColor, border: '1px solid white' }} />
+    </span>
   )
 }
 
@@ -642,9 +579,11 @@ export function VisualisasiBoks({
                                           onClick={() => openBoksModal(boks)}
                                           className="group rounded-xl border border-[#E3E6F0] bg-white p-3.5 text-left shadow-2xs transition-colors hover:border-[#3BA4E8] hover:bg-[#FAFCFF] cursor-pointer"
                                         >
+                                          <div className="flex justify-center mb-3">
+                                            <AnimatedBoxGraphic pct={pct} status={boks.status_boks} size={150} />
+                                          </div>
                                           <div className="flex items-start justify-between gap-2">
                                             <div className="flex items-center gap-2.5">
-                                              <AnimatedBoxGraphic pct={pct} status={boks.status_boks} size={42} />
                                               <div>
                                                 <p className="font-mono text-xs font-bold text-[#1F2333] group-hover:text-[#0284C7]">
                                                   BOX {boks.nomor_boks}
@@ -719,7 +658,7 @@ export function VisualisasiBoks({
                                           className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[#F0F9FF]/60 cursor-pointer"
                                         >
                                           <div className="flex items-center gap-2.5">
-                                            <AnimatedBoxGraphic pct={pct} status={boks.status_boks} size={30} />
+                                            <AnimatedBoxGraphic pct={pct} status={boks.status_boks} size={48} />
                                             <span className="font-mono text-xs font-bold text-[#1F2333]">
                                               BOX {boks.nomor_boks}
                                             </span>
