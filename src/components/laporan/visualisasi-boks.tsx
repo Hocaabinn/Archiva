@@ -385,7 +385,7 @@ export function VisualisasiBoks({
             <div className="relative inline-flex items-center rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-0.5">
               {(
                 [
-                  { id: 'card', label: 'Card Boks', icon: LayoutGrid },
+                  { id: 'card', label: 'Rak & Boks', icon: LayoutGrid },
                   { id: 'list', label: 'List Boks', icon: List },
                 ] as const
               ).map((m) => {
@@ -553,7 +553,18 @@ export function VisualisasiBoks({
                                 </div>
 
                                 {layoutMode === 'card' ? (
-                                  <motion.div layout className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                                  <motion.div layout
+                                    aria-label={`Boks di ${rak.rakNama}`}
+                                    style={{
+                                      display: 'grid',
+                                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
+                                      borderLeft: '10px solid #59646a',
+                                      borderRight: '10px solid #59646a',
+                                      borderTop: '12px solid #77858a',
+                                      padding: '8px 0 0',
+                                      background: '#e5e9e7',
+                                      boxShadow: '8px 8px 0 #b7c0c1, inset 0 8px 16px #34444c20',
+                                    }}>
                                     {rak.boxes.map((boks, bIdx) => {
                                       const totalLembar =
                                         boks.total_lembar ??
@@ -577,9 +588,11 @@ export function VisualisasiBoks({
                                             ease: EASE_OUT,
                                           }}
                                           onClick={() => openBoksModal(boks)}
-                                          className="group rounded-xl border border-[#E3E6F0] bg-white p-3.5 text-left shadow-2xs transition-colors hover:border-[#3BA4E8] hover:bg-[#FAFCFF] cursor-pointer"
+                                          className="group p-3.5 text-left transition-colors hover:bg-[#F0F9FF] focus-visible:outline-2 focus-visible:outline-sky-600 cursor-pointer"
+                                          style={{ minWidth: 0, borderBottom: '12px solid #64747b', borderRadius: 0 }}
                                         >
-                                          <div className="flex justify-center mb-3">
+                                          <div className="flex justify-center mb-3"
+                                            style={{ borderBottom: '7px solid #8b989c', boxShadow: '0 4px 0 #46565d', background: '#f2f4f1' }}>
                                             <AnimatedBoxGraphic pct={pct} status={boks.status_boks} size={150} />
                                           </div>
                                           <div className="flex items-start justify-between gap-2">
