@@ -1,11 +1,11 @@
 'use client'
 
+import styles from './lokasi.module.css'
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react'
 import {
   Archive,
-  Building2,
   ChevronDown,
   DoorOpen,
   FileText,
@@ -20,6 +20,36 @@ import {
 } from 'lucide-react'
 import type { BoksLaporanGroup } from '@/app/api/laporan/route'
 import { UserRole } from '@/types'
+
+function LocationFacade({ warehouse }: { warehouse: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 128 72" className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+      <ellipse cx="64" cy="62" rx="59" ry="5" fill="#dde7e8" stroke="none" />
+      {warehouse ? (
+        <g>
+          <path d="m10 35 31-22 46 11v36H10Z" fill="#eadcc5" />
+          <path d="m87 24 29-9v36l-29 9Z" fill="#cbb99b" />
+          <path d="m8 34 33-24 43-6 34 11-31 12-46-13Z" fill="#758d93" />
+          <rect x="24" y="37" width="46" height="23" fill="#435862" />
+          <g className={styles.shutter} fill="#c2cdcb">
+            <rect x="24" y="36" width="46" height="24" />
+            <path d="M24 42h46m-46 6h46m-46 6h46" fill="none" />
+          </g>
+        </g>
+      ) : (
+        <g>
+          <path d="M18 17h65v44H18Z" fill="#e1eef1" />
+          <path d="m83 17 22-9v44l-22 9Z" fill="#9cbcc5" />
+          <path d="m16 17 23-10h67l-23 10Z" fill="#c3d9df" />
+          {[26, 43, 60].map(x => <rect key={x} x={x} y="24" width="10" height="10" fill="#91b9c6" />)}
+          <rect x="26" y="41" width="10" height="10" fill="#91b9c6" />
+          <rect x="47" y="40" width="18" height="21" fill="#465e68" />
+          <rect className={styles.door} x="47" y="40" width="18" height="21" fill="#c6dce0" />
+        </g>
+      )}
+    </svg>
+  )
+}
 
 interface VisualisasiBoksProps {
   boksList: BoksLaporanGroup[]
@@ -485,6 +515,7 @@ export function VisualisasiBoks({
               >
                 {/* Header Gedung */}
                 <button
+                  aria-expanded={!isCollapsed}
                   type="button"
                   onClick={() =>
                     setCollapsedGedung((prev) => ({
@@ -495,9 +526,7 @@ export function VisualisasiBoks({
                   className="flex w-full items-center justify-between gap-3 border-b border-[#ECEEF5] bg-[#FAFBFD] px-5 py-3.5 text-left transition-colors hover:bg-[#F0F9FF]/60 cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EAF5FD] text-[#0284C7]">
-                      <Building2 className="h-4 w-4" />
-                    </span>
+                    <LocationFacade warehouse={/gudang|warehouse/i.test(gedung.gedungNama)} />
                     <div>
                       <h3 className="text-sm font-bold text-[#1F2333]">{gedung.gedungNama}</h3>
                       <p className="text-[11px] text-[#64748B]">
@@ -528,7 +557,7 @@ export function VisualisasiBoks({
                         {gedung.ruanganList.map((ruangan) => (
                           <div
                             key={ruangan.ruanganNama}
-                            className="space-y-3 rounded-xl border border-[#ECEEF5] bg-[#F8FAFC]/60 p-3.5 sm:p-4"
+                            className={`${styles.room} space-y-3 rounded-xl border border-[#dce5e7] bg-[#f8faf9] p-3.5 sm:p-4`}
                           >
                             <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A5F]">
                               <DoorOpen className="h-4 w-4 text-[#0284C7]" />
@@ -547,7 +576,7 @@ export function VisualisasiBoks({
                                   </div>
 
                                   {layoutMode === 'card' ? (
-                                    <motion.div layout className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                                    <motion.div layout className={`${styles.shelves} grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4`}>
                                       {rak.boxes.map((boks, bIdx) => {
                                         const totalLembar =
                                           boks.total_lembar ??
