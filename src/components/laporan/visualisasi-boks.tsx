@@ -59,14 +59,25 @@ function BuildingEntrance({ warehouse, entering, onEntered }: {
   )
 }
 
-function ArchiveRoom({ racks, onOpen }: {
+function locationFloor(name: string): number | null {
+  const match = name.match(/\b(?:lantai|lt\.?|l)\s*0*(\d+)\b/i)
+  return match ? Number(match[1]) : null
+}
+
+function ArchiveRoom({ racks, roomName, onOpen }: {
+  roomName: string
   racks: { rakNama: string; boxes: BoksLaporanGroup[] }[]
   onOpen: (box: BoksLaporanGroup) => void
 }) {
+  const [floor, setFloor] = useState<number | null>(null)
   const [activeRack, setActiveRack] = useState<string | null>(null)
   const [boxQuery, setBoxQuery] = useState('')
   const [boxPage, setBoxPage] = useState(1)
-  const rack = racks.find(item => item.rakNama === activeRack)
+  const floors = Array.from(new Set(racks.map(item => locationFloor(item.rakNama) ?? locationFloor(roomName))))
+    .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
+  const selectedFloor = floors.includes(floor) ? floor : floors[0]
+  const floorRacks = racks.filter(item => (locationFloor(item.rakNama) ?? locationFloor(roomName)) === selectedFloor)
+  const rack = floorRacks.find(item => item.rakNama === activeRack)
   const matchingBoxes = useMemo(() => {
     const query = boxQuery.trim().toLocaleLowerCase('id')
     return (rack?.boxes ?? []).filter(box =>
@@ -77,17 +88,26 @@ function ArchiveRoom({ racks, onOpen }: {
   const visibleBoxes = matchingBoxes.slice((currentPage - 1) * 12, currentPage * 12)
   return (
     <div style={{ position: 'relative', width: '100%', maxWidth: 1000, margin: 'auto' }}>
+      <div className="mb-3 flex flex-wrap gap-2" aria-label="Pilih lantai">
+        {floors.map(level => (
+          <button key={level ?? 'unknown'} type="button" aria-pressed={level === selectedFloor}
+            onClick={() => { setFloor(level); setActiveRack(null); setBoxPage(1) }}
+            className={`rounded-md border px-3 py-1 text-xs ${level === selectedFloor ? 'bg-sky-700 text-white' : 'bg-white text-slate-700'}`}>
+            {level === null ? 'Lantai belum tercatat' : `Lantai ${level}`}
+          </button>
+        ))}
+      </div>
       <img src="/pic/ruang-arsip.png" alt="Ruang arsip dengan rak yang dapat dipilih"
         width={1536} height={1024} style={{ display: 'block', width: '100%', height: 'auto' }} />
-      <div style={{ position: 'absolute', left: '42%', top: '22%', width: 'min(34%, 220px)',
+      <div style={{ position: 'absolute', left: '44%', top: '35%', width: '28%',
         display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, maxHeight: '48%', overflowY: 'auto' }}>
-        {racks.map(item => (
+        {floorRacks.map(item => (
           <button key={item.rakNama} type="button" onClick={() => { setActiveRack(item.rakNama); setBoxQuery(''); setBoxPage(1) }}
             aria-expanded={activeRack === item.rakNama}
             title={`${item.rakNama} · ${item.boxes.length} Boks`}
-            style={{ maxWidth: '100%', fontSize: 10, padding: '4px 7px', lineHeight: 1.4 }}
+            style={{ maxWidth: '100%', fontSize: 9, padding: '2px 5px', lineHeight: 1.4 }}
             className="truncate rounded border border-sky-300 bg-white/95 font-medium text-sky-900 shadow-sm">
-            {item.rakNama} · {item.boxes.length} Boks
+            {item.rakNama}
           </button>
         ))}
       </div>
@@ -594,7 +614,7 @@ export function VisualisasiBoks({
                           key={ruangan.ruanganNama}
                           className="space-y-3 rounded-xl border border-[#ECEEF5] bg-[#F8FAFC]/60 p-3.5 sm:p-4"
                         >
-                          <ArchiveRoom racks={ruangan.rakList} onOpen={openBoksModal} />
+                          <ArchiveRoom roomName={ruangan.ruanganNama} racks={ruangan.rakList} onOpen={openBoksModal} />
                           <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A5F]">
                             <DoorOpen className="h-4 w-4 text-[#0284C7]" />
                             <span>{ruangan.ruanganNama}</span>
