@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react'
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from 'motion/react'
 import {
   Archive,
   ArrowLeft,
@@ -20,6 +20,44 @@ import {
 } from 'lucide-react'
 import type { BoksLaporanGroup } from '@/app/api/laporan/route'
 import { UserRole } from '@/types'
+
+function BuildingEntrance({ warehouse, entering, onEntered }: {
+  warehouse: boolean
+  entering: boolean
+  onEntered: () => void
+}) {
+  const image = warehouse ? '/pic/gudang.png' : '/pic/gedung.png'
+  const width = warehouse ? 1672 : 1201
+  const height = warehouse ? 941 : 1309
+  const exterior = `0 0 ${width} ${height}`
+  return (
+    <motion.svg aria-hidden="true" initial={false}
+      style={{ width: '100%', height: '100%', overflow: 'hidden' }}
+      animate={{ viewBox: entering
+        ? [exterior, warehouse ? '750 425 480 270' : '272 775 335 365',
+          warehouse ? '750 425 480 270' : '272 775 335 365',
+          warehouse ? '1080 578 32 18' : '430 953 16 17.4']
+        : exterior }}
+      transition={{ duration: entering ? 1.8 : 0, times: [0, .4, .72, 1], ease: 'easeInOut' }}
+      onAnimationComplete={() => { if (entering) onEntered() }}>
+      <image href={image} width={width} height={height} />
+      {entering && !warehouse && (
+        <g transform="matrix(1 .54 0 1 410 923)">
+          <rect width="61" height="47" fill="#202422" />
+          <motion.g style={{ transformOrigin: '0% 50%', transformBox: 'fill-box' }}
+            initial={{ scaleX: 1 }} animate={{ scaleX: .05 }}
+            transition={{ delay: .7, duration: .5 }}>
+            <svg width="61" height="47" overflow="hidden">
+              <g transform="matrix(1 -.54 0 1 -410 -701.6)">
+                <image href={image} width={width} height={height} />
+              </g>
+            </svg>
+          </motion.g>
+        </g>
+      )}
+    </motion.svg>
+  )
+}
 
 interface VisualisasiBoksProps {
   boksList: BoksLaporanGroup[]
@@ -152,6 +190,8 @@ export function VisualisasiBoks({
   userRole,
   onUpdated,
 }: VisualisasiBoksProps) {
+  const reduceMotion = useReducedMotion()
+  const [entering, setEntering] = useState<string | null>(null)
   const [selectedGedung, setSelectedGedung] = useState<string | null>(null)
   const [layoutMode, setLayoutMode] = useState<BoxLayoutMode>('card')
   const [statusFilter, setStatusFilter] = useState<BoxStatusFilter>('semua')
@@ -466,7 +506,6 @@ export function VisualisasiBoks({
                 <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
                   {gedungCards.map((g, idx) => {
                     const isGudang = /\b(gudang|warehouse)\b/i.test(g.gedungNama)
-                    const imgSrc = isGudang ? '/pic/gudang.png' : '/pic/gedung.png'
                     return (
                       <motion.button
                         key={g.gedungNama}
@@ -480,15 +519,19 @@ export function VisualisasiBoks({
                           delay: idx * 0.07,
                           ease: EASE_OUT,
                         }}
-                        onClick={() => setSelectedGedung(g.gedungNama)}
+                        disabled={entering !== null}
+                        onClick={() => {
+                          if (reduceMotion) setSelectedGedung(g.gedungNama)
+                          else setEntering(g.gedungNama)
+                        }}
                         className="group flex flex-col items-center rounded-2xl p-4 text-center transition-colors hover:bg-[#F8FCFF] cursor-pointer"
                       >
                         <div className="relative mb-3 flex h-56 w-full items-center justify-center">
-                          <img
-                            src={imgSrc}
-                            alt={g.gedungNama}
-                            className="h-full w-auto object-contain drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)] transition-transform duration-300 group-hover:scale-105"
-                          />
+                          <BuildingEntrance warehouse={isGudang} entering={entering === g.gedungNama}
+                            onEntered={() => {
+                              setSelectedGedung(g.gedungNama)
+                              setEntering(null)
+                            }} />
                         </div>
                         <h3 className="text-sm font-bold text-[#1F2333] group-hover:text-[#0284C7]">
                           {g.gedungNama}
