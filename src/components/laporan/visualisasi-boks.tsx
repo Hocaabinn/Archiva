@@ -26,10 +26,10 @@ function LocationFacade({ warehouse, entering, onEntered }: {
   entering: boolean
   onEntered: () => void
 }) {
-  const exterior = warehouse ? '0 0 128 72' : '0 0 128 132'
+  const exterior = warehouse ? '0 0 128 72' : '0 0 1199 1306'
   // Camera frames in model coordinates, centered on each entrance.
-  const approach = warehouse ? '14 31 66 37' : '31 91 43 44'
-  const threshold = warehouse ? '43 48 8 4.5' : '51 111 3 3.1'
+  const approach = warehouse ? '14 31 66 37' : '272 775 335 365'
+  const threshold = warehouse ? '43 48 8 4.5' : '430 953 16 17.4'
   return (
     <motion.svg aria-hidden="true" initial={false} data-entering={entering}
       animate={{ viewBox: entering ? [exterior, approach, approach, threshold] : exterior }}
@@ -48,42 +48,18 @@ function LocationFacade({ warehouse, entering, onEntered }: {
           </g>
         </g>
       ) : (
-        <g strokeWidth="1">
-          <path d="m15 113 40-14 56 16-41 14Z" fill="#cddde2" />
-          <g transform="matrix(1 .26 0 1 32 18)">
-            <rect width="40" height="96" fill="#f4a261" />
-            {Array.from({ length: 7 }, (_, floor) => (
-              <g key={floor} transform={`translate(0 ${6 + floor * 11})`} stroke="none">
-                {[4, 13, 22, 31].map(x => <rect key={x} x={x} width="6" height="7" fill="#518698" />)}
-                <path d="M0 9h40" stroke="#d78650" />
-              </g>
-            ))}
-            <rect y="82" width="40" height="14" fill="#3e4b4d" />
-            <rect x="15" y="84" width="11" height="12" fill="#192b31" />
-            <rect className={styles.door} x="15" y="84" width="11" height="12" fill="#9fc6d2" />
-          </g>
-          <g transform="matrix(1 -.38 0 1 72 28.4)">
-            <rect width="27" height="96" fill="#c77040" />
-            <path d="M4 4h5v88H4zm9 0h5v88h-5z" fill="#466c80" stroke="none" />
-            {Array.from({ length: 7 }, (_, floor) => (
-              <path key={floor} d={`M3 ${12 + floor * 11}h16`} stroke="#ece7db" />
-            ))}
-            <rect y="82" width="27" height="14" fill="#303d41" />
-            <rect x="21" y="4" width="3" height="88" fill="#395769" stroke="none" />
-            <rect className={styles.lift} x="20" y="78" width="5" height="9" rx="1" fill="#f6d19b" />
-          </g>
-          <path d="m32 18 27-10.26 40 10.4-27 10.26Z" fill="#edf5f7" />
-          <path d="m48 16 12-4 17 4-12 4Z" fill="#aec6ce" />
-          <path d="m48 16 17 4v-4l-17-4Z" fill="#9cb1bc" />
-          <path d="m65 20 12-4v-4l-12 4Z" fill="#668191" />
-          <path d="m48 12 12-4 17 4-12 4Z" fill="#e7e7dd" />
-          {[{x: 23, y: 111}, {x: 104, y: 110}].map(({x,y}) => (
-            <g key={x} transform={`translate(${x} ${y})`} stroke="none">
-              <ellipse cy="3" rx="6" ry="2" fill="#bac8ba" />
-              <path d="M0 3v-7" stroke="#715e4b" />
-              <ellipse cy="-8" rx="4" ry="6" fill="#66967d" />
+        <g>
+          <image href="/pic/gedung.jpg" width="1199" height="1306" />
+          {entering && (
+            <g transform="matrix(1 .54 0 1 410 923)">
+              <rect width="61" height="47" fill="#202422" stroke="none" />
+              <svg className={styles.photoDoor} width="61" height="47" overflow="hidden">
+                <g transform="matrix(1 -.54 0 1 -410 -701.6)">
+                  <image href="/pic/gedung.jpg" width="1199" height="1306" />
+                </g>
+              </svg>
             </g>
-          ))}
+          )}
         </g>
       )}
     </motion.svg>

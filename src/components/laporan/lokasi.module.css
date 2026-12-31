@@ -3,7 +3,7 @@
   flex: none;
   color: #31576a;
 }
-.door {
+.photoDoor {
   transform-box: fill-box;
   transform-origin: left;
 }
@@ -12,8 +12,9 @@
   transform-origin: top;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .door, .shutter { transition: transform 500ms ease 440ms; }
-  [data-entering="true"] .door { transform: scaleX(.08) skewY(-12deg); }
+  .shutter { transition: transform 500ms ease 440ms; }
+  .photoDoor { animation: openDoor 500ms ease 440ms both; }
+  @keyframes openDoor { to { transform: scaleX(.08) skewY(-12deg); } }
   [data-entering="true"] .shutter { transform: scaleY(.32); }
   .room { animation: enterRoom 380ms ease-out both; }
   @keyframes enterRoom {
@@ -28,15 +29,6 @@
   background: #edf2f2;
 }
 .shelves > button { border-bottom: 3px solid #a9b8ba; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .lift { animation: liftTravel 4.5s ease-in-out both; }
-  button:is(:hover, :focus-visible) .lift { animation-iteration-count: infinite; }
-  @keyframes liftTravel {
-    0%, 100% { transform: translateY(0); }
-    45%, 55% { transform: translateY(-68px); }
-  }
-}
 
 .campus {
   display: flex;
