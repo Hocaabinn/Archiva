@@ -64,21 +64,18 @@ function locationFloor(name: string): number | null {
   return match ? Number(match[1]) : null
 }
 
-function ArchiveRoom({ racks, roomName, onOpen }: {
+function ArchiveRoom({ racks, onOpen }: {
   roomName: string
   racks: { rakNama: string; boxes: BoksLaporanGroup[] }[]
   onOpen: (box: BoksLaporanGroup) => void
 }) {
-  const [floor, setFloor] = useState<number | null>(null)
   const [activeRack, setActiveRack] = useState<string | null>(null)
   const [boxQuery, setBoxQuery] = useState('')
   const [boxPage, setBoxPage] = useState(1)
-  const floors = Array.from(new Set(racks.map(item => locationFloor(item.rakNama) ?? locationFloor(roomName))))
-    .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
-  const selectedFloor = floors.includes(floor) ? floor : floors[0]
-  const floorRacks = racks
-    .filter(item => (locationFloor(item.rakNama) ?? locationFloor(roomName)) === selectedFloor)
-    .sort((a, b) => a.rakNama.localeCompare(b.rakNama, 'id', { numeric: true, sensitivity: 'base' }))
+  const floorRacks = useMemo(
+    () => [...racks].sort((a, b) => a.rakNama.localeCompare(b.rakNama, 'id', { numeric: true, sensitivity: 'base' })),
+    [racks]
+  )
   const rack = floorRacks.find(item => item.rakNama === activeRack)
   const matchingBoxes = useMemo(() => {
     const query = boxQuery.trim().toLocaleLowerCase('id')
@@ -90,28 +87,19 @@ function ArchiveRoom({ racks, roomName, onOpen }: {
   const visibleBoxes = matchingBoxes.slice((currentPage - 1) * 12, currentPage * 12)
   return (
     <div style={{ position: 'relative', width: '100%', maxWidth: 1000, margin: 'auto' }}>
-      <div className="mb-3 flex flex-wrap gap-2" aria-label="Pilih lantai">
-        {floors.map(level => (
-          <button key={level ?? 'unknown'} type="button" aria-pressed={level === selectedFloor}
-            onClick={() => { setFloor(level); setActiveRack(null); setBoxPage(1) }}
-            className={`rounded-md border px-3 py-1 text-xs ${level === selectedFloor ? 'bg-sky-700 text-white' : 'bg-white text-slate-700'}`}>
-            {level === null ? 'Lantai belum tercatat' : `Lantai ${level}`}
-          </button>
-        ))}
-      </div>
       <img src="/pic/ruang-arsip.png" alt="Ruang arsip dengan rak yang dapat dipilih"
         width={1536} height={1024} style={{ display: 'block', width: '100%', height: 'auto' }} />
       {floorRacks.map((item, idx) => {
         const spot =
           idx === 0
-            ? { left: '44%', top: '29%' }
+            ? { left: '44%', top: '25%' }
             : idx === 1
-              ? { left: '44%', top: '38.5%' }
+              ? { left: '44%', top: '35%' }
               : idx === 2
-                ? { left: '44%', top: '48%' }
+                ? { left: '44%', top: '45%' }
                 : idx === 3
-                  ? { left: '44%', top: '57.5%' }
-                  : { left: `${44 + Math.floor(idx / 4) * 14}%`, top: `${29 + (idx % 4) * 9.5}%` }
+                  ? { left: '44%', top: '55%' }
+                  : { left: `${44 + Math.floor(idx / 4) * 14}%`, top: `${25 + (idx % 4) * 10}%` }
         return (
           <button
             key={item.rakNama}
