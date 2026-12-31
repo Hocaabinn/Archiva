@@ -35,7 +35,7 @@ function LocationFacade({ warehouse, entering, onEntered }: {
       animate={{ viewBox: entering ? [exterior, approach, approach, threshold] : exterior }}
       transition={{ duration: entering ? 1.65 : 0, times: [0, 0.42, 0.65, 1], ease: 'easeInOut' }}
       onAnimationComplete={() => { if (entering) onEntered() }} className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-      <ellipse cx="64" cy={warehouse ? 62 : 121} rx="59" ry="5" fill="#dde7e8" stroke="none" />
+      {warehouse && <ellipse cx="64" cy="62" rx="59" ry="5" fill="#dde7e8" stroke="none" />}
       {warehouse ? (
         <g>
           <path d="m10 35 31-22 46 11v36H10Z" fill="#eadcc5" />
@@ -535,8 +535,11 @@ export function VisualisasiBoks({
                     setEntering(null)
                   }} />
                 </span>
-                <strong>{name}</strong>
-                <small>{gedung.ruanganList.length} ruangan · {totalBoxes} boks</small>
+                <strong className={styles.buildingName}>{name}</strong>
+                <span className={styles.counts}>
+                  <span>{gedung.ruanganList.length} Ruangan</span>
+                  <span>{totalBoxes} Boks</span>
+                </span>
               </button>
             ) : (
               <motion.section key={name} className="w-full"
