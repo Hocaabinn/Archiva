@@ -26,27 +26,17 @@ function LocationFacade({ warehouse, entering, onEntered }: {
   entering: boolean
   onEntered: () => void
 }) {
-  const exterior = warehouse ? '0 0 128 72' : '0 0 1201 1309'
+  const exterior = warehouse ? '0 0 1672 941' : '0 0 1201 1309'
   // Camera frames in model coordinates, centered on each entrance.
-  const approach = warehouse ? '14 31 66 37' : '272 775 335 365'
-  const threshold = warehouse ? '43 48 8 4.5' : '430 953 16 17.4'
+  const approach = warehouse ? '750 425 480 270' : '272 775 335 365'
+  const threshold = warehouse ? '1080 578 32 18' : '430 953 16 17.4'
   return (
     <motion.svg aria-hidden="true" initial={false} data-entering={entering} data-office={!warehouse}
       animate={{ viewBox: entering ? [exterior, approach, approach, threshold] : exterior }}
       transition={{ duration: entering ? 1.65 : 0, times: [0, 0.42, 0.65, 1], ease: 'easeInOut' }}
       onAnimationComplete={() => { if (entering) onEntered() }} className={styles.facade} style={{ display: 'block', width: '100%', height: '100%' }} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-      {warehouse && <ellipse cx="64" cy="62" rx="59" ry="5" fill="#dde7e8" stroke="none" />}
       {warehouse ? (
-        <g>
-          <path d="m10 35 31-22 46 11v36H10Z" fill="#eadcc5" />
-          <path d="m87 24 29-9v36l-29 9Z" fill="#cbb99b" />
-          <path d="m8 34 33-24 43-6 34 11-31 12-46-13Z" fill="#758d93" />
-          <rect x="24" y="37" width="46" height="23" fill="#435862" />
-          <g className={styles.shutter} fill="#c2cdcb">
-            <rect x="24" y="36" width="46" height="24" />
-            <path d="M24 42h46m-46 6h46m-46 6h46" fill="none" />
-          </g>
-        </g>
+        <image href="/pic/gudang.png" width="1672" height="941" />
       ) : (
         <g>
           <image href="/pic/gedung.png" width="1201" height="1309" />
@@ -204,6 +194,7 @@ export function VisualisasiBoks({
   const [layoutMode, setLayoutMode] = useState<BoxLayoutMode>('card')
   const [statusFilter, setStatusFilter] = useState<BoxStatusFilter>('semua')
   const [search, setSearch] = useState('')
+  const [buildingPage, setBuildingPage] = useState(1)
   const [inside, setInside] = useState<string | null>(null)
   const [entering, setEntering] = useState<string | null>(null)
   const reduceMotion = useReducedMotion()
@@ -352,6 +343,13 @@ export function VisualisasiBoks({
   const ringRadius = 22
   const ringCirc = 2 * Math.PI * ringRadius
   const ringOffset = ringCirc - (stats.okupansiPct / 100) * ringCirc
+
+  const totalPages = Math.max(1, Math.ceil(tree.length / 6))
+  const currentPage = Math.min(buildingPage, totalPages)
+  const selectedBuilding = tree.find(building => building.gedungNama === inside)
+  const visibleBuildings = selectedBuilding
+    ? [selectedBuilding]
+    : tree.slice((currentPage - 1) * 6, currentPage * 6)
 
   return (
     <div className="space-y-4">
@@ -517,12 +515,12 @@ export function VisualisasiBoks({
       ) : (
         <div className={styles.campus} style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
           gap: '32px 24px',
           overflow: 'hidden',
           padding: '24px',
         }}>
-          {tree.filter(g => !tree.some(item => item.gedungNama === inside) || g.gedungNama === inside).map(gedung => {
+          {visibleBuildings.map(gedung => {
             const name = gedung.gedungNama
             const warehouse = /gudang|warehouse/i.test(name)
             const selected = entering === name
@@ -736,6 +734,18 @@ export function VisualisasiBoks({
             )
           })}
         </div>
+      )}
+
+      {!loading && !selectedBuilding && totalPages > 1 && (
+        <nav aria-label="Halaman bangunan" className="flex items-center justify-center gap-4 py-4">
+          <button type="button" disabled={currentPage === 1}
+            onClick={() => { setBuildingPage(currentPage - 1); setEntering(null) }}
+            className="rounded-lg border px-4 py-2 disabled:opacity-40">Sebelumnya</button>
+          <span aria-live="polite">Halaman {currentPage} dari {totalPages}</span>
+          <button type="button" disabled={currentPage === totalPages}
+            onClick={() => { setBuildingPage(currentPage + 1); setEntering(null) }}
+            className="rounded-lg border px-4 py-2 disabled:opacity-40">Berikutnya</button>
+        </nav>
       )}
 
       {/* Modal Detail & Update Kapasitas Boks */}
