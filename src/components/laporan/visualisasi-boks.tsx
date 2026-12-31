@@ -59,6 +59,47 @@ function BuildingEntrance({ warehouse, entering, onEntered }: {
   )
 }
 
+function ArchiveRoom({ racks, onOpen }: {
+  racks: { rakNama: string; boxes: BoksLaporanGroup[] }[]
+  onOpen: (box: BoksLaporanGroup) => void
+}) {
+  const [activeRack, setActiveRack] = useState<string | null>(null)
+  const rack = racks.find(item => item.rakNama === activeRack)
+  return (
+    <div style={{ position: 'relative', width: '100%', maxWidth: 1000, margin: 'auto' }}>
+      <img src="/pic/ruang-arsip.png" alt="Ruang arsip dengan rak yang dapat dipilih"
+        width={1536} height={1024} style={{ display: 'block', width: '100%', height: 'auto' }} />
+      <div style={{ position: 'absolute', left: '42%', top: '22%', width: '34%',
+        display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '48%', overflowY: 'auto' }}>
+        {racks.map(item => (
+          <button key={item.rakNama} type="button" onClick={() => setActiveRack(item.rakNama)}
+            aria-expanded={activeRack === item.rakNama}
+            className="rounded-md border border-sky-300 bg-white/95 px-2 py-2 text-xs font-semibold text-sky-900 shadow-sm">
+            {item.rakNama} · {item.boxes.length} Boks
+          </button>
+        ))}
+      </div>
+      {rack && (
+        <div className="absolute bottom-2 left-2 right-2 max-h-[45%] overflow-auto rounded-lg border border-sky-200 bg-white/95 p-3 shadow-lg">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <strong className="text-xs">{rack.rakNama}</strong>
+            <button type="button" aria-label="Tutup pilihan boks" onClick={() => setActiveRack(null)}><X size={18} /></button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {rack.boxes.map(box => (
+              <button key={box.boks_id} type="button" onClick={() => onOpen(box)}
+                className="flex items-center gap-2 rounded-md border px-3 py-2 text-xs hover:bg-sky-50">
+                <img src="/pic/boks-arsip.png" alt="" width={48} height={32} />
+                <span>BOX {box.nomor_boks} · {box.dokumen_list.length} dokumen</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 interface VisualisasiBoksProps {
   boksList: BoksLaporanGroup[]
   loading?: boolean
@@ -527,21 +568,13 @@ export function VisualisasiBoks({
                           key={ruangan.ruanganNama}
                           className="space-y-3 rounded-xl border border-[#ECEEF5] bg-[#F8FAFC]/60 p-3.5 sm:p-4"
                         >
-                          <motion.div
-                            initial={{ opacity: 0, y: reduceMotion ? 0 : 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: reduceMotion ? 0 : .65, ease: EASE_OUT }}
-                            className="flex justify-center">
-                            <img src="/pic/ruang-arsip.png" alt="Ilustrasi ruang arsip 3D"
-                              width={1024} height={1024}
-                              className="h-64 w-full object-contain sm:h-80" />
-                          </motion.div>
+                          <ArchiveRoom racks={ruangan.rakList} onOpen={openBoksModal} />
                           <div className="flex items-center gap-2 text-xs font-bold text-[#1E3A5F]">
                             <DoorOpen className="h-4 w-4 text-[#0284C7]" />
                             <span>{ruangan.ruanganNama}</span>
                           </div>
 
-                          <div className="space-y-4">
+                          {layoutMode === 'list' && <div className="space-y-4">
                             {ruangan.rakList.map((rak) => (
                               <div key={rak.rakNama} className="space-y-2.5">
                                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#475569]">
@@ -552,98 +585,7 @@ export function VisualisasiBoks({
                                   </span>
                                 </div>
 
-                                {layoutMode === 'card' ? (
-                                  <motion.div layout
-                                    aria-label={`Boks di ${rak.rakNama}`}
-                                    style={{
-                                      display: 'grid',
-                                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
-                                      borderLeft: '10px solid #59646a',
-                                      borderRight: '10px solid #59646a',
-                                      borderTop: '12px solid #77858a',
-                                      padding: '8px 0 0',
-                                      background: '#e5e9e7',
-                                      boxShadow: '8px 8px 0 #b7c0c1, inset 0 8px 16px #34444c20',
-                                    }}>
-                                    {rak.boxes.map((boks, bIdx) => {
-                                      const totalLembar =
-                                        boks.total_lembar ??
-                                        boks.dokumen_list.reduce((s, d) => s + (d.jumlah_halaman || 1), 0)
-                                      const maks = boks.kapasitas_maks_lembar || 500
-                                      const pct =
-                                        boks.status_boks === 'Penuh'
-                                          ? 100
-                                          : Math.min(100, Math.round((totalLembar / maks) * 100))
-
-                                      return (
-                                        <motion.button
-                                          key={boks.boks_id}
-                                          type="button"
-                                          layout
-                                          initial={{ opacity: 0, scale: 0.94, y: 12 }}
-                                          animate={{ opacity: 1, scale: 1, y: 0 }}
-                                          transition={{
-                                            duration: 0.42,
-                                            delay: Math.min(bIdx * 0.04, 0.3),
-                                            ease: EASE_OUT,
-                                          }}
-                                          onClick={() => openBoksModal(boks)}
-                                          className="group p-3.5 text-left transition-colors hover:bg-[#F0F9FF] focus-visible:outline-2 focus-visible:outline-sky-600 cursor-pointer"
-                                          style={{ minWidth: 0, borderBottom: '12px solid #64747b', borderRadius: 0 }}
-                                        >
-                                          <div className="flex justify-center mb-3"
-                                            style={{ borderBottom: '7px solid #8b989c', boxShadow: '0 4px 0 #46565d', background: '#f2f4f1' }}>
-                                            <AnimatedBoxGraphic pct={pct} status={boks.status_boks} size={150} />
-                                          </div>
-                                          <div className="flex items-start justify-between gap-2">
-                                            <div className="flex items-center gap-2.5">
-                                              <div>
-                                                <p className="font-mono text-xs font-bold text-[#1F2333] group-hover:text-[#0284C7]">
-                                                  BOX {boks.nomor_boks}
-                                                </p>
-                                                <p className="text-[11px] text-[#64748B]">
-                                                  {boks.dokumen_list.length} dokumen
-                                                </p>
-                                              </div>
-                                            </div>
-                                            <span
-                                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                                boks.status_boks === 'Penuh'
-                                                  ? 'bg-[#FDECEC] text-[#D64545]'
-                                                  : totalLembar === 0
-                                                    ? 'bg-[#F1F5F9] text-[#64748B]'
-                                                    : 'bg-[#E6F4EA] text-[#137333]'
-                                              }`}
-                                            >
-                                              {boks.status_boks === 'Penuh'
-                                                ? 'Penuh'
-                                                : totalLembar === 0
-                                                  ? 'Kosong'
-                                                  : 'Aktif'}
-                                            </span>
-                                          </div>
-
-                                          <div className="mt-3 space-y-1.5">
-                                            <div className="flex items-center justify-between text-[11px]">
-                                              <span className="text-[#64748B]">Kapasitas Lembar</span>
-                                              <span className="font-mono font-semibold text-[#1F2333]">
-                                                <AnimatedNumber value={totalLembar} /> / {maks} ({pct}%)
-                                              </span>
-                                            </div>
-                                            <div className="h-2 w-full overflow-hidden rounded-full bg-[#ECEEF5]">
-                                              <motion.div
-                                                initial={{ width: 0 }}
-                                                animate={{ width: `${pct}%` }}
-                                                transition={{ duration: 0.75, delay: 0.1, ease: EASE_OUT }}
-                                                className={`h-full rounded-full ${getProgressColor(pct, boks.status_boks)}`}
-                                              />
-                                            </div>
-                                          </div>
-                                        </motion.button>
-                                      )
-                                    })}
-                                  </motion.div>
-                                ) : (
+                                {(
                                   <motion.div layout className="divide-y divide-[#ECEEF5] overflow-hidden rounded-xl border border-[#E3E6F0] bg-white">
                                     {rak.boxes.map((boks, bIdx) => {
                                       const totalLembar =
@@ -716,7 +658,7 @@ export function VisualisasiBoks({
                                 )}
                               </div>
                             ))}
-                          </div>
+                          </div>}
                         </div>
                       ))}
                     </div>
