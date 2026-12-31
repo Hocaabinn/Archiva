@@ -40,7 +40,7 @@ export async function PATCH(
     }
 
     const body = await request.json()
-    const { nomor_boks, status } = body
+    const { nomor_boks, status, kapasitas_maks_lembar } = body
 
     const updatePayload: Record<string, unknown> = {}
 
@@ -57,6 +57,14 @@ export async function PATCH(
         return NextResponse.json({ error: 'Status box harus Aktif atau Penuh.' }, { status: 400 })
       }
       updatePayload.status = status
+    }
+
+    if (kapasitas_maks_lembar !== undefined) {
+      const parsedCap = Number(kapasitas_maks_lembar)
+      if (!Number.isFinite(parsedCap) || parsedCap < 1 || parsedCap > 10000) {
+        return NextResponse.json({ error: 'Kapasitas maksimal lembar harus antara 1 sampai 10.000.' }, { status: 400 })
+      }
+      updatePayload.kapasitas_maks_lembar = Math.round(parsedCap)
     }
 
     if (Object.keys(updatePayload).length === 0) {

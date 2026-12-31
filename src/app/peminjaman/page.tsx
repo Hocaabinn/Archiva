@@ -42,6 +42,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { KodeArsip } from '@/components/documents/kode-arsip'
 import { DatePicker } from '@/components/ui/date-picker'
+import { AnimatePresence, motion } from 'motion/react'
 
 function parseLocalDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number)
@@ -200,6 +201,7 @@ function PeminjamanContent() {
   }, [openHeaderFilter])
 
   // Modal Ajukan Peminjaman
+  const tableSectionRef = useRef<HTMLDivElement | null>(null)
   const ajukanModalRef = useRef<HTMLDivElement | null>(null)
   const [isAjukanModalOpen, setIsAjukanModalOpen] = useState(false)
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([])
@@ -1166,7 +1168,7 @@ function parseKodeArsip(kode?: string | null) {
               className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#BCE1F9] bg-[#EAF5FD] px-2.5 py-1.5 text-xs font-semibold text-[#1E86C8] transition-colors hover:bg-[#D6ECFB] disabled:opacity-50 cursor-pointer ${w}`}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5 shrink-0" />}
-              <span>Pengembalian</span>
+              <span>Kembalikan</span>
             </button>
           )}
           {!sudahAjukanKembali && !canBorrowerReturn && (
@@ -1266,8 +1268,8 @@ function parseKodeArsip(kode?: string | null) {
           </div>
         )}
 
-        {/* Bagian Atas Sticky (Freeze): Header + Kartu Ringkasan */}
-        <div className="sticky top-0 z-10 -mx-2 space-y-4 bg-[#F7F8FC]/95 px-2 pt-1 pb-3 backdrop-blur-xs">
+        {/* Bagian Atas Sticky hanya di layar md+ agar tidak menutupi daftar di HP */}
+        <div className="space-y-4 bg-[#F7F8FC]/95 pt-1 pb-2 md:sticky md:top-0 md:z-10 md:-mx-2 md:px-2 md:pb-3 md:backdrop-blur-xs">
           {/* Header */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -1304,10 +1306,11 @@ function parseKodeArsip(kode?: string | null) {
             </div>
           </div>
 
-          {/* Kartu ringkasan */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+          {/* Kartu ringkasan (klik untuk filter & langsung arahkan ke daftar) */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
             {[
               {
+                filterKey: 'semua',
                 label: isStaffView ? 'Total Pengajuan Saya' : 'Total Peminjaman',
                 value: counts.semua,
                 color: 'text-[#1F2333]',
@@ -1315,46 +1318,70 @@ function parseKodeArsip(kode?: string | null) {
                 sub: counts.ditolak > 0 ? `${counts.ditolak} ditolak` : undefined,
               },
               {
+                filterKey: 'diajukan',
                 label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Menunggu Persetujuan' : 'Menunggu Verifikasi',
                 value: counts.diajukan,
                 color: 'text-[#B06000]',
                 bar: 'bg-[#FBBC04]',
               },
               {
+                filterKey: 'disetujui',
                 label: 'Disetujui (Siap Scan)',
                 value: counts.disetujui,
                 color: 'text-[#15803D]',
                 bar: 'bg-[#22C55E]',
               },
               {
+                filterKey: 'dipinjam',
                 label: pathname.includes('peminjaman-saya') || currentUserRole === 'staff' ? 'Sedang Saya Pinjam' : 'Sedang Dipinjam',
                 value: counts.dipinjam,
                 color: 'text-[#1E86C8]',
                 bar: 'bg-[#7CC4F2]',
               },
-              { label: 'Sudah Dikembalikan', value: counts.dikembalikan, color: 'text-[#137333]', bar: 'bg-[#34A853]' },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="relative overflow-hidden rounded-2xl border border-[#ECEEF5] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:transform-none sm:p-5"
-              >
-                <span className={`absolute bottom-0 left-0 top-0 w-1 ${s.bar}`} />
-                <p className="truncate text-xs font-medium text-[#64748B] sm:text-sm">{s.label}</p>
-                <div className="mt-1.5 flex items-baseline gap-2 sm:mt-2">
-                  <p className={`text-2xl font-bold tracking-tight sm:text-[28px] ${s.color}`}>
-                    {loading ? '–' : s.value}
-                  </p>
-                  {s.sub && !loading && (
-                    <span className="text-[11px] font-medium text-[#D64545]">({s.sub})</span>
-                  )}
-                </div>
-              </div>
-            ))}
+              {
+                filterKey: 'dikembalikan',
+                label: 'Sudah Dikembalikan',
+                value: counts.dikembalikan,
+                color: 'text-[#137333]',
+                bar: 'bg-[#34A853]',
+              },
+            ].map((s, idx) => {
+              const isActive = filterStatus === s.filterKey
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => {
+                    setFilterStatus(s.filterKey)
+                    tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                  title={`Klik untuk menampilkan ${s.label}`}
+                  className={`relative overflow-hidden rounded-2xl border p-4 text-left shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md cursor-pointer motion-reduce:transition-none motion-reduce:hover:transform-none sm:p-5 ${
+                    idx === 4 ? 'col-span-2 sm:col-span-1' : ''
+                  } ${
+                    isActive
+                      ? 'border-[#3BA4E8] bg-[#F8FCFF] ring-2 ring-[#3BA4E8]/30'
+                      : 'border-[#ECEEF5] bg-white hover:border-[#BAE6FD]'
+                  }`}
+                >
+                  <span className={`absolute bottom-0 left-0 top-0 w-1 ${s.bar}`} />
+                  <p className="truncate text-xs font-medium text-[#64748B] sm:text-sm">{s.label}</p>
+                  <div className="mt-1.5 flex items-baseline gap-2 sm:mt-2">
+                    <p className={`text-2xl font-bold tracking-tight sm:text-[28px] ${s.color}`}>
+                      {loading ? '–' : s.value}
+                    </p>
+                    {s.sub && !loading && (
+                      <span className="text-[11px] font-medium text-[#D64545]">({s.sub})</span>
+                    )}
+                  </div>
+                </button>
+              )
+            })}
           </div>
         </div>
 
         {/* Daftar */}
-        <div className={cardClass}>
+        <div ref={tableSectionRef} className={cardClass}>
           {/* Toolbar pencarian */}
           <div className="flex flex-col gap-3 border-b border-[#ECEEF5] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div className="relative flex-1">
@@ -2086,8 +2113,16 @@ function parseKodeArsip(kode?: string | null) {
                 </div>
 
                 {/* Hasil pencarian hanya muncul setelah user mengetik kata kunci */}
+                <AnimatePresence initial={false} mode="wait">
                 {docPickerSearch.trim().length > 0 ? (
-                  <div className="mt-2.5 rounded-xl border border-[#E3E6F0] bg-[#FAFBFD] p-3 space-y-2.5">
+                  <motion.div
+                    key="picker-results"
+                    initial={{ opacity: 0, height: 0, y: 10 }}
+                    animate={{ opacity: 1, height: 'auto', y: 0 }}
+                    exit={{ opacity: 0, height: 0, y: -8 }}
+                    transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                    className="mt-2.5 overflow-hidden rounded-xl border border-[#E3E6F0] bg-[#FAFBFD] p-3 space-y-2.5"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1 rounded-lg bg-white p-1 border border-[#E3E6F0]">
                         {(
@@ -2248,16 +2283,32 @@ function parseKodeArsip(kode?: string | null) {
                         })
                       )}
                     </div>
-                  </div>
+                  </motion.div>
                 ) : (
-                  <p className="mt-1.5 text-[11px] text-[#6B7185]">
+                  <motion.p
+                    key="picker-hint"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    className="mt-1.5 text-[11px] text-[#6B7185]"
+                  >
                     Ketik kata kunci pada kolom pencarian di atas untuk mencari dan memilih satu atau beberapa dokumen.
-                  </p>
+                  </motion.p>
                 )}
+                </AnimatePresence>
 
                 {/* Daftar Dokumen Terpilih (Multi-dokumen -> 1 Berita Acara) */}
+                <AnimatePresence initial={false}>
                 {selectedPickerDocs.length > 0 && (
-                  <div className="mt-3 space-y-2 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3">
+                  <motion.div
+                    key="selected-docs"
+                    initial={{ opacity: 0, height: 0, y: 12 }}
+                    animate={{ opacity: 1, height: 'auto', y: 0 }}
+                    exit={{ opacity: 0, height: 0, y: -8 }}
+                    transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
+                    className="mt-3 overflow-hidden space-y-2 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#0369A1]">
                         Dokumen Dipilih ({selectedPickerDocs.length})
@@ -2324,12 +2375,21 @@ function parseKodeArsip(kode?: string | null) {
                         Seluruh {selectedPickerDocs.length} dokumen ini akan digabung ke dalam 1 Berita Acara (BA Peminjaman).
                       </p>
                     )}
-                  </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </div>
 
+              <AnimatePresence initial={false}>
               {selectedPickerDocs.length > 0 && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 animate-in fade-in slide-in-from-top-2 duration-200">
+                <motion.div
+                  key="step-dates"
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+                  className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+                >
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-[#1F2333]">
                       Tanggal Peminjaman <span className="text-[#D64545]">*</span>
@@ -2366,11 +2426,19 @@ function parseKodeArsip(kode?: string | null) {
                       weekStartsOn={1}
                     />
                   </div>
-                </div>
+                </motion.div>
               )}
+              </AnimatePresence>
 
+              <AnimatePresence initial={false}>
               {selectedPickerDocs.length > 0 && Boolean(tanggalPinjamInput) && Boolean(tanggalKembaliInput) && (
-              <div className="animate-in fade-in slide-in-from-top-2 duration-200">
+              <motion.div
+                key="step-keperluan"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.55, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+              >
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <label className="block text-sm font-medium text-[#1F2333]">
                     Keperluan Peminjaman <span className="text-[#D64545]">*</span>
@@ -2416,8 +2484,9 @@ function parseKodeArsip(kode?: string | null) {
                     </p>
                   )
                 })()}
-              </div>
+              </motion.div>
               )}
+              </AnimatePresence>
 
               <div className="flex flex-col-reverse gap-2 border-t border-[#ECEEF5] pt-4 sm:flex-row sm:justify-end">
                 <button
@@ -2555,10 +2624,13 @@ function parseKodeArsip(kode?: string | null) {
         const needsScan = type === 'handover' || type === 'return_pic'
         const needsApproveReason = type === 'approve_atasan'
         const approveWordsCount = hitungJumlahKata(alasanSetujuiInput)
+        const needsReturnReason = type === 'return_borrower'
+        const returnWordsCount = hitungJumlahKata(alasanPengembalianInput)
         const confirmDisabled =
           isBusy ||
           (needsScan && !handoverScanVerified) ||
-          (needsApproveReason && approveWordsCount < MIN_KATA_KEPERLUAN)
+          (needsApproveReason && approveWordsCount < MIN_KATA_KEPERLUAN) ||
+          (needsReturnReason && returnWordsCount < MIN_KATA_KEPERLUAN)
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F2333]/50 backdrop-blur-xs animate-in fade-in duration-150">
@@ -2820,18 +2892,51 @@ function parseKodeArsip(kode?: string | null) {
                         className={inputClass}
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#1F2333]">
-                        Alasan / Catatan Pengembalian <span className="text-[#D64545]">*</span>
-                      </label>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-[#1F2333]">
+                          Alasan / Catatan Pengembalian <span className="text-[#D64545]">*</span>
+                        </label>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                            returnWordsCount >= MIN_KATA_KEPERLUAN
+                              ? 'bg-[#E6F4EA] text-[#137333]'
+                              : 'bg-[#FEF3C7] text-[#B45309]'
+                          }`}
+                        >
+                          {returnWordsCount} / {MIN_KATA_KEPERLUAN} kata
+                        </span>
+                      </div>
                       <textarea
                         value={alasanPengembalianInput}
                         onChange={(e) => setAlasanPengembalianInput(e.target.value)}
-                        rows={2}
+                        rows={3}
                         required
-                        placeholder="Contoh: Keperluan pemeriksaan/audit telah selesai..."
+                        placeholder="Contoh: Keperluan pemeriksaan audit internal telah selesai..."
                         className={`${inputClass} resize-none`}
                       />
+                      {(() => {
+                        const sisaKata = Math.max(0, MIN_KATA_KEPERLUAN - returnWordsCount)
+                        if (returnWordsCount === 0) {
+                          return (
+                            <p className="text-[11px] text-[#D64545]">
+                              Alasan/catatan pengembalian wajib diisi minimal {MIN_KATA_KEPERLUAN} kata sebelum mengirim.
+                            </p>
+                          )
+                        }
+                        if (sisaKata > 0) {
+                          return (
+                            <p className="text-[11px] text-[#B45309]">
+                              Masih kurang <strong>{sisaKata} kata</strong> lagi untuk mencapai batas minimal {MIN_KATA_KEPERLUAN} kata.
+                            </p>
+                          )
+                        }
+                        return (
+                          <p className="text-[11px] font-medium text-[#137333]">
+                            ✓ Alasan/catatan pengembalian sudah memenuhi batas minimal {MIN_KATA_KEPERLUAN} kata.
+                          </p>
+                        )
+                      })()}
                     </div>
                   </div>
                 )}

@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, PDFPage } from 'pdf-lib'
-import QRCode from 'qrcode'
+import fs from 'fs'
+import path from 'path'
 
 export interface ItemDokumenTransfer {
   nomorPayment?: string
@@ -123,9 +124,7 @@ export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferDa
 
   // 1. KOP RESMI
   page.drawText('PT SEMEN INDONESIA (PERSERO) Tbk', { x: 50, y, size: 13, font: fontBold, color: navyColor })
-  y -= 15
-  page.drawText('UNIT KERJA KEARSIPAN & TATA KELOLA DOKUMEN', { x: 50, y, size: 9.5, font: fontBold, color: navyColor })
-  y -= 12
+  y -= 14
   page.drawText('Sistem Informasi Manajemen Arsip Dokumen — Archiva (Standar SIG)', {
     x: 50,
     y,
@@ -388,25 +387,24 @@ export async function generateBeritaAcaraTransferPDF(data: BeritaAcaraTransferDa
   page.drawLine({ start: { x: 395, y: ttdY - 22 }, end: { x: 520, y: ttdY - 22 }, thickness: 0.9, color: darkGray })
   page.drawText(trunc(data.penerima.nama, 22), { x: 395, y: ttdY - 33, size: 7.5, font: fontBold, color: darkGray })
 
-  // QR Code Validasi BAST (pojok kanan atas halaman 1)
+  // Logo Archiva di pojok kanan atas halaman 1
   try {
     const firstPage = pdfDoc.getPages()[0]
-    const qrDataUrl = await QRCode.toDataURL(data.nomorBa, {
-      margin: 1,
-      width: 110,
-      color: { dark: '#1E3A5F', light: '#FFFFFF' },
-    })
-    const qrImageBytes = Buffer.from(qrDataUrl.split(',')[1], 'base64')
-    const qrImage = await pdfDoc.embedPng(qrImageBytes)
-    const qrSize = 44
-    firstPage.drawImage(qrImage, {
-      x: width - 50 - qrSize,
-      y: height - 46 - qrSize + 10,
-      width: qrSize,
-      height: qrSize,
-    })
-  } catch (qrErr) {
-    console.error('Gagal generate QR Code PDF:', qrErr)
+    const logoPath = path.join(process.cwd(), 'public', 'pic', 'Logo-gabungan-gelap.png')
+    if (fs.existsSync(logoPath)) {
+      const logoBytes = fs.readFileSync(logoPath)
+      const logoImg = await pdfDoc.embedPng(logoBytes)
+      const targetW = 112
+      const targetH = logoImg.height * (targetW / logoImg.width)
+      firstPage.drawImage(logoImg, {
+        x: width - 50 - targetW,
+        y: height - 46 - targetH + 12,
+        width: targetW,
+        height: targetH,
+      })
+    }
+  } catch (logoErr) {
+    console.warn('Gagal menyematkan logo Archiva pada PDF:', logoErr)
   }
 
   const allPages = pdfDoc.getPages()

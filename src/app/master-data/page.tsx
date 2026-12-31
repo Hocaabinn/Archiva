@@ -1776,48 +1776,15 @@ export default function MasterDataPage() {
                           </span>
                         </div>
 
-                        {/* View Mode Toggle: Tabel (Default) vs Diagram vs Card Denah */}
-                        <div className="inline-flex items-center rounded-lg border border-[#BAE6FD] bg-white p-0.5 shadow-2xs">
-                          <button
-                            type="button"
-                            onClick={() => setLokasiViewMode('tabel')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                              lokasiViewMode === 'tabel'
-                                ? 'bg-[#0284C7] text-white shadow-xs'
-                                : 'text-[#64748B] hover:text-[#1F2333] hover:bg-[#F0F9FF]'
-                            }`}
-                            title="Tampilkan tabel hierarki (default)"
-                          >
-                            <List className="h-3.5 w-3.5" />
-                            <span>Tabel</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLokasiViewMode('diagram')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                              lokasiViewMode === 'diagram'
-                                ? 'bg-[#0284C7] text-white shadow-xs'
-                                : 'text-[#64748B] hover:text-[#1F2333] hover:bg-[#F0F9FF]'
-                            }`}
-                            title="Tampilkan visual diagram bercabang"
-                          >
-                            <GitFork className="h-3.5 w-3.5" />
-                            <span>Diagram</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLokasiViewMode('card')}
-                            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                              lokasiViewMode === 'card'
-                                ? 'bg-[#0284C7] text-white shadow-xs'
-                                : 'text-[#64748B] hover:text-[#1F2333] hover:bg-[#F0F9FF]'
-                            }`}
-                            title="Tampilkan denah kartu Gedung > Ruangan > Rak > Box"
-                          >
-                            <LayoutGrid className="h-3.5 w-3.5" />
-                            <span>Card</span>
-                          </button>
-                        </div>
+                        {/* Master Lokasi khusus CRUD tabel; visualisasi kapasitas boks dipindahkan ke Laporan Rekapitulasi */}
+                        <Link
+                          href="/laporan"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#BAE6FD] bg-white px-3 py-1 text-xs font-semibold text-[#0284C7] shadow-2xs transition-colors hover:bg-[#F0F9FF]"
+                          title="Lihat Visualisasi & Kapasitas Boks di menu Laporan Rekapitulasi"
+                        >
+                          <LayoutGrid className="h-3.5 w-3.5" />
+                          <span>Visualisasi Boks di Laporan</span>
+                        </Link>
                       </div>
 
                       <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">

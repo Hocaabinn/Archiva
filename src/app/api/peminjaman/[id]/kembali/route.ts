@@ -6,7 +6,12 @@ import {
   kirimNotifikasiKeUser,
   kirimNotifikasiKePeran,
 } from '@/lib/server-dokumen'
-import { isKodeScanCocok, normalisasiKodeScan } from '@/lib/peminjaman-validasi'
+import {
+  hitungJumlahKata,
+  isKodeScanCocok,
+  MIN_KATA_KEPERLUAN,
+  normalisasiKodeScan,
+} from '@/lib/peminjaman-validasi'
 import { hitungNomorBaPengembalian } from '@/lib/server-peminjaman'
 
 export const dynamic = 'force-dynamic'
@@ -124,6 +129,13 @@ export async function POST(
       if (!alasanPengembalian) {
         return NextResponse.json(
           { error: 'Alasan pengembalian wajib diisi.' },
+          { status: 400 }
+        )
+      }
+      const jumlahKata = hitungJumlahKata(alasanPengembalian)
+      if (jumlahKata < MIN_KATA_KEPERLUAN) {
+        return NextResponse.json(
+          { error: `Alasan pengembalian minimal ${MIN_KATA_KEPERLUAN} kata (saat ini ${jumlahKata} kata).` },
           { status: 400 }
         )
       }

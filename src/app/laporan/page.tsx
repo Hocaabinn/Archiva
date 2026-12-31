@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react'
-import { AppLayout } from '@/components/layout/app-layout'
+import { AppLayout, useAppUser } from '@/components/layout/app-layout'
 import {
   FileSpreadsheet,
   Filter,
@@ -12,9 +12,13 @@ import {
   RefreshCw,
   ArrowUpDown,
   X,
+  LayoutGrid,
+  Table2,
 } from 'lucide-react'
 import { BoksLaporanGroup, DokumenLaporanItem } from '@/app/api/laporan/route'
 import { StampBadge } from '@/components/ui/stamp-badge'
+import { VisualisasiBoks } from '@/components/laporan/visualisasi-boks'
+import { AnimatePresence, motion } from 'motion/react'
 
 interface LokasiRawItem {
   id: string
@@ -56,6 +60,9 @@ function parseKodeParts(kodeArsip: string, nomorPaymentFallback: string) {
 type HeaderFilterCol = 'lokasi' | 'kategori' | 'status' | null
 
 function LaporanContent() {
+  const { role } = useAppUser()
+  const [laporanView, setLaporanView] = useState<'tabel' | 'visualisasi'>('tabel')
+
   // Master Data Lokasi
   const [allLokasi, setAllLokasi] = useState<LokasiRawItem[]>([])
 
@@ -76,6 +83,7 @@ function LaporanContent() {
 
   // Data Laporan State
   const [boksGroups, setBoksGroups] = useState<BoksLaporanGroup[]>([])
+  const [allBoks, setAllBoks] = useState<BoksLaporanGroup[]>([])
   const [loadingData, setLoadingData] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
   const [fetchError, setFetchError] = useState<string | null>(null)
@@ -157,6 +165,7 @@ function LaporanContent() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal memuat rekapitulasi arsip.')
       setBoksGroups(json.data?.boksGroups || [])
+      setAllBoks(json.data?.allBoks || json.data?.boksGroups || [])
     } catch (err: any) {
       console.error('Error load laporan:', err)
       setFetchError(err.message || 'Terjadi kesalahan sistem saat memuat laporan.')
@@ -375,7 +384,40 @@ function LaporanContent() {
               Menampilkan rekapitulasi jumlah dan data arsip berdasarkan nomor boks serta lokasi penyimpanan fisik. Gunakan ikon filter pada tajuk kolom tabel untuk menyaring data atau ekspor laporan ke Excel.
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
+            {/* Switcher Tabel Rekapitulasi vs Visualisasi Boks */}
+            <div className="relative inline-flex items-center rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-0.5">
+              {(
+                [
+                  { id: 'tabel', label: 'Tabel Rekapitulasi', icon: Table2 },
+                  { id: 'visualisasi', label: 'Visualisasi Boks', icon: LayoutGrid },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon
+                const active = laporanView === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLaporanView(tab.id)}
+                    className={`relative z-1 inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                      active ? 'text-white' : 'text-[#0369A1] hover:text-[#1E3A5F]'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="laporan-view-tab"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 -z-1 rounded-md bg-[#0284C7] shadow-xs"
+                      />
+                    )}
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+
             <button
               type="button"
               onClick={fetchLaporanData}
@@ -454,8 +496,33 @@ function LaporanContent() {
         </div>
       )}
 
-      {/* TABEL REKAPITULASI DENGAN ICON FILTER PER KOLOM & FREEZE HEADER */}
-      <div className="flex-1 min-h-0 rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden flex flex-col">
+      {/* KONTEN UTAMA: TABEL REKAPITULASI ATAU VISUALISASI BOKS */}
+      <AnimatePresence mode="wait" initial={false}>
+      {laporanView === 'visualisasi' ? (
+        <motion.div
+          key="view-visualisasi"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+          className="flex-1 min-h-0 overflow-y-auto pb-6"
+        >
+          <VisualisasiBoks
+            boksList={allBoks}
+            loading={loadingData}
+            userRole={role}
+            onUpdated={fetchLaporanData}
+          />
+        </motion.div>
+      ) : (
+      <motion.div
+        key="view-tabel"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -10 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        className="flex-1 min-h-0 rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden flex flex-col"
+      >
         {loadingData ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3 text-[#6B7185]">
             <Loader2 className="h-8 w-8 animate-spin text-[#0284C7]" />
@@ -624,7 +691,9 @@ function LaporanContent() {
             </table>
           </div>
         )}
-      </div>
+      </motion.div>
+      )}
+      </AnimatePresence>
 
       {/* POPOVER FILTER HEADER KOLOM (EXCEL-STYLE) */}
       {openFilterCol && (

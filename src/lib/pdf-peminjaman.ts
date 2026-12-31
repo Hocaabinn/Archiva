@@ -1,5 +1,30 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib'
-import QRCode from 'qrcode'
+import fs from 'fs'
+import path from 'path'
+
+async function drawArchivaLogoTopRight(
+  pdfDoc: PDFDocument,
+  page: ReturnType<PDFDocument['getPage']>,
+  pageWidth: number,
+  pageHeight: number
+) {
+  try {
+    const logoPath = path.join(process.cwd(), 'public', 'pic', 'Logo-gabungan-gelap.png')
+    if (!fs.existsSync(logoPath)) return
+    const logoBytes = fs.readFileSync(logoPath)
+    const logoImg = await pdfDoc.embedPng(logoBytes)
+    const targetW = 112
+    const targetH = logoImg.height * (targetW / logoImg.width)
+    page.drawImage(logoImg, {
+      x: pageWidth - 50 - targetW,
+      y: pageHeight - 48 - targetH + 12,
+      width: targetW,
+      height: targetH,
+    })
+  } catch (err) {
+    console.warn('Gagal menyematkan logo Archiva pada PDF:', err)
+  }
+}
 
 export interface BeritaAcaraDokumenItem {
   kodeArsip: string
@@ -83,9 +108,7 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
 
   // Kop
   page.drawText('PT SEMEN INDONESIA (PERSERO) Tbk', { x: 50, y, size: 13, font: fontBold, color: navy })
-  y -= 15
-  page.drawText('UNIT KERJA KEARSIPAN & TATA KELOLA DOKUMEN', { x: 50, y, size: 9.5, font: fontBold, color: navy })
-  y -= 12
+  y -= 14
   page.drawText('Sistem Informasi Manajemen Arsip Dokumen — Archiva', { x: 50, y, size: 8, font: fontRegular, color: muted })
   y -= 10
   page.drawLine({ start: { x: 50, y }, end: { x: width - 50, y }, thickness: 1.5, color: navy })
@@ -250,21 +273,8 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   page.drawLine({ start: { x: 395, y: ttdY - 24 }, end: { x: 520, y: ttdY - 24 }, thickness: 0.9, color: dark })
   page.drawText(trunc(data.penyerah.nama, 24), { x: 395, y: ttdY - 36, size: 8, font: fontBold, color: dark })
 
-  // QR Validasi di pojok kanan atas halaman pertama
-  try {
-    const firstPage = pdfDoc.getPage(0)
-    const qrPayload = `${data.nomorBa}|${daftarDokumen.map((d) => d.kodeArsip).slice(0, 5).join(',')}`
-    const qrDataUrl = await QRCode.toDataURL(qrPayload, {
-      margin: 1,
-      width: 110,
-      color: { dark: '#1E3A5F', light: '#FFFFFF' },
-    })
-    const qrBytes = Buffer.from(qrDataUrl.split(',')[1], 'base64')
-    const qrImg = await pdfDoc.embedPng(qrBytes)
-    firstPage.drawImage(qrImg, { x: width - 50 - 46, y: height - 48 - 36, width: 46, height: 46 })
-  } catch (err) {
-    console.warn('Gagal generate QR BA Peminjaman:', err)
-  }
+  // Logo Archiva di pojok kanan atas halaman pertama
+  await drawArchivaLogoTopRight(pdfDoc, pdfDoc.getPage(0), width, height)
 
   page.drawText(`Archiva — Berita Acara Penyerahan Peminjaman Arsip | ${data.nomorBa}`, {
     x: 50,
@@ -331,9 +341,7 @@ export async function generateBeritaAcaraPengembalianPDF(
 
   // Kop
   page.drawText('PT SEMEN INDONESIA (PERSERO) Tbk', { x: 50, y, size: 13, font: fontBold, color: navy })
-  y -= 15
-  page.drawText('UNIT KERJA KEARSIPAN & TATA KELOLA DOKUMEN', { x: 50, y, size: 9.5, font: fontBold, color: navy })
-  y -= 12
+  y -= 14
   page.drawText('Sistem Informasi Manajemen Arsip Dokumen — Archiva', { x: 50, y, size: 8, font: fontRegular, color: muted })
   y -= 10
   page.drawLine({ start: { x: 50, y }, end: { x: width - 50, y }, thickness: 1.5, color: navy })
@@ -420,19 +428,8 @@ export async function generateBeritaAcaraPengembalianPDF(
   page.drawLine({ start: { x: 350, y: ttdY - 24 }, end: { x: 520, y: ttdY - 24 }, thickness: 0.9, color: dark })
   page.drawText(trunc(data.penerima.nama, 28), { x: 350, y: ttdY - 36, size: 8, font: fontBold, color: dark })
 
-  // QR Validasi di pojok kanan atas
-  try {
-    const qrDataUrl = await QRCode.toDataURL(`${data.nomorBa}|${data.dokumen.kodeArsip}`, {
-      margin: 1,
-      width: 110,
-      color: { dark: '#1E3A5F', light: '#FFFFFF' },
-    })
-    const qrBytes = Buffer.from(qrDataUrl.split(',')[1], 'base64')
-    const qrImg = await pdfDoc.embedPng(qrBytes)
-    page.drawImage(qrImg, { x: width - 50 - 46, y: height - 48 - 36, width: 46, height: 46 })
-  } catch (err) {
-    console.warn('Gagal generate QR BA Pengembalian:', err)
-  }
+  // Logo Archiva di pojok kanan atas
+  await drawArchivaLogoTopRight(pdfDoc, page, width, height)
 
   page.drawText(`Archiva — Berita Acara Penyerahan Pengembalian Arsip | ${data.nomorBa}`, {
     x: 50,

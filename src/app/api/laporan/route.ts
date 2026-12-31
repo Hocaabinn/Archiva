@@ -23,6 +23,8 @@ export interface BoksLaporanGroup {
   nomor_boks: string
   status_boks: 'Aktif' | 'Penuh'
   persentase_terisi: number
+  total_lembar?: number
+  kapasitas_maks_lembar?: number
   rak_id: string
   rak_nama: string
   ruangan_nama: string
@@ -90,20 +92,32 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Ambil master box yang berada di rak terpilih
-    let boksQuery = admin
-      .from('boks')
-      .select('id, nomor_boks, status, rak_id')
-      .order('nomor_boks', { ascending: true })
-
-    if (targetRakIds.length > 0) {
-      boksQuery = boksQuery.in('rak_id', targetRakIds)
+    const fetchBoks = async (withKapasitas: boolean) => {
+      const cols = withKapasitas
+        ? 'id, nomor_boks, status, rak_id, kapasitas_maks_lembar'
+        : 'id, nomor_boks, status, rak_id'
+      let q = admin
+        .from('boks')
+        .select(cols)
+        .order('nomor_boks', { ascending: true })
+      if (targetRakIds.length > 0) {
+        q = q.in('rak_id', targetRakIds)
+      }
+      return q
     }
 
-    const { data: rawBoksList, error: boksErr } = await boksQuery
+    const firstBoksRes = await fetchBoks(true)
+    let rawBoksList: any[] | null = firstBoksRes.data as any[] | null
+    let boksErr = firstBoksRes.error
+    if (boksErr && boksErr.message?.includes('kapasitas_maks_lembar')) {
+      const fb = await fetchBoks(false)
+      rawBoksList = fb.data as any[] | null
+      boksErr = fb.error
+    }
     if (boksErr) throw boksErr
 
     const boksItems = rawBoksList || []
-    const boksMap = new Map(boksItems.map((b) => [b.id, b]))
+    const boksMap = new Map<string, any>(boksItems.map((b) => [b.id, b]))
 
     // 3. Query dokumen
     let docQuery = admin
@@ -157,7 +171,7 @@ export async function GET(request: NextRequest) {
     const boksGroupMap = new Map<string, BoksLaporanGroup>()
 
     // Inisialisasi grup untuk setiap box yang masuk filter rak
-    boksItems.forEach((b) => {
+    boksItems.forEach((b: any) => {
       const rak = lokasiMap.get(b.rak_id)
       const ruangan = rak?.parent_id ? lokasiMap.get(rak.parent_id) : undefined
       const gedung = ruangan?.parent_id ? lokasiMap.get(ruangan.parent_id) : undefined
@@ -167,6 +181,8 @@ export async function GET(request: NextRequest) {
         nomor_boks: b.nomor_boks || 'Tanpa Nomor',
         status_boks: (b.status as any) || 'Aktif',
         persentase_terisi: b.status === 'Penuh' ? 100 : 0,
+        total_lembar: 0,
+        kapasitas_maks_lembar: typeof b.kapasitas_maks_lembar === 'number' && b.kapasitas_maks_lembar > 0 ? b.kapasitas_maks_lembar : 500,
         rak_id: b.rak_id,
         rak_nama: rak?.nama || 'Rak Tidak Diketahui',
         ruangan_nama: ruangan?.nama || 'Ruangan Arsip',
@@ -253,15 +269,28 @@ export async function GET(request: NextRequest) {
       }
     })
 
+    // Hitung total lembar & persentase terisi untuk seluruh box
+    const allBoks = Array.from(boksGroupMap.values()).map((bg) => {
+      const totalLembar = bg.dokumen_list.reduce((sum, d) => sum + (d.jumlah_halaman || 1), 0)
+      const maks = bg.kapasitas_maks_lembar || 500
+      const pct = bg.status_boks === 'Penuh' ? 100 : Math.min(100, Math.round((totalLembar / maks) * 100))
+      return {
+        ...bg,
+        total_lembar: totalLembar,
+        kapasitas_maks_lembar: maks,
+        persentase_terisi: pct,
+      }
+    })
+
     // Saring boks: tampilkan box yang terdaftar dalam filter rak terpilih
-    const boksGroups = Array.from(boksGroupMap.values()).filter(
+    const boksGroups = allBoks.filter(
       (bg) => bg.dokumen_list.length > 0 || (rakId && bg.rak_id === rakId)
     )
 
     // Hitung total kapasitas & terisi
-    const totalBoks = boksGroups.length
+    const totalBoks = allBoks.length
     const totalKapasitas = totalBoks
-    const totalTerisi = boksGroups.filter((b) => b.status_boks === 'Penuh').length
+    const totalTerisi = allBoks.filter((b) => b.status_boks === 'Penuh').length
     const persentaseOkupansi = totalBoks > 0 ? Math.min(100, Math.round((totalTerisi / totalBoks) * 100)) : 0
 
     return NextResponse.json({
@@ -283,6 +312,7 @@ export async function GET(request: NextRequest) {
           persentaseOkupansi,
         },
         boksGroups,
+        allBoks,
       },
     })
   } catch (err: any) {
