@@ -34,7 +34,7 @@ function LocationFacade({ warehouse, entering, onEntered }: {
     <motion.svg aria-hidden="true" initial={false} data-entering={entering} data-office={!warehouse}
       animate={{ viewBox: entering ? [exterior, approach, approach, threshold] : exterior }}
       transition={{ duration: entering ? 1.65 : 0, times: [0, 0.42, 0.65, 1], ease: 'easeInOut' }}
-      onAnimationComplete={() => { if (entering) onEntered() }} className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+      onAnimationComplete={() => { if (entering) onEntered() }} className={styles.facade} style={{ display: 'block', width: '100%', height: '100%' }} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
       {warehouse && <ellipse cx="64" cy="62" rx="59" ry="5" fill="#dde7e8" stroke="none" />}
       {warehouse ? (
         <g>
@@ -515,7 +515,13 @@ export function VisualisasiBoks({
           Tidak ada data boks yang cocok dengan filter lokasi atau pencarian Anda.
         </div>
       ) : (
-        <div className={styles.campus}>
+        <div className={styles.campus} style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+          gap: '32px 24px',
+          overflow: 'hidden',
+          padding: '24px',
+        }}>
           {tree.filter(g => !tree.some(item => item.gedungNama === inside) || g.gedungNama === inside).map(gedung => {
             const name = gedung.gedungNama
             const warehouse = /gudang|warehouse/i.test(name)
@@ -524,25 +530,26 @@ export function VisualisasiBoks({
               sum + room.rakList.reduce((count, rack) => count + rack.boxes.length, 0), 0)
             return inside !== name ? (
               <button key={name} type="button" className={styles.landmark}
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', minWidth: 0, padding: 0 }}
                 aria-label={`Masuk ke ${name}`}
                 onClick={() => {
                   if (reduceMotion) setInside(name)
                   else setEntering(name)
                 }}>
-                <span className={styles.model}>
+                <span className={styles.model} style={{ display: 'block', width: '100%', height: 380, flexShrink: 0 }}>
                   <LocationFacade warehouse={warehouse} entering={selected} onEntered={() => {
                     setInside(name)
                     setEntering(null)
                   }} />
                 </span>
-                <strong className={styles.buildingName}>{name}</strong>
-                <span className={styles.counts}>
-                  <span>{gedung.ruanganList.length} Ruangan</span>
-                  <span>{totalBoxes} Boks</span>
+                <strong className={styles.buildingName} style={{ display: 'block', marginTop: 16, textAlign: 'center', lineHeight: 1.5, overflowWrap: 'anywhere' }}>{name}</strong>
+                <span className={styles.counts} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 }}>
+                  <span style={{ padding: '4px 10px', borderRadius: 6, background: '#e0f2fe', color: '#075985', fontSize: 12 }}>{gedung.ruanganList.length} Ruangan</span>
+                  <span style={{ padding: '4px 10px', borderRadius: 6, background: '#e0f2fe', color: '#075985', fontSize: 12 }}>{totalBoxes} Boks</span>
                 </span>
               </button>
             ) : (
-              <motion.section key={name} className="w-full"
+              <motion.section key={name} className="w-full" style={{ gridColumn: "1 / -1" }}
                 initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.97 }}
                 animate={{ opacity: 1, scale: 1 }}>
                 <button type="button" autoFocus onClick={() => setInside(null)}
