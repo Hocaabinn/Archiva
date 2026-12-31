@@ -371,7 +371,7 @@ function LaporanContent() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto flex flex-col gap-4 h-[calc(100vh-7.5rem)]">
+    <div className="max-w-7xl mx-auto flex flex-col gap-4 lg:h-[calc(100vh-7.5rem)]">
       {/* Bagian Atas Freeze: Header + Pencarian + Kartu Ringkasan */}
       <div className="shrink-0 space-y-3">
         {/* Header & Tombol Ekspor Excel */}
@@ -505,7 +505,7 @@ function LaporanContent() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="flex-1 min-h-0 overflow-y-auto pb-6"
+          className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pb-6"
         >
           <VisualisasiBoks
             boksList={allBoks}
@@ -521,7 +521,7 @@ function LaporanContent() {
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        className="flex-1 min-h-0 rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden flex flex-col"
+        className="lg:flex-1 lg:min-h-0 rounded-xl border border-[#CBD7E3] bg-white shadow-2xs overflow-hidden flex flex-col"
       >
         {loadingData ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3 text-[#6B7185]">
@@ -537,9 +537,9 @@ function LaporanContent() {
             </p>
           </div>
         ) : (
-          <div className="flex-1 overflow-auto">
+          <div className="flex-1 overflow-x-auto lg:overflow-auto">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 z-10 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] uppercase border-b border-[#ECEEF5] shadow-[0_1px_0_0_#ECEEF5]">
+              <thead className="lg:sticky lg:top-0 z-10 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569] uppercase border-b border-[#ECEEF5] shadow-[0_1px_0_0_#ECEEF5]">
                 <tr>
                   <th className="px-3 py-3 w-12 text-center">No</th>
                   <th className="px-4 py-3 whitespace-nowrap">
