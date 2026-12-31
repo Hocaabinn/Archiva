@@ -64,17 +64,29 @@ function ArchiveRoom({ racks, onOpen }: {
   onOpen: (box: BoksLaporanGroup) => void
 }) {
   const [activeRack, setActiveRack] = useState<string | null>(null)
+  const [boxQuery, setBoxQuery] = useState('')
+  const [boxPage, setBoxPage] = useState(1)
   const rack = racks.find(item => item.rakNama === activeRack)
+  const matchingBoxes = useMemo(() => {
+    const query = boxQuery.trim().toLocaleLowerCase('id')
+    return (rack?.boxes ?? []).filter(box =>
+      String(box.nomor_boks).toLocaleLowerCase('id').includes(query))
+  }, [rack, boxQuery])
+  const pageCount = Math.max(1, Math.ceil(matchingBoxes.length / 12))
+  const currentPage = Math.min(boxPage, pageCount)
+  const visibleBoxes = matchingBoxes.slice((currentPage - 1) * 12, currentPage * 12)
   return (
     <div style={{ position: 'relative', width: '100%', maxWidth: 1000, margin: 'auto' }}>
       <img src="/pic/ruang-arsip.png" alt="Ruang arsip dengan rak yang dapat dipilih"
         width={1536} height={1024} style={{ display: 'block', width: '100%', height: 'auto' }} />
-      <div style={{ position: 'absolute', left: '42%', top: '22%', width: '34%',
-        display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '48%', overflowY: 'auto' }}>
+      <div style={{ position: 'absolute', left: '42%', top: '22%', width: 'min(34%, 220px)',
+        display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, maxHeight: '48%', overflowY: 'auto' }}>
         {racks.map(item => (
-          <button key={item.rakNama} type="button" onClick={() => setActiveRack(item.rakNama)}
+          <button key={item.rakNama} type="button" onClick={() => { setActiveRack(item.rakNama); setBoxQuery(''); setBoxPage(1) }}
             aria-expanded={activeRack === item.rakNama}
-            className="rounded-md border border-sky-300 bg-white/95 px-2 py-2 text-xs font-semibold text-sky-900 shadow-sm">
+            title={`${item.rakNama} · ${item.boxes.length} Boks`}
+            style={{ maxWidth: '100%', fontSize: 10, padding: '4px 7px', lineHeight: 1.4 }}
+            className="truncate rounded border border-sky-300 bg-white/95 font-medium text-sky-900 shadow-sm">
             {item.rakNama} · {item.boxes.length} Boks
           </button>
         ))}
@@ -85,14 +97,28 @@ function ArchiveRoom({ racks, onOpen }: {
             <strong className="text-xs">{rack.rakNama}</strong>
             <button type="button" aria-label="Tutup pilihan boks" onClick={() => setActiveRack(null)}><X size={18} /></button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {rack.boxes.map(box => (
+          <input type="search" aria-label="Cari nomor boks di rak"
+            placeholder="Cari nomor boks…" value={boxQuery}
+            onChange={event => { setBoxQuery(event.target.value); setBoxPage(1) }}
+            className="mb-3 w-full rounded-md border px-3 py-2 text-xs" />
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleBoxes.map(box => (
               <button key={box.boks_id} type="button" onClick={() => onOpen(box)}
                 className="flex items-center gap-2 rounded-md border px-3 py-2 text-xs hover:bg-sky-50">
                 <img src="/pic/boks-arsip.png" alt="" width={48} height={32} />
                 <span>BOX {box.nomor_boks} · {box.dokumen_list.length} dokumen</span>
               </button>
             ))}
+          </div>
+          {matchingBoxes.length === 0 && <p className="py-3 text-xs text-slate-500">Boks tidak ditemukan.</p>}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span aria-live="polite">{matchingBoxes.length.toLocaleString('id')} boks · Halaman {currentPage} dari {pageCount}</span>
+            <div className="flex gap-2">
+              <button type="button" disabled={currentPage === 1} onClick={() => setBoxPage(currentPage - 1)}
+                className="rounded border px-2 py-1 disabled:opacity-40">Sebelumnya</button>
+              <button type="button" disabled={currentPage === pageCount} onClick={() => setBoxPage(currentPage + 1)}
+                className="rounded border px-2 py-1 disabled:opacity-40">Berikutnya</button>
+            </div>
           </div>
         </div>
       )}
