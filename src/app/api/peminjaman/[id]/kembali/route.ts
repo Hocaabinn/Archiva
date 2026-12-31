@@ -98,6 +98,7 @@ export async function POST(
     const doc = Array.isArray(loan.dokumen) ? loan.dokumen[0] : loan.dokumen
     const isBorrower = loan.peminjam_id === user.id
     const isPicPengelola =
+      profile?.role === 'superadmin' ||
       (doc?.status === 'inaktif' && profile?.role === 'pic_inaktif') ||
       (doc?.status === 'aktif' && profile?.role === 'pic_aktif')
 
@@ -197,28 +198,24 @@ export async function POST(
       )
     }
 
-    // LANGKAH 2: PIC Arsip menerima & menyimpan kembali dokumen (wajib scan ulang QR/Barcode) ATAU menolak pengembalian
+    // LANGKAH 2: PIC Arsip memindai (scan) berkas yang dikembalikan untuk mengubah status menjadi 'Dikembalikan'
     if (!isPicPengelola) {
       return NextResponse.json(
         {
           error:
-            'Akses Ditolak: Hanya PIC Arsip pengelola yang dapat menerima atau menolak pengembalian dokumen.',
+            'Akses Ditolak: Hanya PIC Arsip pengelola yang dapat memindai & menerima pengembalian dokumen.',
         },
         { status: 403 }
       )
     }
 
-    if (!loan.pengembalian_diajukan_at) {
-      return NextResponse.json(
-        {
-          error:
-            'Peminjam belum memproses pengembalian berkas. Pengembalian harus dimulai oleh user/staf peminjam terlebih dahulu.',
-        },
-        { status: 400 }
-      )
-    }
-
     if (aksiKembali === 'tolak_kembali') {
+      if (!loan.pengembalian_diajukan_at) {
+        return NextResponse.json(
+          { error: 'Belum ada pengajuan pengembalian untuk ditolak.' },
+          { status: 400 }
+        )
+      }
       if (!alasanTolakKembali) {
         return NextResponse.json(
           { error: 'Alasan penolakan pengembalian wajib diisi.' },

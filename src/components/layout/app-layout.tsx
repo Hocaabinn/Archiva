@@ -366,6 +366,28 @@ export function AppLayout({ children, currentRole: initialRole }: AppLayoutProps
         : 'text-[#4B5163] hover:bg-[#EEF7FD] hover:text-[#1F2333]'
     }`
 
+  const [isEmbed, setIsEmbed] = useState(false)
+
+  useEffect(() => {
+    setIsEmbed(new URLSearchParams(window.location.search).get('embed') === '1')
+  }, [])
+
+  if (isEmbed) {
+    return (
+      <AppUserContext.Provider value={{ name: userName, role: currentRole, roleTitle }}>
+        <div className="min-h-dvh bg-[#F7F8FC] text-[#1F2333] p-4 sm:p-6">
+          {diizinkan ? (
+            children
+          ) : (
+            <p className="py-24 text-center text-sm text-[#6B7185]">
+              {roleVerified ? 'Anda tidak memiliki akses ke halaman ini.' : 'Memeriksa hak akses...'}
+            </p>
+          )}
+        </div>
+      </AppUserContext.Provider>
+    )
+  }
+
   return (
     <AppUserContext.Provider value={{ name: userName, role: currentRole, roleTitle }}>
       <div className="min-h-dvh flex flex-col lg:flex-row bg-[#F7F8FC] text-[#1F2333]">

@@ -64,7 +64,7 @@ export async function GET(
         .single()
     }
 
-    let optionalCols = ['alasan_pengembalian', 'nomor_ba_pinjam', 'nomor_ba_kembali']
+    let optionalCols = ['alasan_pengembalian', 'nomor_ba_pinjam', 'nomor_ba_kembali', 'batch_id', 'is_hardcopy']
     let res = await buildLoanQuery(optionalCols)
     let loan: any = res.data
     let loanErr = res.error
@@ -157,13 +157,77 @@ export async function GET(
     const peminjam: any = Array.isArray(loan.peminjam) ? loan.peminjam[0] : loan.peminjam
     const penyerah: any = Array.isArray(loan.pic_inaktif) ? loan.pic_inaktif[0] : loan.pic_inaktif
 
+    // Kumpulkan semua dokumen dalam batch yang sama (jika 1 pengajuan multi-dokumen) -> 1 BA Peminjaman
+    let batchLoans: any[] = [loan]
+    if (loan.batch_id) {
+      const { data: siblings } = await admin
+        .from('peminjaman')
+        .select(`
+          id, dokumen_id, tanggal_pinjam, tanggal_kembali, status, nomor_ba_pinjam, created_at,
+          dokumen:dokumen (
+            id, kode_arsip, judul, status, lokasi_saat_ini,
+            kategori_dokumen ( nama )
+          )
+        `)
+        .eq('batch_id', loan.batch_id)
+        .in('status', ['Dipinjam', 'Dikembalikan'])
+        .order('created_at', { ascending: true })
+
+      if (siblings && siblings.length > 0) {
+        batchLoans = siblings
+      }
+    } else if (loan.created_at && loan.peminjam_id && loan.keperluan) {
+      // Fallback bila kolom batch_id belum dimigrasi: cek pengajuan dengan peminjam & keperluan sama dalam jendela ±5 detik
+      const createdMs = new Date(loan.created_at).getTime()
+      if (!Number.isNaN(createdMs)) {
+        const minIso = new Date(createdMs - 5000).toISOString()
+        const maxIso = new Date(createdMs + 5000).toISOString()
+        const { data: siblings } = await admin
+          .from('peminjaman')
+          .select(`
+            id, dokumen_id, tanggal_pinjam, tanggal_kembali, status, created_at,
+            dokumen:dokumen (
+              id, kode_arsip, judul, status, lokasi_saat_ini,
+              kategori_dokumen ( nama )
+            )
+          `)
+          .eq('peminjam_id', loan.peminjam_id)
+          .eq('keperluan', loan.keperluan)
+          .in('status', ['Dipinjam', 'Dikembalikan'])
+          .gte('created_at', minIso)
+          .lte('created_at', maxIso)
+          .order('created_at', { ascending: true })
+
+        if (siblings && siblings.length > 1) {
+          batchLoans = siblings
+        }
+      }
+    }
+
+    const existingBatchBa =
+      (loan as any).nomor_ba_pinjam ||
+      batchLoans.find((b) => typeof b.nomor_ba_pinjam === 'string' && b.nomor_ba_pinjam.trim())?.nomor_ba_pinjam ||
+      null
+
     const nomorBa = await hitungNomorBaPeminjaman(
       admin,
       loan.id,
       loan.tanggal_pinjam || loan.created_at,
-      (loan as any).nomor_ba_pinjam
+      existingBatchBa,
+      (loan as any).batch_id || null
     )
     const safeFileSuffix = nomorBa.replace(/[^A-Za-z0-9_-]/g, '_')
+
+    const dokumenList = batchLoans.map((item) => {
+      const d: any = Array.isArray(item.dokumen) ? item.dokumen[0] : item.dokumen
+      return {
+        kodeArsip: d?.kode_arsip || '-',
+        judul: d?.judul || '-',
+        kategori: d?.kategori_dokumen?.nama || 'Umum',
+        statusArsip: d?.status || 'inaktif',
+        lokasi: d?.lokasi_saat_ini || '-',
+      }
+    })
 
     const pdfBytes = await generateBeritaAcaraPeminjamanPDF({
       nomorBa,
@@ -179,13 +243,8 @@ export async function GET(
         email: penyerah?.email || '-',
         peran: doc?.status === 'aktif' ? 'PIC Arsip Aktif' : 'PIC Arsip Inaktif',
       },
-      dokumen: {
-        kodeArsip: doc?.kode_arsip || '-',
-        judul: doc?.judul || '-',
-        kategori: doc?.kategori_dokumen?.nama || 'Umum',
-        statusArsip: doc?.status || 'inaktif',
-        lokasi: doc?.lokasi_saat_ini || '-',
-      },
+      dokumenList,
+      isHardcopy: typeof (loan as any).is_hardcopy === 'boolean' ? (loan as any).is_hardcopy : true,
       keperluan: loan.keperluan || '-',
       statusPeminjaman: loan.status === 'Dipinjam' ? 'Sedang Dipinjam' : loan.status,
       tanggalKembali: loan.tanggal_kembali || null,

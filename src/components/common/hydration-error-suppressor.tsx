@@ -78,6 +78,23 @@ if (typeof window !== 'undefined') {
 
     originalWarn.apply(console, args);
   };
+
+  // Kunci pinch-to-zoom browser di semua halaman (iOS Safari/Chrome WebKit & Android)
+  const preventPinch = (e: Event) => {
+    if (e && e.cancelable) e.preventDefault();
+  };
+  document.addEventListener('gesturestart', preventPinch, { passive: false });
+  document.addEventListener('gesturechange', preventPinch, { passive: false });
+  document.addEventListener('gestureend', preventPinch, { passive: false });
+  document.addEventListener(
+    'touchmove',
+    (e: TouchEvent) => {
+      if (e.touches && e.touches.length > 1 && e.cancelable) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
 }
 
 export function HydrationErrorSuppressor() {

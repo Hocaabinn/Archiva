@@ -67,14 +67,32 @@ export async function POST(
     }
 
     const admin = createAdminClient()
-    const { data: loan, error: loanError } = await admin
+    let loan: any = null
+    let loanError: any = null
+    const resWithBatch = await admin
       .from('peminjaman')
       .select(`
-        id, dokumen_id, peminjam_id, status, keperluan,
+        id, dokumen_id, peminjam_id, status, keperluan, batch_id,
         dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
       `)
       .eq('id', id)
       .single()
+
+    if (resWithBatch.error && resWithBatch.error.message?.includes('batch_id')) {
+      const fb = await admin
+        .from('peminjaman')
+        .select(`
+          id, dokumen_id, peminjam_id, status, keperluan,
+          dokumen:dokumen ( id, kode_arsip, judul, status, bucket )
+        `)
+        .eq('id', id)
+        .single()
+      loan = fb.data
+      loanError = fb.error
+    } else {
+      loan = resWithBatch.data
+      loanError = resWithBatch.error
+    }
 
     if (loanError || !loan) {
       return NextResponse.json({ error: 'Data peminjaman tidak ditemukan.' }, { status: 404 })
@@ -82,6 +100,7 @@ export async function POST(
 
     const aktorNama = profile.nama_lengkap || profile.nama || user.email || 'Petugas'
     const doc = Array.isArray(loan.dokumen) ? loan.dokumen[0] : loan.dokumen
+    const isBorrower = loan.peminjam_id === user.id
     const isAtasan =
       profile.role === 'superadmin' ||
       (doc?.status === 'aktif' && profile.role === 'atasan_aktif') ||
@@ -234,10 +253,10 @@ export async function POST(
       })
     }
 
-    // TAHAP 2: SERAH TERIMA BERKAS FISIK WAJIB SCAN & TERBIT BERITA ACARA ('serahkan' / 'setujui')
-    if (!isPenyerah) {
+    // TAHAP 2: SCAN SERAH TERIMA 1x (Peminjam atau PIC Arsip) & TERBIT BERITA ACARA ('serahkan' / 'setujui')
+    if (!isBorrower && !isPenyerah) {
       return NextResponse.json(
-        { error: 'Akses Ditolak: Hanya PIC Arsip pengelola yang berhak menyerahkan berkas peminjaman.' },
+        { error: 'Akses Ditolak: Hanya peminjam atau PIC Arsip pengelola yang berhak melakukan scan serah terima peminjaman.' },
         { status: 403 }
       )
     }
@@ -282,28 +301,49 @@ export async function POST(
     }
 
     const handoverIso = new Date().toISOString()
-    const nomorBa = await hitungNomorBaPeminjaman(admin, loan.id, handoverIso)
+    const nomorBa = await hitungNomorBaPeminjaman(
+      admin,
+      loan.id,
+      handoverIso,
+      null,
+      loan.batch_id || null
+    )
+
+    // Ambil info boks & lokasi dokumen untuk dicatat keluar dari boks
+    const { data: docBoxInfo } = await admin
+      .from('dokumen')
+      .select('lokasi_saat_ini, boks_id, boks:boks_id(nomor_boks)')
+      .eq('id', loan.dokumen_id)
+      .maybeSingle()
+
+    const boksObj: any = Array.isArray((docBoxInfo as any)?.boks)
+      ? (docBoxInfo as any).boks[0]
+      : (docBoxInfo as any)?.boks
+    const boksLabel = boksObj?.nomor_boks
+      ? `BOX-${boksObj.nomor_boks}`
+      : (docBoxInfo as any)?.lokasi_saat_ini || 'Ruang Arsip'
+
+    const updatePayload: Record<string, unknown> = {
+      status: 'Dipinjam',
+      tanggal_pinjam: handoverIso,
+      nomor_ba_pinjam: nomorBa,
+    }
+    if (isPenyerah) {
+      updatePayload.pic_inaktif_id = user.id
+    }
 
     let { data: updatedLoan, error: upError } = await admin
       .from('peminjaman')
-      .update({
-        status: 'Dipinjam',
-        pic_inaktif_id: user.id,
-        tanggal_pinjam: handoverIso,
-        nomor_ba_pinjam: nomorBa,
-      })
+      .update(updatePayload)
       .eq('id', loan.id)
       .select()
       .single()
 
     if (upError && upError.message?.includes('nomor_ba_pinjam')) {
+      delete updatePayload.nomor_ba_pinjam
       const fallback = await admin
         .from('peminjaman')
-        .update({
-          status: 'Dipinjam',
-          pic_inaktif_id: user.id,
-          tanggal_pinjam: handoverIso,
-        })
+        .update(updatePayload)
         .eq('id', loan.id)
         .select()
         .single()
@@ -313,23 +353,33 @@ export async function POST(
 
     if (upError) return NextResponse.json({ error: upError.message }, { status: 500 })
 
+    // Catat pemegang dokumen sementara di tabel dokumen (best-effort)
+    try {
+      await admin
+        .from('dokumen')
+        .update({ pemegang_saat_ini: loan.peminjam_id })
+        .eq('id', loan.dokumen_id)
+    } catch {
+      // Abaikan jika kolom belum ada atau terkendala
+    }
+
     await catatLogAktivitas({
       dokumen_id: loan.dokumen_id,
       user_id: user.id,
       aksi: 'peminjaman',
-      keterangan: `Serah terima peminjaman berkas "${doc?.judul}" (${doc?.kode_arsip}) terverifikasi via scan QR/Barcode oleh ${aktorNama}. Status: Sedang Dipinjam. Berita Acara diterbitkan (${nomorBa}).`,
+      keterangan: `Scan serah terima (1x scan) peminjaman berkas "${doc?.judul}" (${doc?.kode_arsip}) oleh ${aktorNama}. Berkas tercatat keluar dari boks (${boksLabel}). Status: Sedang Dipinjam. Berita Acara diterbitkan (${nomorBa}).`,
     })
 
     await kirimNotifikasiKeUser({
       userId: loan.peminjam_id,
-      judul: `Berkas Diserahkan (Scan Terverifikasi) & BA Terbit — ${nomorBa}`,
-      isi: `Berkas "${doc?.judul}" (${doc?.kode_arsip}) telah dipindai (scan) dan diserahkan oleh ${aktorNama}. Status kini Sedang Dipinjam dan Berita Acara Peminjaman (${nomorBa}) siap diunduh di menu Peminjaman.`,
+      judul: `Scan Berhasil & BA Terbit — ${nomorBa}`,
+      isi: `Berkas "${doc?.judul}" (${doc?.kode_arsip}) telah dipindai (scan) dan tercatat keluar dari boks (${boksLabel}). Status kini Sedang Dipinjam dan Berita Acara Peminjaman (${nomorBa}) siap dicetak.`,
       dokumenId: loan.dokumen_id,
     })
 
     return NextResponse.json({
       success: true,
-      message: `Scan cocok! Berkas diserahkan (Status: Sedang Dipinjam) dan Berita Acara ${nomorBa} resmi diterbitkan.`,
+      message: `Scan cocok! Berkas tercatat keluar dari ${boksLabel} (Status: Sedang Dipinjam) dan Berita Acara ${nomorBa} siap dicetak.`,
       nomorBa,
       baPdfUrl: `/api/peminjaman/${loan.id}/ba-pdf`,
       data: updatedLoan,

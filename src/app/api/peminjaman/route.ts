@@ -69,7 +69,16 @@ export async function GET(request: NextRequest) {
       return query
     }
 
-    let optionalCols = ['pengembalian_diajukan_at', 'alasan_penolakan', 'alasan_pengembalian', 'alasan_persetujuan']
+    let optionalCols = [
+      'pengembalian_diajukan_at',
+      'alasan_penolakan',
+      'alasan_pengembalian',
+      'alasan_persetujuan',
+      'batch_id',
+      'is_hardcopy',
+      'nomor_ba_pinjam',
+      'nomor_ba_kembali',
+    ]
     let { data: list, error: qError } = await buildQuery(optionalCols)
 
     // Fallback granular: hanya hapus kolom opsional yang belum dimigrasi agar pengembalian_diajukan_at tetap terbaca

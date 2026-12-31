@@ -1,6 +1,14 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib'
 import QRCode from 'qrcode'
 
+export interface BeritaAcaraDokumenItem {
+  kodeArsip: string
+  judul: string
+  kategori: string
+  statusArsip: string
+  lokasi: string
+}
+
 export interface BeritaAcaraPeminjamanData {
   nomorBa: string
   tanggalPenyerahan: string
@@ -16,13 +24,9 @@ export interface BeritaAcaraPeminjamanData {
     peran?: string
   }
   atasanNama?: string
-  dokumen: {
-    kodeArsip: string
-    judul: string
-    kategori: string
-    statusArsip: string
-    lokasi: string
-  }
+  dokumen?: BeritaAcaraDokumenItem
+  dokumenList?: BeritaAcaraDokumenItem[]
+  isHardcopy?: boolean
   keperluan: string
   statusPeminjaman: string
   tanggalKembali?: string | null
@@ -51,7 +55,7 @@ function toWinAnsi(text?: string | null): string {
  */
 export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjamanData): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create()
-  const page = pdfDoc.addPage([595.28, 841.89])
+  let page = pdfDoc.addPage([595.28, 841.89])
   const { width, height } = page.getSize()
 
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica)
@@ -63,6 +67,13 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   const dark = rgb(0.1, 0.1, 0.1)
   const muted = rgb(0.38, 0.43, 0.49)
   const border = rgb(0.75, 0.85, 0.95)
+
+  const daftarDokumen: BeritaAcaraDokumenItem[] =
+    data.dokumenList && data.dokumenList.length > 0
+      ? data.dokumenList
+      : data.dokumen
+        ? [data.dokumen]
+        : []
 
   let y = height - 48
   const trunc = (s: string, max: number) => {
@@ -94,13 +105,13 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   })
 
   page.drawText(
-    `Pada hari ini, ${tglFormatted}, berdasarkan persetujuan Atasan dan hasil verifikasi pindai (scan) QR/Barcode pada fisik berkas, telah diserahterimakan berkas fisik arsip untuk keperluan peminjaman resmi dengan rincian sebagai berikut:`,
+    `Pada hari ini, ${tglFormatted}, berdasarkan persetujuan Atasan dan hasil verifikasi pindai (scan) QR/Barcode pada fisik berkas, telah diserahterimakan ${daftarDokumen.length} berkas arsip untuk keperluan peminjaman resmi dengan rincian sebagai berikut:`,
     { x: 50, y, size: 8.5, font: fontRegular, color: dark, maxWidth: width - 100, lineHeight: 12 }
   )
   y -= 34
 
-  // Kotak Detail Peminjaman & Dokumen
-  const detailH = 148
+  // Kotak Info Peminjaman Umum
+  const detailH = 92
   page.drawRectangle({
     x: 50,
     y: y - detailH,
@@ -111,27 +122,103 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
     color: rgb(0.97, 0.99, 1),
   })
 
-  page.drawText('RINCIAN BERKAS & PEMINJAMAN', { x: 60, y: y - 16, size: 8.5, font: fontBold, color: sky })
+  page.drawText('INFORMASI PEMINJAMAN', { x: 60, y: y - 16, size: 8.5, font: fontBold, color: sky })
 
-  const rows: [string, string][] = [
-    ['Kode Arsip (SIG)', toWinAnsi(data.dokumen.kodeArsip)],
-    ['Judul Dokumen', trunc(data.dokumen.judul, 58)],
-    ['Kategori / Status Arsip', toWinAnsi(`${data.dokumen.kategori} - Status Arsip: ${data.dokumen.statusArsip.toUpperCase()}`)],
-    ['Lokasi Penyimpanan', trunc(data.dokumen.lokasi || '-', 58)],
-    ['Peminjam', trunc(`${data.peminjam.nama} (${data.peminjam.email})${data.peminjam.jabatan ? ` - ${data.peminjam.jabatan}` : ''}`, 58)],
-    ['Keperluan Peminjaman', trunc(data.keperluan, 58)],
-    ['Status Peminjaman', toWinAnsi(`${data.statusPeminjaman}${data.tanggalKembali ? ` (Kembali: ${new Date(data.tanggalKembali).toLocaleDateString('id-ID')})` : ''}`)],
+  const bentukLabel = data.isHardcopy === false ? 'Non-Hardcopy (Digital / Softcopy)' : 'Berkas Fisik (Hardcopy)'
+  const infoRows: [string, string][] = [
+    ['Peminjam', trunc(`${data.peminjam.nama} (${data.peminjam.email})${data.peminjam.jabatan ? ` - ${data.peminjam.jabatan}` : ''}`, 60)],
+    ['Bentuk / Penanda', toWinAnsi(bentukLabel)],
+    ['Keperluan Peminjaman', trunc(data.keperluan, 60)],
+    ['Status & Jumlah', toWinAnsi(`${data.statusPeminjaman} (${daftarDokumen.length} dokumen)${data.tanggalKembali ? ` | Kembali: ${new Date(data.tanggalKembali).toLocaleDateString('id-ID')}` : ''}`)],
   ]
 
   let ry = y - 34
-  for (const [label, val] of rows) {
+  for (const [label, val] of infoRows) {
     page.drawText(label, { x: 60, y: ry, size: 8, font: fontBold, color: muted })
-    page.drawText(':', { x: 175, y: ry, size: 8, font: fontBold, color: muted })
-    page.drawText(toWinAnsi(val), { x: 185, y: ry, size: 8, font: label.includes('Kode') ? fontMonoBold : fontRegular, color: dark })
-    ry -= 16
+    page.drawText(':', { x: 170, y: ry, size: 8, font: fontBold, color: muted })
+    page.drawText(toWinAnsi(val), { x: 180, y: ry, size: 8, font: fontRegular, color: dark })
+    ry -= 15
   }
 
-  y -= detailH + 22
+  y -= detailH + 16
+
+  // Tabel Daftar Dokumen yang Dipinjam
+  page.drawText(`DAFTAR DOKUMEN YANG DIPINJAM (${daftarDokumen.length} BERKAS)`, { x: 50, y, size: 8.5, font: fontBold, color: navy })
+  y -= 10
+
+  const drawTableHeader = (currPage: typeof page, currY: number) => {
+    currPage.drawRectangle({
+      x: 50,
+      y: currY - 18,
+      width: width - 100,
+      height: 18,
+      color: navy,
+    })
+    currPage.drawText('No', { x: 56, y: currY - 12, size: 7.5, font: fontBold, color: rgb(1, 1, 1) })
+    currPage.drawText('Kode Arsip (SIG)', { x: 80, y: currY - 12, size: 7.5, font: fontBold, color: rgb(1, 1, 1) })
+    currPage.drawText('Judul Dokumen', { x: 225, y: currY - 12, size: 7.5, font: fontBold, color: rgb(1, 1, 1) })
+    currPage.drawText('Status', { x: 395, y: currY - 12, size: 7.5, font: fontBold, color: rgb(1, 1, 1) })
+    currPage.drawText('Lokasi', { x: 445, y: currY - 12, size: 7.5, font: fontBold, color: rgb(1, 1, 1) })
+    return currY - 18
+  }
+
+  y = drawTableHeader(page, y)
+
+  daftarDokumen.forEach((docItem, idx) => {
+    if (y < 140) {
+      page.drawText(`Archiva — Berita Acara Penyerahan Peminjaman Arsip | ${data.nomorBa}`, {
+        x: 50,
+        y: 22,
+        size: 6.8,
+        font: fontRegular,
+        color: muted,
+      })
+      page = pdfDoc.addPage([595.28, 841.89])
+      y = height - 48
+      y = drawTableHeader(page, y)
+    }
+
+    const rowH = 20
+    if (idx % 2 === 1) {
+      page.drawRectangle({
+        x: 50,
+        y: y - rowH,
+        width: width - 100,
+        height: rowH,
+        color: rgb(0.97, 0.98, 1),
+      })
+    }
+    page.drawRectangle({
+      x: 50,
+      y: y - rowH,
+      width: width - 100,
+      height: rowH,
+      borderColor: border,
+      borderWidth: 0.5,
+    })
+
+    const textY = y - 13
+    page.drawText(String(idx + 1), { x: 56, y: textY, size: 7.5, font: fontRegular, color: dark })
+    page.drawText(trunc(docItem.kodeArsip, 26), { x: 80, y: textY, size: 7.2, font: fontMonoBold, color: sky })
+    page.drawText(trunc(docItem.judul, 32), { x: 225, y: textY, size: 7.5, font: fontRegular, color: dark })
+    page.drawText(toWinAnsi(docItem.statusArsip.toUpperCase()), { x: 395, y: textY, size: 7, font: fontBold, color: navy })
+    page.drawText(trunc(docItem.lokasi || '-', 19), { x: 445, y: textY, size: 7, font: fontRegular, color: muted })
+
+    y -= rowH
+  })
+
+  y -= 18
+  if (y < 150) {
+    page.drawText(`Archiva — Berita Acara Penyerahan Peminjaman Arsip | ${data.nomorBa}`, {
+      x: 50,
+      y: 22,
+      size: 6.8,
+      font: fontRegular,
+      color: muted,
+    })
+    page = pdfDoc.addPage([595.28, 841.89])
+    y = height - 48
+  }
 
   // Ketentuan
   page.drawText('KETENTUAN PEMINJAMAN:', { x: 50, y, size: 8.5, font: fontBold, color: navy })
@@ -163,16 +250,18 @@ export async function generateBeritaAcaraPeminjamanPDF(data: BeritaAcaraPeminjam
   page.drawLine({ start: { x: 395, y: ttdY - 24 }, end: { x: 520, y: ttdY - 24 }, thickness: 0.9, color: dark })
   page.drawText(trunc(data.penyerah.nama, 24), { x: 395, y: ttdY - 36, size: 8, font: fontBold, color: dark })
 
-  // QR Validasi di pojok kanan atas
+  // QR Validasi di pojok kanan atas halaman pertama
   try {
-    const qrDataUrl = await QRCode.toDataURL(`${data.nomorBa}|${data.dokumen.kodeArsip}`, {
+    const firstPage = pdfDoc.getPage(0)
+    const qrPayload = `${data.nomorBa}|${daftarDokumen.map((d) => d.kodeArsip).slice(0, 5).join(',')}`
+    const qrDataUrl = await QRCode.toDataURL(qrPayload, {
       margin: 1,
       width: 110,
       color: { dark: '#1E3A5F', light: '#FFFFFF' },
     })
     const qrBytes = Buffer.from(qrDataUrl.split(',')[1], 'base64')
     const qrImg = await pdfDoc.embedPng(qrBytes)
-    page.drawImage(qrImg, { x: width - 50 - 46, y: height - 48 - 36, width: 46, height: 46 })
+    firstPage.drawImage(qrImg, { x: width - 50 - 46, y: height - 48 - 36, width: 46, height: 46 })
   } catch (err) {
     console.warn('Gagal generate QR BA Peminjaman:', err)
   }

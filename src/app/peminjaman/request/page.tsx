@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Loader2,
   ArrowLeft,
+  X,
 } from 'lucide-react'
 import Link from 'next/link'
 
@@ -32,11 +33,25 @@ export default function RequestPeminjamanPage() {
   const [loading, setLoading] = useState(true)
   const [docs, setDocs] = useState<DokumenPinjam[]>([])
   const [search, setSearch] = useState('')
-  const [selectedDocId, setSelectedDocId] = useState('')
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([])
+  const [pinjamHardcopy, setPinjamHardcopy] = useState(true)
   const [keperluan, setKeperluan] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<{
+    id: string
+    judul: string
+    kode_arsip: string
+  } | null>(null)
+
+  const openDocPreview = (doc: { id: string; judul: string; kode_arsip: string }) => {
+    setPreviewDoc({
+      id: doc.id,
+      judul: doc.judul,
+      kode_arsip: doc.kode_arsip,
+    })
+  }
 
   useEffect(() => {
     const loadDocs = async () => {
@@ -61,7 +76,7 @@ export default function RequestPeminjamanPage() {
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return docs
+    if (!q) return []
     return docs.filter(
       (d) =>
         d.kode_arsip.toLowerCase().includes(q) ||
@@ -70,18 +85,27 @@ export default function RequestPeminjamanPage() {
     )
   }, [docs, search])
 
-  const selectedDoc = useMemo(
-    () => docs.find((d) => d.id === selectedDocId) || null,
-    [docs, selectedDocId]
+  const selectedDocs = useMemo(
+    () =>
+      selectedDocIds
+        .map((id) => docs.find((d) => d.id === id))
+        .filter((d): d is DokumenPinjam => Boolean(d)),
+    [docs, selectedDocIds]
   )
+
+  const toggleDocSelection = (docId: string) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    )
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMsg(null)
     setSuccessMsg(null)
 
-    if (!selectedDocId) {
-      setErrorMsg('Pilih dokumen inaktif yang ingin dipinjam terlebih dahulu.')
+    if (selectedDocIds.length === 0) {
+      setErrorMsg('Cari dan pilih minimal 1 dokumen yang ingin dipinjam terlebih dahulu.')
       return
     }
     if (!keperluan.trim()) {
@@ -100,7 +124,8 @@ export default function RequestPeminjamanPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          dokumen_id: selectedDocId,
+          dokumen_ids: selectedDocIds,
+          is_hardcopy: pinjamHardcopy,
           keperluan: keperluan.trim(),
         }),
       })
@@ -109,8 +134,10 @@ export default function RequestPeminjamanPage() {
         throw new Error(json.error || 'Gagal mengajukan peminjaman arsip.')
       }
 
-      setSuccessMsg('Permintaan peminjaman arsip berhasil dikirim ke PIC Arsip Inaktif.')
-      setSelectedDocId('')
+      setSuccessMsg(`Permintaan peminjaman ${selectedDocIds.length} dokumen berhasil dikirim (1 Berita Acara).`)
+      setSelectedDocIds([])
+      setSearch('')
+      setPinjamHardcopy(true)
       setKeperluan('')
       setTimeout(() => {
         router.push('/peminjaman')
@@ -156,48 +183,88 @@ export default function RequestPeminjamanPage() {
         )}
 
         <form onSubmit={handleSubmit} className="rounded-xl border border-[#E5E8F0] bg-white p-5 shadow-2xs space-y-5">
-          {/* 1. Cari & Pilih Dokumen Inaktif */}
+          {/* 1. Cari & Pilih Dokumen (Search Bar terlebih dahulu) */}
           <div className="space-y-2.5">
-            <label className="block text-xs font-bold text-[#1F2333]">
-              Pilih Dokumen Arsip (Aktif / Inaktif) <span className="text-red-500">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-[#1F2333]">
+                Cari &amp; Pilih Dokumen Arsip (Aktif / Inaktif) <span className="text-red-500">*</span>
+              </label>
+              {selectedDocs.length > 0 && (
+                <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#0284C7]">
+                  {selectedDocs.length} dokumen dipilih
+                </span>
+              )}
+            </div>
             <div className="relative">
               <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari kode arsip, judul dokumen, atau lokasi..."
+                placeholder="Cari kode arsip, judul dokumen, atau lokasi untuk menampilkan dokumen..."
                 className="w-full h-9 pl-9 pr-3 text-xs border border-[#CBD7E3] rounded-lg focus:outline-none focus:border-[#0284C7]"
               />
             </div>
 
-            {loading ? (
+            {search.trim().length === 0 ? (
+              <p className="text-[11px] text-[#6B7185]">
+                Ketik kata kunci pada kolom pencarian di atas untuk mencari dan memilih satu atau beberapa dokumen.
+              </p>
+            ) : loading ? (
               <div className="flex items-center gap-2 text-xs text-[#6B7185] py-4">
                 <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
-                <span>Memuat daftar dokumen inaktif...</span>
+                <span>Mencari dokumen...</span>
               </div>
             ) : filteredDocs.length === 0 ? (
               <p className="text-xs text-[#6B7185] bg-[#F8FAFC] border border-[#E5E8F0] rounded-lg p-3">
-                Tidak ada dokumen berstatus Inaktif yang cocok.
+                Tidak ada dokumen yang cocok dengan pencarian &ldquo;{search.trim()}&rdquo;.
               </p>
             ) : (
-              <div className="max-h-60 overflow-y-auto border border-[#E5E8F0] rounded-lg divide-y divide-[#ECEEF5]">
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-[#6B7185]">
+                  Total dokumen ditemukan: <strong className="text-[#1F2333]">{filteredDocs.length}</strong>
+                </p>
+                <div className="max-h-60 overflow-y-auto border border-[#E5E8F0] rounded-lg divide-y divide-[#ECEEF5]">
                 {filteredDocs.map((doc) => {
-                  const isSelected = doc.id === selectedDocId
+                  const isSelected = selectedDocIds.includes(doc.id)
                   return (
-                    <button
+                    <div
                       key={doc.id}
-                      type="button"
-                      onClick={() => setSelectedDocId(doc.id)}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => toggleDocSelection(doc.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          toggleDocSelection(doc.id)
+                        }
+                      }}
                       className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                         isSelected ? 'bg-[#EFF6FF] border-l-3 border-[#0284C7]' : 'hover:bg-[#F8FAFC]'
                       }`}
                     >
                       <div className="min-w-0 flex items-center gap-2.5">
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
+                            isSelected
+                              ? 'border-[#0284C7] bg-[#0284C7] text-white'
+                              : 'border-[#CBD5E1] bg-white'
+                          }`}
+                        >
+                          {isSelected ? '✓' : ''}
+                        </span>
                         <FileText className={`w-4 h-4 shrink-0 ${isSelected ? 'text-[#0284C7]' : 'text-[#94A3B8]'}`} />
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#1F2333] truncate">{doc.judul}</p>
+                          <p
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              openDocPreview(doc)
+                            }}
+                            title="Klik untuk melihat isi dokumen"
+                            className="inline-block text-xs font-bold text-[#1F2333] truncate hover:text-[#0284C7] hover:underline underline-offset-2 cursor-pointer"
+                          >
+                            {doc.judul}
+                          </p>
                           <p className="text-[11px] font-mono text-[#6B7185] truncate">{doc.kode_arsip}</p>
                         </div>
                       </div>
@@ -213,16 +280,44 @@ export default function RequestPeminjamanPage() {
                           {doc.lokasi_saat_ini || 'Ruang Arsip'}
                         </span>
                       </div>
-                    </button>
+                    </div>
                   )
                 })}
+                </div>
               </div>
             )}
 
-            {selectedDoc && (
-              <p className="text-[11px] text-[#0369A1] font-medium">
-                Terpilih: <span className="font-mono font-bold">{selectedDoc.kode_arsip}</span> — {selectedDoc.judul}
-              </p>
+            {selectedDocs.length > 0 && (
+              <div className="rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] p-3 space-y-1.5">
+                <p className="text-[11px] font-bold text-[#0369A1]">
+                  Dokumen Dipilih ({selectedDocs.length}):
+                </p>
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {selectedDocs.map((d) => (
+                    <div key={d.id} className="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded border border-[#BAE6FD]">
+                      <span
+                        onClick={() => openDocPreview(d)}
+                        title="Klik untuk melihat isi dokumen"
+                        className="truncate hover:text-[#0284C7] hover:underline underline-offset-2 cursor-pointer"
+                      >
+                        <span className="font-mono font-bold text-[#0284C7]">{d.kode_arsip}</span> — {d.judul}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleDocSelection(d.id)}
+                        className="text-red-500 hover:underline font-semibold shrink-0 cursor-pointer"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {selectedDocs.length > 1 && (
+                  <p className="text-[11px] font-medium text-[#0369A1]">
+                    Seluruh {selectedDocs.length} dokumen ini akan digabung ke dalam 1 Berita Acara (BA Peminjaman).
+                  </p>
+                )}
+              </div>
             )}
           </div>
 
@@ -278,7 +373,7 @@ export default function RequestPeminjamanPage() {
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={submitting || !selectedDocId || hitungJumlahKata(keperluan) < MIN_KATA_KEPERLUAN}
+              disabled={submitting || selectedDocIds.length === 0 || hitungJumlahKata(keperluan) < MIN_KATA_KEPERLUAN}
               className="inline-flex items-center gap-2 px-4 h-9 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -287,6 +382,40 @@ export default function RequestPeminjamanPage() {
           </div>
         </form>
       </div>
+
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-6"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[#ECEEF5] px-5 py-3.5">
+              <div className="min-w-0">
+                <p className="font-mono text-xs font-semibold text-[#0284C7] truncate">{previewDoc.kode_arsip}</p>
+                <h3 className="text-sm font-bold text-[#1F2333] truncate">{previewDoc.judul}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="rounded-lg p-1.5 text-[#6B7185] hover:bg-[#F4F5FA] hover:text-[#1F2333] cursor-pointer"
+                title="Tutup detail dokumen"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 bg-[#F7F8FC] overflow-hidden">
+              <iframe
+                src={`/dokumen/${previewDoc.id}?embed=1`}
+                title={`Detail ${previewDoc.judul}`}
+                className="h-full w-full border-0 bg-[#F7F8FC]"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </AppLayout>
   )
 }

@@ -954,7 +954,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
   // State khusus Staff: Search & Modal Pinjam
   const [adminSearchQuery, setAdminSearchQuery] = useState<string>('')
   const [staffLoanModalOpen, setStaffLoanModalOpen] = useState<boolean>(false)
-  const [staffLoanDocId, setStaffLoanDocId] = useState<string>('')
+  const [staffLoanDocIds, setStaffLoanDocIds] = useState<string[]>([])
+  const [staffLoanSearch, setStaffLoanSearch] = useState<string>('')
+  const [staffLoanHardcopy, setStaffLoanHardcopy] = useState<boolean>(true)
   const [staffLoanKeperluan, setStaffLoanKeperluan] = useState<string>('')
   const [staffLoanSubmitting, setStaffLoanSubmitting] = useState<boolean>(false)
 
@@ -1495,8 +1497,8 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
   const handleStaffLoanSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!staffLoanDocId) {
-      showActionToast('reject', 'Pilih dokumen inaktif yang ingin dipinjam.')
+    if (staffLoanDocIds.length === 0) {
+      showActionToast('reject', 'Cari dan pilih minimal 1 dokumen yang ingin dipinjam.')
       return
     }
     if (!staffLoanKeperluan.trim()) {
@@ -1514,15 +1516,18 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          dokumen_id: staffLoanDocId,
+          dokumen_ids: staffLoanDocIds,
+          is_hardcopy: staffLoanHardcopy,
           keperluan: staffLoanKeperluan.trim(),
         }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Gagal mengajukan peminjaman.')
-      showActionToast('success', 'Pengajuan peminjaman berhasil dikirim ke PIC Arsip Inaktif.')
+      showActionToast('success', `Pengajuan peminjaman ${staffLoanDocIds.length} dokumen berhasil dikirim (1 Berita Acara).`)
       setStaffLoanModalOpen(false)
-      setStaffLoanDocId('')
+      setStaffLoanDocIds([])
+      setStaffLoanSearch('')
+      setStaffLoanHardcopy(true)
       setStaffLoanKeperluan('')
       await loadData()
     } catch (err: unknown) {
@@ -5430,7 +5435,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
           myPinjamanAktif={myPinjamanAktif}
           staffRecentDocs={staffRecentDocs}
           onOpenLoanModal={(docId) => {
-            if (docId) setStaffLoanDocId(docId)
+            if (docId) setStaffLoanDocIds([docId])
             setStaffLoanModalOpen(true)
           }}
         />
@@ -5710,7 +5715,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 type="button"
                 onClick={() => {
                   setStaffLoanModalOpen(false)
-                  setStaffLoanDocId('')
+                  setStaffLoanDocIds([])
+                  setStaffLoanSearch('')
+                  setStaffLoanHardcopy(true)
                   setStaffLoanKeperluan('')
                 }}
                 className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
@@ -5721,25 +5728,87 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
 
             <form onSubmit={handleStaffLoanSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-[#334155] uppercase tracking-wider mb-1.5">
-                  PILIH DOKUMEN INAKTIF *
-                </label>
-                <select
-                  value={staffLoanDocId}
-                  onChange={(e) => setStaffLoanDocId(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-xs text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7]"
-                >
-                  <option value="">-- Pilih Dokumen Inaktif --</option>
-                  {(documents.filter((d) => d.status === 'inaktif').length > 0
-                    ? documents.filter((d) => d.status === 'inaktif')
-                    : inaktifDocuments
-                  ).map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.kode_arsip} &bull; {d.judul}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-[#334155] uppercase tracking-wider">
+                    CARI &amp; PILIH DOKUMEN (AKTIF / INAKTIF) *
+                  </label>
+                  {staffLoanDocIds.length > 0 && (
+                    <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#0284C7]">
+                      {staffLoanDocIds.length} dipilih
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <Search className="h-4 w-4 text-[#94A3B8] absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={staffLoanSearch}
+                    onChange={(e) => setStaffLoanSearch(e.target.value)}
+                    placeholder="Cari kode arsip atau judul dokumen untuk menampilkan daftar..."
+                    className="w-full rounded-xl border border-[#CBD5E1] bg-white pl-9 pr-3 py-2 text-xs text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:ring-1 focus:ring-[#0284C7]"
+                  />
+                </div>
+                {(() => {
+                  const pool = documents.filter((d) => d.status === 'aktif' || d.status === 'inaktif')
+                  const sourcePool = pool.length > 0 ? pool : inaktifDocuments
+                  const q = staffLoanSearch.trim().toLowerCase()
+                  if (!q) {
+                    return (
+                      <p className="mt-1.5 text-[11px] text-[#64748B]">
+                        Ketik kata kunci pada kolom pencarian di atas untuk mencari dan memilih satu atau beberapa dokumen.
+                      </p>
+                    )
+                  }
+                  const matches = sourcePool.filter(
+                    (d) =>
+                      d.kode_arsip.toLowerCase().includes(q) ||
+                      d.judul.toLowerCase().includes(q)
+                  )
+                  if (matches.length === 0) {
+                    return (
+                      <p className="mt-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 text-xs text-[#64748B]">
+                        Tidak ada dokumen yang cocok dengan &ldquo;{staffLoanSearch.trim()}&rdquo;.
+                      </p>
+                    )
+                  }
+                  return (
+                    <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-[#E2E8F0] divide-y divide-[#F1F5F9]">
+                      {matches.map((d) => {
+                        const checked = staffLoanDocIds.includes(d.id)
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() =>
+                              setStaffLoanDocIds((prev) =>
+                                prev.includes(d.id) ? prev.filter((id) => id !== d.id) : [...prev, d.id]
+                              )
+                            }
+                            className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2 transition-colors cursor-pointer ${
+                              checked ? 'bg-[#EFF6FF]' : 'hover:bg-[#F8FAFC]'
+                            }`}
+                          >
+                            <span
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
+                                checked ? 'border-[#0284C7] bg-[#0284C7] text-white' : 'border-[#CBD5E1] bg-white'
+                              }`}
+                            >
+                              {checked ? '✓' : ''}
+                            </span>
+                            <span className="font-mono font-semibold text-[#0284C7] shrink-0">{d.kode_arsip}</span>
+                            <span className="truncate text-[#0F172A]">{d.judul}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )
+                })()}
+                {staffLoanDocIds.length > 0 && (
+                  <div className="mt-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-[11px] text-[#0369A1]">
+                    <span className="font-semibold">{staffLoanDocIds.length} dokumen dipilih</span>
+                    {staffLoanDocIds.length > 1 && ' — akan digabung ke dalam 1 Berita Acara (BA Peminjaman).'}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -5807,7 +5876,9 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                   type="button"
                   onClick={() => {
                     setStaffLoanModalOpen(false)
-                    setStaffLoanDocId('')
+                    setStaffLoanDocIds([])
+                    setStaffLoanSearch('')
+                    setStaffLoanHardcopy(true)
                     setStaffLoanKeperluan('')
                   }}
                   className="rounded-xl border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] cursor-pointer"
@@ -5816,7 +5887,7 @@ function DashboardBody({ overrideRole }: { overrideRole?: UserRole }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={staffLoanSubmitting || hitungJumlahKata(staffLoanKeperluan) < MIN_KATA_KEPERLUAN}
+                  disabled={staffLoanSubmitting || staffLoanDocIds.length === 0 || hitungJumlahKata(staffLoanKeperluan) < MIN_KATA_KEPERLUAN}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1] disabled:opacity-50 cursor-pointer"
                 >
                   {staffLoanSubmitting ? (

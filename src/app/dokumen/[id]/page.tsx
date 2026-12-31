@@ -134,6 +134,11 @@ interface DetailDokumen {
 export default function DetailDokumenPage({ params }: PageProps) {
   const { id } = use(params)
   const router = useRouter()
+  const [isEmbed, setIsEmbed] = useState(false)
+
+  useEffect(() => {
+    setIsEmbed(new URLSearchParams(window.location.search).get('embed') === '1')
+  }, [])
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff')
@@ -1036,7 +1041,8 @@ export default function DetailDokumenPage({ params }: PageProps) {
   return (
     <AppLayout>
       <div className="mx-auto max-w-6xl space-y-5 pb-16">
-        {/* Navigasi atas & aksi */}
+        {/* Navigasi atas & aksi (disembunyikan saat mode embed pratinjau) */}
+        {!isEmbed && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Link
             href="/dokumen"
@@ -1047,17 +1053,6 @@ export default function DetailDokumenPage({ params }: PageProps) {
           </Link>
 
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-            {doc.status === 'aktif' && (
-              <>
-                <Link
-                  href={`/serah-terima?kode=${doc.kode_arsip}`}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#3BA4E8] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2A92D6] sm:flex-none"
-                >
-                  <QrCode className="h-4 w-4" />
-                  Serah Terima
-                </Link>
-              </>
-            )}
             {doc.status === 'inaktif' && (
               <Link
                 href={`/peminjaman?dokumen_id=${doc.id}`}
@@ -1084,6 +1079,7 @@ export default function DetailDokumenPage({ params }: PageProps) {
             )}
           </div>
         </div>
+        )}
 
         {/* Banner Mode Audit Superadmin */}
         {currentUserRole === 'superadmin' && (
