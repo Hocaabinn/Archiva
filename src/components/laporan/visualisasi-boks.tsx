@@ -465,7 +465,7 @@ export function VisualisasiBoks({
               ) : (
                 <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
                   {gedungCards.map((g, idx) => {
-                    const isGudang = /gudang|inaktif|rekod/i.test(g.gedungNama)
+                    const isGudang = /\b(gudang|warehouse)\b/i.test(g.gedungNama)
                     const imgSrc = isGudang ? '/pic/gudang.png' : '/pic/gedung.png'
                     return (
                       <motion.button
