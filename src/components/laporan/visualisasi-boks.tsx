@@ -23,8 +23,8 @@ import { UserRole } from '@/types'
 
 function LocationFacade({ warehouse }: { warehouse: boolean }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 128 72" className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-      <ellipse cx="64" cy="62" rx="59" ry="5" fill="#dde7e8" stroke="none" />
+    <svg aria-hidden="true" viewBox={warehouse ? "0 0 128 72" : "0 0 128 132"} className={styles.facade} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+      <ellipse cx="64" cy={warehouse ? 62 : 121} rx="59" ry="5" fill="#dde7e8" stroke="none" />
       {warehouse ? (
         <g>
           <path d="m10 35 31-22 46 11v36H10Z" fill="#eadcc5" />
@@ -37,14 +37,27 @@ function LocationFacade({ warehouse }: { warehouse: boolean }) {
           </g>
         </g>
       ) : (
-        <g>
-          <path d="M18 17h65v44H18Z" fill="#e1eef1" />
-          <path d="m83 17 22-9v44l-22 9Z" fill="#9cbcc5" />
-          <path d="m16 17 23-10h67l-23 10Z" fill="#c3d9df" />
-          {[26, 43, 60].map(x => <rect key={x} x={x} y="24" width="10" height="10" fill="#91b9c6" />)}
-          <rect x="26" y="41" width="10" height="10" fill="#91b9c6" />
-          <rect x="47" y="40" width="18" height="21" fill="#465e68" />
-          <rect className={styles.door} x="47" y="40" width="18" height="21" fill="#c6dce0" />
+        <g strokeWidth="1">
+          <path d="m15 113 40-14 56 16-41 14Z" fill="#cddde2" />
+          <g transform="matrix(1 .26 0 1 32 18)">
+            <rect width="40" height="96" fill="#d8eaf0" />
+            {Array.from({ length: 7 }, (_, floor) => (
+              <g key={floor} transform={`translate(0 ${6 + floor * 11})`} stroke="none">
+                {[4, 13, 22, 31].map(x => <rect key={x} x={x} width="6" height="7" fill="#518698" />)}
+                <path d="M0 9h40" stroke="#adc9d2" />
+              </g>
+            ))}
+            <rect x="15" y="84" width="11" height="12" fill="#375c6d" />
+            <rect className={styles.door} x="15" y="84" width="11" height="12" fill="#9fc6d2" />
+          </g>
+          <g transform="matrix(1 -.38 0 1 72 28.4)">
+            <rect width="27" height="96" fill="#7197a8" />
+            <path d="M4 4h5v88H4zm9 0h5v88h-5z" fill="#466c80" stroke="none" />
+            <rect x="21" y="4" width="3" height="88" fill="#395769" stroke="none" />
+            <rect className={styles.lift} x="20" y="78" width="5" height="9" rx="1" fill="#f6d19b" />
+          </g>
+          <path d="m32 18 27-10.26 40 10.4-27 10.26Z" fill="#edf5f7" />
+          <path d="m48 16 12-4 17 4-12 4Z" fill="#aec6ce" />
         </g>
       )}
     </svg>

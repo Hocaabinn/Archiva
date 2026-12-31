@@ -28,3 +28,12 @@
   background: #edf2f2;
 }
 .shelves > button { border-bottom: 3px solid #a9b8ba; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .lift { animation: liftTravel 4.5s ease-in-out both; }
+  button:is(:hover, :focus-visible) .lift { animation-iteration-count: infinite; }
+  @keyframes liftTravel {
+    0%, 100% { transform: translateY(0); }
+    45%, 55% { transform: translateY(-68px); }
+  }
+}
