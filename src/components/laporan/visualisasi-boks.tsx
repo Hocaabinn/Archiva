@@ -101,22 +101,49 @@ function ArchiveRoom({ racks, roomName, onOpen }: {
       </div>
       <img src="/pic/ruang-arsip.png" alt="Ruang arsip dengan rak yang dapat dipilih"
         width={1536} height={1024} style={{ display: 'block', width: '100%', height: 'auto' }} />
-      <div style={{ position: 'absolute', left: '47%', top: '38%', width: '33%',
-        display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 6, maxHeight: '48%', overflowY: 'auto' }}>
-        {floorRacks.map(item => (
-          <button key={item.rakNama} type="button" onClick={() => { setActiveRack(item.rakNama); setBoxQuery(''); setBoxPage(1) }}
+      {floorRacks.map((item, idx) => {
+        const spot =
+          idx === 0
+            ? { left: '44%', top: '29%' }
+            : idx === 1
+              ? { left: '44%', top: '38.5%' }
+              : idx === 2
+                ? { left: '44%', top: '48%' }
+                : idx === 3
+                  ? { left: '44%', top: '57.5%' }
+                  : { left: `${44 + Math.floor(idx / 4) * 14}%`, top: `${29 + (idx % 4) * 9.5}%` }
+        return (
+          <button
+            key={item.rakNama}
+            type="button"
+            onClick={() => {
+              setActiveRack(item.rakNama)
+              setBoxQuery('')
+              setBoxPage(1)
+            }}
             aria-expanded={activeRack === item.rakNama}
             title={`${item.rakNama} · ${item.boxes.length} Boks`}
-            style={{ maxWidth: '100%', fontSize: 10, padding: '3px 7px', lineHeight: 1.4 }}
-            className={`truncate rounded border font-medium shadow-sm cursor-pointer transition-colors ${
+            style={{
+              position: 'absolute',
+              left: spot.left,
+              top: spot.top,
+              transform: 'translate(-50%, -50%) skewY(16deg)',
+              width: '2.8%',
+              fontSize: 4.5,
+              padding: '1px 1.5px',
+              lineHeight: 1.05,
+              borderRadius: 1.5,
+            }}
+            className={`text-center break-words border font-bold shadow-2xs cursor-pointer transition-colors ${
               activeRack === item.rakNama
-                ? 'border-sky-600 bg-sky-600 text-white'
-                : 'border-sky-300 bg-white/95 text-sky-900 hover:bg-sky-50'
-            }`}>
+                ? 'border-sky-700 bg-sky-600 text-white'
+                : 'border-[#CBD5E1] bg-[#FFFDF7]/95 text-[#1E293B] hover:border-sky-500 hover:bg-sky-50'
+            }`}
+          >
             {item.rakNama}
           </button>
-        ))}
-      </div>
+        )
+      })}
       {rack && (
         <div className="absolute bottom-2 left-2 right-2 max-h-[45%] overflow-auto rounded-lg border border-sky-200 bg-white/95 p-3 shadow-lg">
           <div className="mb-2 flex items-center justify-between gap-2">
